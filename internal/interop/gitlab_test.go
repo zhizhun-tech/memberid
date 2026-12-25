@@ -196,28 +196,22 @@ gitlab_rails['omniauth_providers'] = JSON.parse(File.read('/interop/provider.jso
 	// The monitoring endpoint has an IP allowlist; the sign-in page is also
 	// reachable from the host browser through the loopback port mapping.
 	f.waitHTTP(gitlabOrigin+"/users/sign_in", gitlab)
-	seed := `result = Users::CreateService.new(User.find_by_username('root'), { username: 'memberid-test', name: 'MemberID Test', email: 'memberid-test@example.invalid', password: SecureRandom.hex(24), skip_confirmation: true, organization_id: Organizations::Organization.default_organization.id }).execute
-raise result.message unless result.success?
-user = result.payload[:user]
-Identity.create!(user: user, provider: 'openid_connect', extern_uid: JSON.parse(File.read('/interop/member.json')).fetch('memberId'))
-puts 'Synthetic GitLab account linked'
-`
-	if err := writeFixtureJSON(filepath.Join(directory, "member.json"), map[string]string{"memberId": f.memberID}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(filepath.Join(directory, "member.json"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(directory, "seed.rb"), []byte(seed), 0644); err != nil {
-		t.Fatal(err)
-	}
-	f.docker("exec", gitlab, "gitlab-rails", "runner", "/interop/seed.rb")
+	f.linkGitLabMember(gitlab, "memberid-test", f.memberID)
 	if cutover {
 		f.rehearseCutover(gitlab, packageDirectory, candidate, configurationMount, client["client_id"].(string), writeProvider)
 		return
 	}
-	f.login(client["client_id"].(string), nil)
-	t.Logf("GitLab %s established its linked account session through the packaged MemberID provider.", gitlabImage)
+	clientID := client["client_id"].(string)
+	second := object(t, f.operator(nil, "member", "create", "--organization", f.organizationID, "--name", "Example member"))
+	other := gitlabLogin{username: "memberid-other", memberID: second["id"].(string)}
+	other.password = strings.TrimSpace(f.operator(nil, "member", "set-password", "--organization", f.organizationID, "--member", other.memberID, "--username", other.username))
+	f.linkGitLabMember(gitlab, other.username, other.memberID)
+	firstID := f.login(clientID, gitlabLogin{username: "memberid-test", memberID: f.memberID})
+	if f.login(clientID, other) == firstID {
+		t.Fatal("two subjects resolved to one GitLab account")
+	}
+	f.login(clientID, gitlabLogin{cancel: true})
+	t.Logf("GitLab %s authenticated two distinct linked accounts and stayed anonymous after cancellation.", gitlabImage)
 	if os.Getenv("MEMBERID_INTEROP_HOLD") == "true" {
 		if err := writeFixtureJSON(filepath.Join(directory, "manual-ready.json"), map[string]string{"issuer": issuer, "gitlab": gitlabOrigin, "phone": "19900000001"}); err != nil {
 			t.Fatal(err)
@@ -225,6 +219,32 @@ puts 'Synthetic GitLab account linked'
 		t.Log("Manual browser check ready in .local/" + filepath.Base(directory) + "; create manual.done after inspection.")
 		f.wait("manual browser inspection", 20*time.Minute, func() bool { _, err := os.Stat(filepath.Join(directory, "manual.done")); return err == nil })
 	}
+}
+
+func (f *gitlabFixture) linkGitLabMember(gitlab, username, memberID string) {
+	f.t.Helper()
+	file := filepath.Join(f.directory, "member.json")
+	if err := writeFixtureJSON(file, map[string]string{"memberId": memberID, "username": username}); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.Chmod(file, 0644); err != nil {
+		f.t.Fatal(err)
+	}
+	f.runRails(gitlab, `member = JSON.parse(File.read('/interop/member.json'))
+username = member.fetch('username')
+result = Users::CreateService.new(User.find_by_username('root'), { username: username, name: 'MemberID Test', email: "#{username}@example.invalid", password: SecureRandom.hex(24), skip_confirmation: true, organization_id: Organizations::Organization.default_organization.id }).execute
+raise result.message unless result.success?
+Identity.create!(user: result.payload[:user], provider: 'openid_connect', extern_uid: member.fetch('memberId'))
+puts 'Synthetic GitLab account linked'
+`)
+}
+
+func (f *gitlabFixture) runRails(gitlab, script string) {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.directory, "links.rb"), []byte(script), 0644); err != nil {
+		f.t.Fatal(err)
+	}
+	f.docker("exec", gitlab, "gitlab-rails", "runner", "/interop/links.rb")
 }
 
 type gitlabFixture struct {

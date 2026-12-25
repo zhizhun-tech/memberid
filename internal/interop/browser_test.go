@@ -21,7 +21,12 @@ type browserReply struct {
 	location, address, body string
 }
 
-func (f *gitlabFixture) login(clientID string, account *cutoverAccount) float64 {
+type gitlabLogin struct {
+	memberID, username, password string
+	cancel, signOut              bool
+}
+
+func (f *gitlabFixture) login(clientID string, account gitlabLogin) float64 {
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		f.t.Fatal(err)
@@ -71,7 +76,8 @@ func (f *gitlabFixture) login(clientID string, account *cutoverAccount) float64 
 	}
 	csrf := matchField(f.t, page.body, `<meta name="csrf-token" content="([^"]+)"`)
 	response := request(gitlabOrigin+"/users/auth/openid_connect", url.Values{"authenticity_token": {csrf}})
-	verified, callback, pkce := false, false, false
+	verified, callback := false, false
+	var state string
 	for range 24 {
 		if response.status == 302 || response.status == 303 {
 			current, _ := url.Parse(response.address)
@@ -84,12 +90,26 @@ func (f *gitlabFixture) login(clientID string, account *cutoverAccount) float64 
 				if query.Get("client_id") != clientID || query.Get("response_type") != "code" || query.Get("code_challenge_method") != "S256" || len(query.Get("code_challenge")) != 43 || query.Get("state") == "" || query.Get("nonce") == "" {
 					f.t.Fatal("GitLab did not request the standard bound PKCE code flow")
 				}
-				pkce = true
+				state = query.Get("state")
 			}
 			if next.Scheme+"://"+next.Host == gitlabOrigin && next.Path == "/users/auth/openid_connect/callback" {
+				q := next.Query()
+				if state == "" || q.Get("state") != state {
+					f.t.Fatal("GitLab callback did not match the authorization request")
+				}
+				if account.cancel {
+					if q.Get("error") != "access_denied" || q.Has("code") {
+						f.t.Fatal("cancellation did not return an access denial")
+					}
+				} else if !verified || q.Get("code") == "" || q.Has("error") {
+					f.t.Fatal("expected a code after verification")
+				}
 				callback = true
 			}
 			response = request(next.String(), nil)
+			if callback && response.status >= 500 {
+				f.t.Fatal("GitLab failed to process the sign-in response")
+			}
 			continue
 		}
 		if strings.HasPrefix(response.address, issuer+"/login") {
@@ -108,7 +128,15 @@ func (f *gitlabFixture) login(clientID string, account *cutoverAccount) float64 
 				response = request(target, form)
 				continue
 			}
-			if !verified && account != nil {
+			if account.cancel {
+				if !strings.Contains(response.body, `value="decline"`) {
+					f.t.Fatal("missing cancel sign-in action")
+				}
+				form.Set("action", "decline")
+				response = request(target, form)
+				continue
+			}
+			if !verified && account.password != "" {
 				if !strings.Contains(response.body, `name="password"`) {
 					f.t.Fatal("expected fresh password form")
 				}
@@ -142,36 +170,38 @@ func (f *gitlabFixture) login(clientID string, account *cutoverAccount) float64 
 					f.t.Fatal("verified phone did not reach explicit Member enrollment")
 				}
 				factor := object(f.t, f.operator(nil, "factor", "inspect", "--phone", "19900000001"))
-				f.operator(nil, "member", "bind-factor", "--organization", f.organizationID, "--member", f.memberID, "--factor", factor["id"].(string))
+				f.operator(nil, "member", "bind-factor", "--organization", f.organizationID, "--member", account.memberID, "--factor", factor["id"].(string))
 				verified = true
 				response = request(target+"?request="+url.QueryEscape(form.Get("request")), nil)
 				continue
 			}
 			form.Set("action", "continue")
-			form.Set("member", f.memberID)
+			form.Set("member", account.memberID)
 			form.Set("consent", "yes")
 			response = request(target, form)
 			continue
 		}
 		break
 	}
-	if !verified || !pkce || !callback {
+	if !callback {
 		f.t.Fatal("GitLab code flow did not complete all expected stages")
 	}
 	current := request(gitlabOrigin+"/api/v4/user", nil)
+	if account.cancel {
+		if current.status != 401 {
+			f.t.Fatal("GitLab did not remain anonymous after cancellation")
+		}
+		return 0
+	}
 	if current.status != 200 {
 		f.t.Fatal("GitLab did not establish its own authenticated session")
 	}
 	user := object(f.t, current.body)
-	username := "memberid-test"
-	if account != nil {
-		username = account.username
-	}
 	id, ok := user["id"].(float64)
-	if !ok || id <= 0 || user["username"] != username {
+	if !ok || id <= 0 || user["username"] != account.username {
 		f.t.Fatal("GitLab authenticated the wrong account")
 	}
-	if account != nil {
+	if account.signOut {
 		// Close the relying party session before the maintenance window.
 		csrf := matchField(f.t, response.body, `<meta name="csrf-token" content="([^"]+)"`)
 		request(gitlabOrigin+"/users/sign_out", url.Values{"authenticity_token": {csrf}})
