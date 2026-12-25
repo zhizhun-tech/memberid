@@ -222,6 +222,7 @@ type authorizationRequest struct {
 	ID              string `json:"id"`
 	entry           *oidcLoginEntry
 	entryToken      string
+	chooserURL      string
 	smsRetrySeconds int
 	ClientRevision  int64                     `json:"clientRevision,omitempty"`
 	Denied          bool                      `json:"denied,omitempty"`

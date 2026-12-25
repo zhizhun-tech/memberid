@@ -117,7 +117,7 @@ type pageData struct {
 	OrganizationValue                                              string
 	RecentOrganizations                                            []recentOrganization
 	EntryPanel                                                     string
-	CanChangeOrganization                                          bool
+	OrganizationChooser                                            string
 	SMSRetry                                                       int
 	PasswordUsername, PasswordSuffix                               string
 	ProviderOrganizationID, ProviderOrganizationName               string
@@ -320,11 +320,10 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		if data.ProviderOrganizationID != "" {
-			// Only a fresh direct form or an uncommitted OIDC entry can
-			// return to the original chooser without rebinding a request.
-			data.CanChangeOrganization = r.Method == http.MethodGet && !data.Pending &&
-				(data.Direct && strings.HasPrefix(request.ID, "direct.") && !request.Fresh ||
-					request.entry != nil && !data.OrganizationRestricted)
+			data.OrganizationChooser = request.chooserURL
+			if data.Direct && r.Method == http.MethodGet && strings.HasPrefix(request.ID, "direct.") && !request.Fresh {
+				data.OrganizationChooser = "/login#entry"
+			}
 			data.PasswordSuffix, err = service.store.OrganizationLoginSuffix(r.Context(), data.ProviderOrganizationID)
 			if err != nil {
 				service.organizationFailure(w, err)

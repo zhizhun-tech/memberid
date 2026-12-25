@@ -216,6 +216,16 @@ def exercise(browser, stage, issuer, accounts):
         north = renamed
     select(north, [north, south], "north")
     select(south, [north, south], "south")
+    if stage == "save":
+        browser.command("POST", "/url", {"url": issuer + "/login"})
+        browser.click("details.add-account summary")
+        browser.click("#another-organization")
+        browser.click("#use-full-username")
+        browser.click("#choose-organization")
+        wait_for("one step back to recent organizations", lambda: browser.script("""
+            return document.activeElement.matches('#recent-organizations button[name=organization]') &&
+                   !document.querySelector('#password').value;
+        """))
 
 
 if __name__ == "__main__":

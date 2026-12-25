@@ -486,6 +486,14 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				return
 			}
 			if r.Method == http.MethodGet {
+				// The incoming entry still represents the original unscoped
+				// request. Seal the selected organization only into its forms.
+				if request.entry != nil && registered.registration.OrganizationID == "" {
+					request.chooserURL = organizationLoginURL("", request.GetID()) + "#entry"
+					if r.URL.Query().Get("addAccount") == "1" {
+						request.Fresh = true
+					}
+				}
 				if err := service.saveLoginNavigation(r.Context(), request); err != nil {
 					service.loginRecovery(w, http.StatusBadRequest, "/login")
 					return
@@ -552,6 +560,14 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			}
 			organizationID := service.selectedLoginOrganization(w, r, request, registered)
 			if organizationID == "" {
+				return
+			}
+			if request.entry != nil {
+				target := organizationLoginURL(organizationID, request.GetID())
+				if r.PostForm.Get("addAccount") == "1" {
+					target += "&addAccount=1"
+				}
+				http.Redirect(w, r, target, http.StatusSeeOther)
 				return
 			}
 			if r.PostForm.Get("addAccount") == "1" {
