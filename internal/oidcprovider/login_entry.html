@@ -1,32 +1,63 @@
 {{define "entry"}}
-<div id="entry"{{if .OrganizationValue}} data-initial="organization"{{end}}>
+<div id="entry" data-initial="{{.EntryPanel}}">
+{{if .ProviderOrganizationID}}
+<div id="selected-organization" data-id="{{.ProviderOrganizationID}}" data-suffix="{{.PasswordSuffix}}">
+<div><bdi>{{.ProviderOrganizationName}}</bdi><small>@<bdi>{{.PasswordSuffix}}</bdi></small></div>
+{{if .CanChangeOrganization}}<a id="change-organization" hidden>Change</a>{{end}}
+</div>
+{{end}}
 <div id="choices">
-{{if and .PasswordEnabled (or .OrganizationRequired .PhoneEnabled) (not .Pending)}}
+{{if and .PasswordEnabled .PhoneEnabled (not .OrganizationRequired) (not .Pending)}}
 <div class="choices" role="group" aria-label="Sign-in method" hidden>
 <button type="button" class="secondary" aria-controls="password-form">Password</button>
-{{if .OrganizationRequired}}<button type="button" class="secondary" aria-controls="organization-form">Organization</button>
-{{else}}<button type="button" class="secondary" aria-controls="sms">SMS code</button>{{end}}
+<button type="button" class="secondary" aria-controls="sms">SMS code</button>
 </div>
 {{end}}
 </div>
 <div id="credentials">
+{{if .OrganizationRequired}}
+{{if .RecentOrganizations}}
+<form id="recent-organizations" method="post" action="{{.Action}}">
+<h2>Recent organizations</h2>
+<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
+<input type="hidden" name="action" value="choose-organization">
+{{if .SignIns}}<input type="hidden" name="addAccount" value="1">{{end}}
+<div class="recent-list">
+{{range .RecentOrganizations}}
+<div class="recent-row">
+<button class="secondary" name="organization" value="{{.ID}}"><span class="initial" aria-hidden="true">{{printf "%.1s" .Name}}</span><span><bdi>{{.Name}}</bdi><small>@<bdi>{{.Suffix}}</bdi></small></span></button>
+<button class="secondary" name="forget" value="{{.ID}}" aria-label="Remove {{.Name}} (@{{.Suffix}}) from recent organizations">×</button>
+</div>
+{{end}}
+</div>
+<button type="button" class="secondary" id="another-organization" hidden>Use another organization</button>
+</form>
+{{end}}
+<form id="organization-form" method="post" action="{{.Action}}">
+<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
+{{if .SignIns}}<input type="hidden" name="addAccount" value="1">{{end}}
+<label for="organization">Organization login name or ID</label><input id="organization" name="organization" aria-describedby="login-feedback" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="63" required value="{{.OrganizationValue}}"{{if and (not .SignIns) (not .RecentOrganizations) (not .EntryPanel)}} autofocus{{end}}>
+<button name="action" value="choose-organization">Continue</button>
+</form>
+{{end}}
 {{if and .PasswordEnabled (not .Pending)}}
 <form id="password-form" method="post" action="{{.Action}}">
 <input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
-<label for="username">Username</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" {{if .OrganizationRequired}}placeholder="username@organization" {{if and (not .SignIns) (not .OrganizationValue)}}autofocus{{end}}{{end}} data-suffix="{{.PasswordSuffix}}" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}(@[A-Za-z0-9_\-]{1,63})?" maxlength="128" value="{{.PasswordUsername}}" required>
+<label for="username">{{if .OrganizationRequired}}Full username{{else}}Username{{end}}</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="login-feedback" {{if .OrganizationRequired}}placeholder="username@organization" {{end}}data-suffix="{{.PasswordSuffix}}" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}(@[A-Za-z0-9_\-]{1,63})?" maxlength="128" value="{{.PasswordUsername}}" required>
+{{if .OrganizationRequired}}<div id="username-error" role="alert" hidden></div>{{end}}
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" aria-describedby="login-feedback" maxlength="1024" required {{if and .PasswordUsername (not .OrganizationRequired)}}autofocus{{end}}>
-<button name="action" value="password">Sign in with password</button>
-</form>
-{{end}}
-{{if .OrganizationRequired}}
-<form id="organization-form" method="post" action="{{.Action}}">
-<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
-<label for="organization">Organization login name or ID</label><input id="organization" name="organization" aria-describedby="login-feedback" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="63" required value="{{.OrganizationValue}}" {{if and (not .SignIns) (or .OrganizationValue (not .PasswordEnabled))}}autofocus{{end}}>
-<button name="action" value="choose-organization">Continue with organization</button>
+<button name="action" value="password">Sign in</button>
 </form>
 {{end}}
 </div>
 <div id="login-feedback" class="feedback" role="status" aria-live="polite"{{if .SMSRetry}} data-sent{{end}}>{{.Message}}</div>
+{{if .OrganizationRequired}}
+<div id="entry-links" hidden>
+{{if .PasswordEnabled}}<button class="secondary" type="button" id="use-full-username">Use full username</button>{{end}}
+<button class="secondary" type="button" id="choose-organization">Choose an organization</button>
+{{if .SignIns}}<button class="secondary" type="button" id="choose-account">Choose an account</button>{{end}}
+</div>
+{{end}}
 {{if and (not .OrganizationRequired) .PhoneEnabled (or (not .Pending) .PhonePending .Request.PhoneNumber)}}
 <section id="sms" aria-label="SMS sign-in" data-wait="{{.SMSRetry}}">
 <form method="post" action="{{.Action}}">
@@ -73,6 +104,86 @@
 const entry = document.getElementById("entry");
 const sms = document.getElementById("sms");
 const feedback = document.getElementById("login-feedback");
+const organization = document.getElementById("organization");
+const selected = document.getElementById("selected-organization");
+const change = document.getElementById("change-organization");
+const draftKey = "memberid.login.shortName";
+// Take the draft once, only for the chosen organization in this tab.
+// Browsers with storage disabled still have all the server-rendered forms.
+let draft;
+try {
+  draft = sessionStorage.getItem(draftKey);
+  sessionStorage.removeItem(draftKey);
+} catch {}
+if (selected) {
+  const username = document.getElementById("username");
+  if (username && !username.value && draft) {
+    const [name, target] = draft.split("@");
+    if (target === selected.dataset.id || target === selected.dataset.suffix) username.value = name;
+  }
+  if (change && document.referrer) {
+    const from = new URL(document.referrer);
+    if (from.origin === location.origin && from.pathname === "/login" &&
+        from.searchParams.has("request") === new URLSearchParams(location.search).has("request")) {
+      change.href = from.pathname + from.search + "#entry";
+      change.hidden = false;
+    }
+  }
+}
+if (organization) {
+  const recent = document.getElementById("recent-organizations");
+  const another = document.getElementById("another-organization");
+  const password = document.getElementById("password-form");
+  const full = document.getElementById("use-full-username");
+  const choose = document.getElementById("choose-organization");
+  const accounts = document.getElementById("choose-account");
+  const add = entry.closest("details");
+  const first = recent || organization.form;
+  let shortName = "";
+  let beforePassword = first;
+  function show(form, focus = true) {
+    for (const item of entry.querySelectorAll("#credentials form")) item.hidden = item !== form;
+    if (full) full.hidden = form === password;
+    choose.hidden = form === first;
+    if (accounts) accounts.hidden = form !== first;
+    if (focus) {
+      feedback.textContent = "";
+      form.querySelector("input:not([type=hidden]),button").focus();
+    }
+  }
+  if (recent) {
+    another.hidden = false;
+    another.onclick = () => show(organization.form);
+  }
+  if (full) full.onclick = () => {
+    beforePassword = organization.form.hidden ? recent : organization.form;
+    show(password);
+  };
+  choose.onclick = () => {
+    if (password && !password.hidden) {
+      const username = document.getElementById("username");
+      shortName = username.validity.valid && !username.value.includes("@") ? username.value : "";
+      document.getElementById("password").value = "";
+      show(beforePassword);
+      return;
+    }
+    show(first);
+  };
+  if (accounts) {
+    if (location.hash === "#entry") add.open = true;
+    accounts.onclick = () => {
+      add.open = false;
+      add.querySelector("summary").focus();
+    };
+  }
+  entry.addEventListener("submit", event => {
+    if (!shortName || !event.submitter || event.target === password || event.submitter.name === "forget") return;
+    const target = event.target === recent ? event.submitter.value : organization.value;
+    try { sessionStorage.setItem(draftKey, shortName + "@" + target.toLowerCase()); } catch {}
+  });
+  document.getElementById("entry-links").hidden = false;
+  show(document.getElementById(entry.dataset.initial) || first, false);
+}
 function prepareEntry(panel) {
   const group = entry.querySelector(".choices");
   if (group) {
@@ -104,8 +215,24 @@ function prepareEntry(panel) {
     if (event.key === "Enter" && !event.isComposing) completeUsername();
   });
   username.form.addEventListener("submit", completeUsername);
+  if (organization) {
+    const error = document.getElementById("username-error");
+    error.hidden = false;
+    username.setAttribute("aria-describedby", "username-error login-feedback");
+    username.oninput = () => {
+      error.textContent = "";
+      username.removeAttribute("aria-invalid");
+    };
+    username.form.addEventListener("submit", event => {
+      if (username.value.includes("@")) return;
+      event.preventDefault();
+      error.textContent = "Use a name like alex@north.";
+      username.setAttribute("aria-invalid", "true");
+      username.focus();
+    });
+  }
 }
-prepareEntry(entry.dataset.initial === "organization" ? "organization-form" : "password-form");
+prepareEntry("password-form");
 
 if (sms) {
   const phone = document.getElementById("phone");
@@ -137,6 +264,7 @@ if (sms) {
     const action = event.submitter.value;
     const body = new URLSearchParams(new FormData(form, event.submitter));
     sms.ariaBusy = "true";
+    if (change) change.hidden = true;
     for (const button of entry.querySelectorAll(".choices button, #providers button")) button.disabled = true;
     phone.readOnly = true;
     feedback.removeAttribute("data-sent");

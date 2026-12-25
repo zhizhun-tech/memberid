@@ -104,6 +104,8 @@ def exercise(browser, stage, issuer, accounts):
         browser.command("DELETE", "/cookie")
         browser.command("POST", "/url", {"url": issuer + path})
         wait_for("login form", lambda: browser.script("return !!document.querySelector('#password')"))
+        if path == "/login":
+            browser.click("#use-full-username")
 
     def identity(slug):
         account = accounts[slug]

@@ -12,6 +12,132 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
+func TestRecentOrganizationsFollowCompletedSignIns(t *testing.T) {
+	f := newFixture(t)
+	north, south := f.member, f.otherMember
+	f.seedOrganizationSlug(north.OrganizationID, "north")
+	setPassword := func(member identity.Member) string {
+		t.Helper()
+		password, err := f.store.SetMemberPassword(t.Context(), identity.OperatorPrincipal(), member.OrganizationID, member.ID, "alex")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return password
+	}
+	first, second := setPassword(north), setPassword(south)
+	login := func(suffix, password string) reply {
+		t.Helper()
+		return f.submitDirect(f.openDirectLogin("/login"), "/login", "password", url.Values{
+			"username": {"alex@" + suffix}, "password": {password},
+		})
+	}
+	const history = `id="recent-organizations"`
+	f.status(login("north", "wrong"), http.StatusOK)
+	if strings.Contains(f.openDirectLogin("/login").body, history) {
+		t.Fatal("failed password created a shortcut")
+	}
+	f.status(login("north", first), http.StatusSeeOther)
+	f.status(login(south.OrganizationID, second), http.StatusSeeOther)
+	f.status(login(north.OrganizationID, first), http.StatusSeeOther)
+	name := "Renamed team"
+	if _, err := f.store.UpdateOrganization(t.Context(), identity.OperatorPrincipal(), north.OrganizationID, identity.OrganizationChange{DisplayName: &name}); err != nil {
+		t.Fatal(err)
+	}
+	page := f.openDirectLogin("/login")
+	_, recent, found := strings.Cut(page.body, history)
+	recent, _, _ = strings.Cut(recent, "</form>")
+	if !found || strings.Count(recent, `name="forget"`) != 2 || !strings.Contains(recent, name) || !strings.Contains(recent, north.OrganizationID) ||
+		!strings.Contains(recent, "@<bdi>north</bdi>") || strings.Index(recent, north.OrganizationID) >= strings.Index(recent, south.OrganizationID) {
+		t.Fatal("recent organizations did not show current names, most recent first, once per ID")
+	}
+	other := f.call(browserClient(), "GET", "/login", nil, nil)
+	if strings.Contains(other.body, history) || strings.Contains(other.body, name) {
+		t.Fatal("recent organizations leaked into a different browser")
+	}
+	// A shortcut alone never supplies an account.
+	issuer, err := url.Parse(f.server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	onlyHistory := browserClient()
+	for _, cookie := range f.browser.Jar.Cookies(issuer) {
+		if cookie.Name == f.service.cookieName("recent_organizations") {
+			onlyHistory.Jar.SetCookies(issuer, []*http.Cookie{cookie})
+		}
+	}
+	anonymous := f.call(onlyHistory, "GET", "/login", nil, nil)
+	if !strings.Contains(anonymous.body, history) || strings.Contains(anonymous.body, `id="account-list"`) {
+		t.Fatal("shortcuts and authenticated accounts must be independent")
+	}
+	invalid := url.Values{"request": {hidden(t, page.body, "request")}, "csrf": {"invalid"}, "action": {"choose-organization"}, "forget": {north.OrganizationID}}
+	f.status(f.call(f.browser, "POST", "/login", invalid, map[string]string{"Origin": f.server.URL}), http.StatusForbidden)
+	if strings.Count(f.openDirectLogin("/login").body, `name="forget"`) != 2 {
+		t.Fatal("invalid request removed a shortcut")
+	}
+	add := f.submitDirect(page, "/login", "choose-organization", url.Values{"organization": {north.OrganizationID}, "addAccount": {"1"}})
+	f.status(add, http.StatusSeeOther)
+	scoped := f.call(f.browser, "GET", add.header.Get("Location"), nil, nil)
+	f.status(scoped, http.StatusOK)
+	if !strings.Contains(scoped.body, `id="username"`) || strings.Contains(scoped.body, history) {
+		t.Fatal("adding a Member reused an existing session or exposed other organizations")
+	}
+	for _, member := range []identity.Member{north, south} {
+		forget := f.submitDirect(page, "/login", "choose-organization", url.Values{"forget": {member.OrganizationID}})
+		f.status(forget, http.StatusSeeOther)
+		page = f.openDirectLogin("/login")
+	}
+	if strings.Contains(page.body, history) || !strings.Contains(page.body, `id="organization"`) ||
+		!strings.Contains(page.body, `id="use-full-username"`) || strings.Count(page.body, `name="signOutAccount"`) != 2 {
+		t.Fatal("forgetting shortcuts should restore manual entry and keep both accounts")
+	}
+	disabled := "disabled"
+	if _, err := f.store.UpdateOrganization(t.Context(), identity.OperatorPrincipal(), north.OrganizationID, identity.OrganizationChange{Status: &disabled}); err != nil {
+		t.Fatal(err)
+	}
+	anonymous = f.call(onlyHistory, "GET", "/login", nil, nil)
+	if strings.Contains(anonymous.body, north.OrganizationID) || !strings.Contains(anonymous.body, south.OrganizationID) {
+		t.Fatal("disabled organization still offered as a shortcut")
+	}
+}
+
+func TestRecentOrganizationApplicationSignIn(t *testing.T) {
+	f := newFixture(t)
+	f.shareExampleApplication(true)
+	member := f.member
+	password, err := f.store.SetMemberPassword(t.Context(), identity.OperatorPrincipal(), member.OrganizationID, member.ID, "alex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, verifier := f.authorization(exampleClientID, "openid", nil)
+	common := f.call(f.browser, "GET", start.header.Get("Location"), nil, nil)
+	consent := f.submit(common.body, "password", url.Values{"username": {"alex@" + member.OrganizationID}, "password": {password}})
+	f.status(consent, http.StatusOK)
+	const history = `id="recent-organizations"`
+	if strings.Contains(f.openDirectLogin("/login").body, history) {
+		t.Fatal("pending consent created a shortcut")
+	}
+	f.status(f.exchange(exampleClientID, f.complete(consent, member.ID), verifier), http.StatusOK)
+	start, _ = f.authorization(exampleClientID, "openid", nil)
+	common = f.call(f.browser, "GET", start.header.Get("Location"), nil, nil)
+	if !strings.Contains(common.body, history) || !strings.Contains(common.body, "Choose an account") {
+		t.Fatal("missing application sign-in shortcut or account navigation")
+	}
+	forget := f.submit(common.body, "choose-organization", url.Values{"forget": {member.OrganizationID}})
+	f.status(forget, http.StatusSeeOther)
+	common = f.call(f.browser, "GET", forget.header.Get("Location"), nil, nil)
+	f.status(common, http.StatusOK)
+	if strings.Contains(common.body, history) || !strings.Contains(common.body, `name="choice"`) {
+		t.Fatal("removing a shortcut lost the application account choice")
+	}
+	add := f.submit(common.body, "choose-organization", url.Values{"organization": {member.OrganizationID}, "addAccount": {"1"}})
+	f.status(add, http.StatusSeeOther)
+	scoped := f.call(f.browser, "GET", add.header.Get("Location"), nil, nil)
+	f.status(scoped, http.StatusOK)
+	if !strings.Contains(scoped.body, `id="username"`) || strings.Contains(scoped.body, `name="choice"`) {
+		t.Fatal("add account did not ask for fresh credentials")
+	}
+}
+
 func TestOrganizationFirstLoginBindsMethodsAndMembers(t *testing.T) {
 	f := newFixture(t)
 	f.shareExampleApplication(true)
@@ -32,7 +158,7 @@ func TestOrganizationFirstLoginBindsMethodsAndMembers(t *testing.T) {
 	}
 	short := f.submit(r.body, "password", url.Values{"username": {"example"}, "password": {password}})
 	f.status(short, http.StatusOK)
-	if !strings.Contains(short.body, "choose Organization") {
+	if !strings.Contains(short.body, "choose an organization") {
 		t.Fatal("short username did not require an explicit organization")
 	}
 

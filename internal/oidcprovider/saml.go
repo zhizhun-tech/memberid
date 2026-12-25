@@ -268,6 +268,7 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 	request.Complete = true
 	if status == "" {
 		use.commit(service)
+		service.rememberOrganization(w, r, request)
 		service.samlEvent(r, request, "saml.assertion.issue", "succeeded", "")
 	} else if usernameDenied {
 		service.samlEvent(r, request, "saml.assertion.issue", "rejected", "ineligible")

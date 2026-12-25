@@ -115,6 +115,9 @@ type pageData struct {
 	PhoneEnabled, ProviderEnabled, OrganizationRestricted          bool
 	OrganizationRequired, PasswordEnabled                          bool
 	OrganizationValue                                              string
+	RecentOrganizations                                            []recentOrganization
+	EntryPanel                                                     string
+	CanChangeOrganization                                          bool
 	SMSRetry                                                       int
 	PasswordUsername, PasswordSuffix                               string
 	ProviderOrganizationID, ProviderOrganizationName               string
@@ -172,8 +175,15 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		OrganizationRestricted: client.registration.OrganizationID != "", ProviderOrganizationID: client.registration.OrganizationID,
 		FactorClient: client.registration.SubjectKind == "factor", ConsentRequired: required,
 	}
-	if r.PostForm.Get("action") == "choose-organization" {
-		data.OrganizationValue = r.PostForm.Get("organization")
+	if data.OrganizationRequired {
+		data.RecentOrganizations = service.recentOrganizations(r)
+		switch r.PostForm.Get("action") {
+		case "choose-organization":
+			data.OrganizationValue = r.PostForm.Get("organization")
+			data.EntryPanel = "organization-form"
+		case "password":
+			data.EntryPanel = "password-form"
+		}
 	}
 	if request.ClientID != "" && (required || len(request.APIAccess) > 0 || request.ExplicitResources) {
 		if err := service.store.Database().QueryRow(r.Context(),
@@ -183,8 +193,12 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 	}
-	if request.ClientID == "" && data.OrganizationRequired {
-		options, err = service.personalOptions(r, request.CSRF)
+	if data.OrganizationRequired && (data.Direct || message != "") {
+		if data.Direct {
+			options, err = service.personalOptions(r, request.CSRF)
+		} else {
+			options, err = service.signInOptions(r, request, client)
+		}
 		if err != nil {
 			service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 			return
@@ -305,7 +319,12 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 			service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 			return
 		}
-		if data.PasswordEnabled && data.ProviderOrganizationID != "" {
+		if data.ProviderOrganizationID != "" {
+			// Only a fresh direct form or an uncommitted OIDC entry can
+			// return to the original chooser without rebinding a request.
+			data.CanChangeOrganization = r.Method == http.MethodGet && !data.Pending &&
+				(data.Direct && strings.HasPrefix(request.ID, "direct.") && !request.Fresh ||
+					request.entry != nil && !data.OrganizationRestricted)
 			data.PasswordSuffix, err = service.store.OrganizationLoginSuffix(r.Context(), data.ProviderOrganizationID)
 			if err != nil {
 				service.organizationFailure(w, err)

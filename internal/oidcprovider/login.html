@@ -49,9 +49,9 @@ summary { margin-top: 16px; font-weight: 500; }
 <header class="brand">
 <div class="brand-mark" aria-hidden="true">M</div>
 <div>
-<h1>MemberID</h1>
+<h1>{{if and .Direct (not .Verified) (not .Recheck)}}Sign in to MemberID{{else}}MemberID{{end}}</h1>
 {{if not .Direct}}<p>Sign in to <strong>{{.ApplicationName}}</strong></p>{{end}}
-{{if and (not .OrganizationRequired) (not .SelectedMemberID) .ProviderOrganizationName}}<small class="organization-name"><bdi>{{.ProviderOrganizationName}}</bdi></small>{{end}}
+{{if and .Verified (not .SelectedMemberID) .ProviderOrganizationName}}<small class="organization-name"><bdi>{{.ProviderOrganizationName}}</bdi></small>{{end}}
 {{if .PublisherDomain}}<small>Verified publisher domain: <bdi>{{.PublisherDomain}}</bdi></small>{{end}}
 </div>
 </header>

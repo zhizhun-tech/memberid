@@ -95,7 +95,7 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 	}
 	policy := directLoginPolicy(organizationID)
 	if r.Method == http.MethodGet {
-		if organizationID != "" && !fresh {
+		if organizationID != "" && !fresh && r.URL.Query().Get("addAccount") != "1" {
 			service.loadSession(r, request)
 		}
 		service.renderLogin(w, r, request, policy, "")
@@ -152,6 +152,8 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 			path := "/login/" + selected
 			if fresh {
 				path += "?reauth=1"
+			} else if r.PostForm.Get("addAccount") == "1" {
+				path += "?addAccount=1"
 			}
 			http.Redirect(w, r, path, http.StatusSeeOther)
 			return
@@ -225,6 +227,7 @@ func (service *Service) finishDirectLogin(w http.ResponseWriter, r *http.Request
 	if err := service.storage.saveRequest(r.Context(), request); err != nil {
 		return err
 	}
+	service.rememberOrganization(w, r, request)
 	http.Redirect(w, r, destination, http.StatusSeeOther)
 	return nil
 }
