@@ -20,13 +20,20 @@ Identity and management build as [separate Go executables](docs/service-boundari
 - Before implementation, explain the concrete problem, why the change is needed, what happens if the current design stays in place, and the alternatives and trade-offs for users, operators and maintainers. If the change is optional, say so. An explicit human request for that specific change counts as approval. A general feature request or permission to deliver a PR does not.
 - Keep this inventory current as approved changes are implemented. Distinguish the running components from design proposals.
 
+## Project invariants
+
+- **Before starting any design, development or code review task, read [docs/invariants.md](docs/invariants.md) in full.** Check that the proposed changes preserve every applicable invariant. If a change would violate one, stop the conflicting work, explain the conflict and obtain an explicit human decision before proceeding.
+- Define all MemberID invariants in that document alone. Elsewhere, link to the relevant ID instead of copying the definition. Keep implementation guidance and tests near the code they describe.
+- **Agents must obtain explicit human approval before adding, changing or removing any invariant.** This includes editing either language, renumbering, splitting, merging or retiring entries. A human request for the specific change counts as approval. General permission to implement a feature, review code or update documentation does not. Agents may propose changes for discussion but must leave the document unchanged until approval.
+- Keep the set small. Propose an invariant only if it protects an important business or architectural property, would still matter after a rewrite, cannot be derived from existing invariants and can be tested. Describe a concrete violation, its consequences and how to detect it. Existing behavior alone does not establish an invariant.
+- Give each approved invariant a stable `INV-NNN` ID. Never reuse an ID. Write the title, rule and examples together in Chinese and English with the same scope and meaning. If the versions disagree, ask a human to resolve the ambiguity before changing either one.
+
 ## Product and Identity Boundaries
 
 - Keep MemberID independently buildable, deployable, and manageable. A clean checkout must build and run using only its declared public dependencies and documented configuration.
 - Provide one MemberID implementation and release artifact for all supported deployments. Applications integrate through documented interfaces; keep application-specific adapters in their owning projects.
-- An organization's Member is an independent identity. The same natural person may have separate Members in different organizations. Do not introduce a mandatory global User account or automatically merge Members across organizations.
-- Keep Member identities separate from authentication factors and external provider bindings. Matching phone numbers, email addresses, or display names alone must not link accounts or transfer access.
-- Identify OIDC accounts by the standard `(iss, sub)` pair. Subjects must remain stable across profile or credential changes, must not be reassigned, and must distinguish different Members within an issuer.
+- Apply [INV-001](docs/invariants.md#inv-001) when modeling Members and linking accounts. Do not introduce a mandatory global User account. Keep Member identities separate from authentication factors and external provider bindings.
+- Apply [INV-002](docs/invariants.md#inv-002) when assigning identifiers or mapping accounts. Identify OIDC accounts by the standard `(iss, sub)` pair.
 - MemberID owns organization and Member identity, authentication, provider bindings, and its own management access. Use **MemberID management service** for the product's management functionality. Its two **MemberID management roles** are platform administrator and organization administrator. Registered applications and services cannot learn those roles through OIDC or SAML sign-in. Consuming applications own their business roles, resource permissions, and authorization decisions. Do not import application-specific administrative roles or resource grants into identity claims.
 - Keep management interfaces separate from OIDC protocol interfaces. Document management authentication and authorization explicitly; being an authenticated Member must not imply administrative access.
 - Treat the MemberID Admin Portal and any backend acting for it as an ordinary client of the [documented management API](docs/management-api.md). Use OIDC for sign-in and the signed-in Member's OAuth management access token for every management operation. Make each operation available to other equally authorized clients under the same checks and audit rules. Do not give the portal special privileges or let it bypass the API through direct access to the identity store or internal services.
@@ -59,7 +66,7 @@ Identity and management build as [separate Go executables](docs/service-boundari
 ## Access invalidation
 
 - Preserve valid access and pending sign-ins by default across edits, credential rotation, releases and migrations. A version or revision change alone is insufficient reason to invalidate state. Keep stale-write checks independent of access decisions.
-- Identify the condition that no longer holds and invalidate only the approvals, delegations, grants, sessions, credentials or requests that depend on it. If a required check cannot be completed, deny the affected operation and preserve unrelated access.
+- Apply [INV-003](docs/invariants.md#inv-003). Identify the condition that no longer holds and trace dependencies through approvals, delegations, grants, sessions, credentials and pending requests. If a required check cannot be completed, deny the affected operation and preserve unrelated access.
 - Never silently expand permissions, extend lifetimes, bypass a required check or revive expired, consumed, withdrawn or revoked state. Reversing an edit must not restore lost authority.
 - When broader invalidation is unavoidable, document why, which users or integrations are affected and how they can recover. Follow the [review and regression guidance](CONTRIBUTING.md#reviewing-access-changes).
 
