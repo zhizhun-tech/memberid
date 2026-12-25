@@ -68,6 +68,46 @@ func assertUnlinked(t *testing.T, f *fixture) {
 	}
 }
 
+func TestSignInAndLinkingUseSeparateActions(t *testing.T) {
+	f, provider, _, _ := accountFixture(t)
+	path := "/login/" + f.member.OrganizationID
+	public := browserClient()
+	entry := f.call(public, "GET", path, nil, nil)
+	f.status(entry, 200)
+	if !strings.Contains(entry.body, "Sign in with DingTalk") || !strings.Contains(entry.body, `href="`+path+`?link=1">Link a sign-in method`) || strings.Contains(entry.body, f.member.ID) {
+		t.Fatal("public sign-in should offer separate linking without identifying a Member")
+	}
+	existing := f.call(public, "GET", path+"?link=1", nil, nil)
+	f.status(existing, 200)
+	if !strings.Contains(existing.body, "Sign in with an existing method") || strings.Contains(existing.body, "/account/link/") {
+		t.Fatal("linking must start with authentication to the existing account")
+	}
+	center := f.openDirectLogin("/login")
+	methods := "/account?memberId=" + f.member.ID
+	if !strings.Contains(center.body, `href="`+methods+`">Manage sign-in methods`) || !strings.Contains(center.body, "Add account") {
+		t.Fatal("missing distinct actions for the active Member and an additional account")
+	}
+	add := f.call(f.browser, "GET", path+"?addAccount=1", nil, nil)
+	f.status(add, 200)
+	if !strings.Contains(add.body, `href="`+methods+`">Link a method to`) || !strings.Contains(add.body, "Sign in with DingTalk") {
+		t.Fatal("expected a separate link to the active Member's methods")
+	}
+	f.seedOrganizationSlug(f.member.OrganizationID, "north")
+	if _, err := f.store.SetMemberPassword(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, "alex"); err != nil {
+		t.Fatal(err)
+	}
+	confirm := f.call(f.browser, "GET", accountPath+"?memberId="+f.member.ID, nil, nil)
+	f.status(confirm, 200)
+	if !strings.Contains(confirm.body, "alex@north") || !strings.Contains(confirm.body, "Verify and link DingTalk") || !strings.Contains(confirm.body, "Example Team") {
+		t.Fatal("missing qualified account or provider on the confirmation")
+	}
+	f.switchPhoneMember("Second Team")
+	f.status(f.call(f.browser, "GET", methods, nil, nil), 403)
+	if provider.calls.Load() != 0 {
+		t.Fatal("navigation contacted the external provider")
+	}
+}
+
 func TestAccountLinkPreservesMemberSessionAndOIDCSubject(t *testing.T) {
 	f, provider, _, page := accountFixture(t)
 	assertAccountFormAction(t, page, "https://login.dingtalk.com")

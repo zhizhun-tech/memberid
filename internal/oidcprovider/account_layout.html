@@ -22,7 +22,8 @@
 <div class="account-layout">
 {{template "account-nav" .Navigation}}
 <main class="account-main">
-<header><h1>Link {{.ProviderLabel}}</h1>{{template "account-identity" .Navigation}}</header>
+<header><h1>Link {{.ProviderLabel}}</h1>{{template "account-identity" .Navigation}}
+{{with .Username}}<p><bdi>{{.}}</bdi></p>{{end}}</header>
 <section class="panel" aria-label="Verification">
 {{end}}
 
@@ -30,7 +31,8 @@
 {{if .VerifyAgain}}<p><a href="/login/{{.Navigation.OrgID}}?reauth=1" target="_blank" rel="noopener">Sign in again in a new tab</a></p>{{end}}
 </section>
 {{if eq .Request.State "completed"}}<a href="/account?memberId={{.Request.MemberID}}">View sign-in methods</a>
-{{else}}<a href="{{.ReopenURI}}">Reopen account page</a>{{end}}
+{{else if or .VerifyAgain .Message}}<a href="{{.ReopenURI}}">Reopen account page</a>
+{{else if not .CanCancel}}<a href="/account?memberId={{.Request.MemberID}}">Cancel</a>{{end}}
 {{if .Request.ReturnURI}}<a href="{{.Request.ReturnURI}}">Return to {{.Request.ClientID}}</a>{{end}}
 </main></div>
 {{template "footer" .Footer}}
