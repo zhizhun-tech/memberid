@@ -65,7 +65,7 @@ func readMemberAuthority(ctx context.Context, db queryer, p Principal, sensitive
 		freshness = recentBearerAuthentication
 		args = append(args, ManagementFreshness)
 	}
-	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,o.display_name,m.display_name,m.organization_id=system_organization_id(),`+freshness+`,
+	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,o.`+currentFormat.organizationNameColumn()+`,m.display_name,m.organization_id=system_organization_id(),`+freshness+`,
  (SELECT ARRAY[least(g.expires_at,g.absolute_expires_at,s.absolute_expires_at,
     CASE WHEN NOT (g.data->'scopes' ? 'offline_access') THEN s.expires_at END),
     nullif(least(g.absolute_expires_at,s.absolute_expires_at),'infinity')]`+currentFormat.memberGrant()+` AND g.id=$2)
