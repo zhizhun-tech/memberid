@@ -138,7 +138,9 @@ Identity and management build as [separate Go executables](docs/service-boundari
 ## Issue Management
 
 - Maintain current product decisions in affected issue descriptions. Clearly identify provisional decisions as approved for implementation but subject to change.
-- Use GitHub's native parent, sub-issue and dependency relationships. Avoid duplicating relationship state in labels or manual checklists. Reserve blocking dependencies for genuine prerequisites.
+- Prefer GitHub's native issue types, fields and milestones for tracking work. Set Priority and Effort only when assessed. Use an existing milestone for an agreed release target.
+- Use GitHub's native parent, sub-issue and dependency relationships. Reserve blocking dependencies for genuine prerequisites.
+- Use labels for additional categories that help people filter issues. Avoid duplicating fields or relationships in labels or manual checklists.
 
 ## Commits and Pull Requests
 
