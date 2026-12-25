@@ -232,6 +232,7 @@ func (service *Service) finish(w http.ResponseWriter, r *http.Request, request *
 	if err := service.storage.saveRequest(r.Context(), request); err != nil {
 		return err
 	}
+	service.rememberOrganization(w, r, request)
 	http.Redirect(w, r, service.configuration.Issuer+"/oauth/authorize/callback?id="+url.QueryEscape(request.ID), http.StatusSeeOther)
 	return nil
 }
@@ -378,11 +379,25 @@ func (service *Service) selectLoginOrganization(ctx context.Context, request *au
 }
 
 func (service *Service) selectedLoginOrganization(w http.ResponseWriter, r *http.Request, request *authorizationRequest, policy loginPolicy) string {
+	if r.PostForm.Get("action") == "choose-organization" && r.PostForm.Has("forget") {
+		id := r.PostForm.Get("forget")
+		ids := service.recentOrganizationIDs(r)
+		service.writeRecentOrganizations(w, slices.DeleteFunc(ids, func(old string) bool { return old == id }))
+		target := requestLoginURL(request)
+		if request.ClientID == "" {
+			target = "/login"
+			if request.Fresh {
+				target += "?reauth=1"
+			}
+		}
+		http.Redirect(w, r, target+"#entry", http.StatusSeeOther)
+		return ""
+	}
 	value := r.PostForm.Get("organization")
 	if r.PostForm.Get("action") == "password" {
 		name, suffix, qualified := splitPasswordLoginName(r.PostForm.Get("username"))
 		if !qualified || name == "" || suffix == "" {
-			service.renderLogin(w, r, request, policy, "Enter username@organization or choose Organization.")
+			service.renderLogin(w, r, request, policy, "Enter username@organization or choose an organization.")
 			return ""
 		}
 		value = suffix
@@ -538,6 +553,9 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			organizationID := service.selectedLoginOrganization(w, r, request, registered)
 			if organizationID == "" {
 				return
+			}
+			if r.PostForm.Get("addAccount") == "1" {
+				request.Fresh = true
 			}
 			if err := service.saveLoginNavigation(r.Context(), request); err != nil {
 				service.loginRecovery(w, http.StatusBadRequest, "/login")
