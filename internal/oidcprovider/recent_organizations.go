@@ -1,6 +1,7 @@
 package oidcprovider
 
 import (
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -28,16 +29,87 @@ func (service *Service) recentOrganizationIDs(r *http.Request) []string {
 	return strings.Fields(ids)
 }
 
-func (service *Service) writeRecentOrganizations(w http.ResponseWriter, ids []string) {
+func (service *Service) writeRecentOrganizations(w http.ResponseWriter, ids []string) error {
 	if len(ids) == 0 {
 		service.cookie(w, "recent_organizations", "", -time.Second)
-		return
+		return nil
 	}
 	// An unavailable preference must never block login.
 	value, err := service.protocol.Crypto().Encrypt("recent-organizations:" + service.configuration.Issuer + " " + strings.Join(ids, " "))
 	if err == nil {
 		service.cookie(w, "recent_organizations", value, service.browserSSOLifetime)
 	}
+	return err
+}
+
+// Only the page that removed the shortcuts holds this short-lived receipt.
+// A subsequent sign-in or edit in another tab takes precedence over undo.
+type recentRemoval struct {
+	Before []string
+	Forget string
+	CSRF   string
+	Until  time.Time
+}
+
+func (change recentRemoval) remaining() []string {
+	if change.Forget == "all" {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(change.Before), func(id string) bool { return id == change.Forget })
+}
+
+func (service *Service) editRecentOrganizations(w http.ResponseWriter, r *http.Request, request *authorizationRequest) {
+	ids := service.recentOrganizationIDs(r)
+	const prefix = "recent-removal:"
+	var change recentRemoval
+	if r.PostForm.Has("undo") {
+		plain, err := service.protocol.Crypto().Decrypt(r.PostForm.Get("undo"))
+		data, ok := strings.CutPrefix(plain, prefix)
+		if err != nil || !ok || json.Unmarshal([]byte(data), &change) != nil ||
+			!sameSecret(change.CSRF, request.CSRF) || !service.now().Before(change.Until) || !slices.Equal(ids, change.remaining()) {
+			http.Error(w, "Recent organizations changed or undo expired.", http.StatusConflict)
+			return
+		}
+		if err := service.writeRecentOrganizations(w, change.Before); err != nil {
+			http.Error(w, "Could not restore recent organizations.", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	change = recentRemoval{Before: ids, Forget: r.PostForm.Get("forget"), CSRF: request.CSRF, Until: service.now().Add(8 * time.Second)}
+	if change.Forget != "all" && !slices.Contains(ids, change.Forget) {
+		http.Error(w, "Recent organizations changed.", http.StatusConflict)
+		return
+	}
+	var receipt string
+	if r.Header.Get("Accept") == "application/json" {
+		data, err := json.Marshal(change)
+		if err == nil {
+			receipt, err = service.protocol.Crypto().Encrypt(prefix + string(data))
+		}
+		if err != nil {
+			http.Error(w, "Could not update recent organizations.", http.StatusServiceUnavailable)
+			return
+		}
+	}
+	if err := service.writeRecentOrganizations(w, change.remaining()); err != nil {
+		http.Error(w, "Could not update recent organizations.", http.StatusServiceUnavailable)
+		return
+	}
+	if receipt != "" {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"undo": receipt})
+		return
+	}
+	target := requestLoginURL(request)
+	if request.ClientID == "" {
+		target = "/login"
+		if request.Fresh {
+			target += "?reauth=1"
+		}
+	}
+	http.Redirect(w, r, target+"#entry", http.StatusSeeOther)
 }
 
 func (service *Service) rememberOrganization(w http.ResponseWriter, r *http.Request, request *authorizationRequest) {

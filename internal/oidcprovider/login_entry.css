@@ -7,6 +7,8 @@
 #username-error { min-height: 24px; padding-block: 2px; font-size: 13px; line-height: 20px; color: var(--danger); }
 #entry #username-error[hidden] + label { margin-top: 16px; }
 #username[aria-invalid=true] { border-color: var(--danger); }
+.recent-heading, #recent-notice:not([hidden]) { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+#recent-notice { margin-bottom: 12px; padding: 4px 12px; background: var(--selected); border-radius: 6px; }
 .recent-list { margin-top: 12px; border: 1px solid var(--line); border-radius: 6px; }
 .recent-row { padding: 3px; }
 .recent-row + .recent-row { border-top: 1px solid var(--line); }
@@ -16,13 +18,13 @@
 #entry .recent-row button[name=forget] { flex: none; width: 44px; height: 44px; color: var(--muted-foreground); font-size: 20px; }
 #entry .recent-row button:hover { background: var(--selected); color: var(--action); }
 #entry-links:not([hidden]) { margin-top: 12px; justify-content: center; flex-wrap: wrap; gap: 0 20px; }
-#entry-links button.secondary { width: auto; margin: 0; min-height: 36px; font-size: 14px; padding-inline: 0; border: none; color: var(--action); background: transparent; }
+#entry :is(#entry-links, .recent-heading, #recent-notice) button.secondary { width: auto; margin: 0; min-height: 36px; font-size: 14px; padding-inline: 0; border: none; color: var(--action); background: transparent; }
 #entry-links button:hover { text-decoration: underline; text-underline-offset: 3px; }
 #entry-links:not(:has(button:not([hidden]))) { display: none; }
 @media (max-width: 480px) {
   .auth:has(#entry) .brand { gap: 9px; }
   .auth:has(#entry) h1 { font-size: 20px; line-height: 32px; }
-  #entry-links button.secondary { min-height: 44px; }
+  #entry :is(#entry-links, .recent-heading, #recent-notice) button.secondary { min-height: 44px; }
 }
 body.auth:has(#entry) { align-items: start; grid-template-rows: auto 1fr; padding-top: clamp(16px, 8vh, 80px); }
 .choices:not([hidden]) { display: flex; padding: 3px; border-radius: 6px; background: #f0f0f0; }
