@@ -81,6 +81,9 @@ func TestRecentOrganizationsFollowCompletedSignIns(t *testing.T) {
 	if !strings.Contains(scoped.body, `id="username"`) || strings.Contains(scoped.body, history) {
 		t.Fatal("adding a Member reused an existing session or exposed other organizations")
 	}
+	if !strings.Contains(scoped.body, `href="/login#entry">Choose an organization</a>`) {
+		t.Fatal("missing personal organization chooser without a referrer")
+	}
 	for _, member := range []identity.Member{north, south} {
 		forget := f.submitDirect(page, "/login", "choose-organization", url.Values{"forget": {member.OrganizationID}})
 		f.status(forget, http.StatusSeeOther)
@@ -136,6 +139,15 @@ func TestRecentOrganizationApplicationSignIn(t *testing.T) {
 	if !strings.Contains(scoped.body, `id="username"`) || strings.Contains(scoped.body, `name="choice"`) {
 		t.Fatal("add account did not ask for fresh credentials")
 	}
+	back := organizationLoginURL("", hidden(t, common.body, "request")) + "#entry"
+	if !strings.Contains(scoped.body, `href="`+back+`">Choose an organization</a>`) {
+		t.Fatal("missing link to the original application request without a referrer")
+	}
+	returned := f.call(f.browser, "GET", back, nil, nil)
+	f.status(returned, http.StatusOK)
+	if !strings.Contains(returned.body, `name="choice"`) {
+		t.Fatal("returning from add account lost the original account choices")
+	}
 }
 
 func TestOrganizationFirstLoginBindsMethodsAndMembers(t *testing.T) {
@@ -173,8 +185,8 @@ func TestOrganizationFirstLoginBindsMethodsAndMembers(t *testing.T) {
 	if !strings.Contains(r.body, `action="`+organizationPath+`"`) || !strings.Contains(r.body, "Example Team") || !strings.Contains(r.body, `id="username"`) || strings.Contains(r.body, `id="password_organization"`) {
 		t.Fatal("organization login did not show only the selected organization's methods")
 	}
-	if strings.Contains(r.body, "Use a different organization") {
-		t.Fatal("organization-specific login offered a conflicting organization switch")
+	if !strings.Contains(r.body, `id="change-organization"`) {
+		t.Fatal("uncommitted organization choice cannot be changed")
 	}
 	otherPath := "/login/" + f.otherMember.OrganizationID + "?request=" + url.QueryEscape(hidden(t, r.body, "request"))
 	f.status(f.call(f.browser, "GET", otherPath, nil, nil), http.StatusBadRequest)
@@ -183,7 +195,7 @@ func TestOrganizationFirstLoginBindsMethodsAndMembers(t *testing.T) {
 	f.status(changed, http.StatusSeeOther)
 	r = f.call(f.browser, "GET", changed.header.Get("Location"), nil, nil)
 	f.status(r, http.StatusOK)
-	if !strings.Contains(r.body, `action="`+organizationPath+`"`) || strings.Contains(r.body, `value="choose-organization"`) {
+	if !strings.Contains(r.body, `action="`+organizationPath+`"`) || strings.Contains(r.body, `value="choose-organization"`) || strings.Contains(r.body, `id="change-organization"`) {
 		t.Fatal("canceling verification lost the bound organization")
 	}
 	f.status(f.submit(r.body, "choose-organization", url.Values{"organization": {f.otherMember.OrganizationID}}), http.StatusBadRequest)

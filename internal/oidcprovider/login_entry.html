@@ -3,7 +3,7 @@
 {{if .ProviderOrganizationID}}
 <div id="selected-organization" data-id="{{.ProviderOrganizationID}}" data-suffix="{{.PasswordSuffix}}">
 <div><bdi>{{.ProviderOrganizationName}}</bdi><small>@<bdi>{{.PasswordSuffix}}</bdi></small></div>
-{{if .CanChangeOrganization}}<a id="change-organization" hidden>Change</a>{{end}}
+{{with .OrganizationChooser}}<a id="change-organization" href="{{.}}">Choose an organization</a>{{end}}
 </div>
 {{end}}
 <div id="choices">
@@ -121,14 +121,6 @@ if (selected) {
     const [name, target] = draft.split("@");
     if (target === selected.dataset.id || target === selected.dataset.suffix) username.value = name;
   }
-  if (change && document.referrer) {
-    const from = new URL(document.referrer);
-    if (from.origin === location.origin && from.pathname === "/login" &&
-        from.searchParams.has("request") === new URLSearchParams(location.search).has("request")) {
-      change.href = from.pathname + from.search + "#entry";
-      change.hidden = false;
-    }
-  }
 }
 if (organization) {
   const recent = document.getElementById("recent-organizations");
@@ -140,12 +132,10 @@ if (organization) {
   const add = entry.closest("details");
   const first = recent || organization.form;
   let shortName = "";
-  let beforePassword = first;
   function show(form, focus = true) {
     for (const item of entry.querySelectorAll("#credentials form")) item.hidden = item !== form;
     if (full) full.hidden = form === password;
     choose.hidden = form === first;
-    if (accounts) accounts.hidden = form !== first;
     if (focus) {
       feedback.textContent = "";
       form.querySelector("input:not([type=hidden]),button").focus();
@@ -155,23 +145,24 @@ if (organization) {
     another.hidden = false;
     another.onclick = () => show(organization.form);
   }
-  if (full) full.onclick = () => {
-    beforePassword = organization.form.hidden ? recent : organization.form;
-    show(password);
-  };
-  choose.onclick = () => {
+  if (full) full.onclick = () => show(password);
+  function resetEntry(focus) {
     if (password && !password.hidden) {
       const username = document.getElementById("username");
-      shortName = username.validity.valid && !username.value.includes("@") ? username.value : "";
+      shortName = focus && username.validity.valid && !username.value.includes("@") ? username.value : "";
       document.getElementById("password").value = "";
-      show(beforePassword);
-      return;
+      username.removeAttribute("aria-invalid");
+      document.getElementById("username-error").textContent = "";
     }
-    show(first);
-  };
+    show(first, focus);
+  }
+  choose.onclick = () => resetEntry(true);
   if (accounts) {
     if (location.hash === "#entry") add.open = true;
     accounts.onclick = () => {
+      shortName = "";
+      resetEntry(false);
+      feedback.textContent = "";
       add.open = false;
       add.querySelector("summary").focus();
     };

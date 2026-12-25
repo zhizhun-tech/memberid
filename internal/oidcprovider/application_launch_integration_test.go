@@ -84,6 +84,9 @@ func TestOIDCOrganizationLaunch(t *testing.T) {
 		if scoped == strings.Contains(page.body, `value="choose-organization"`) {
 			t.Fatal("organization selection did not match launch")
 		}
+		if scoped && strings.Contains(page.body, `id="change-organization"`) {
+			t.Fatal("organization-bound application launch offered another organization")
+		}
 		if !scoped {
 			page = f.selectOrganization(page, selection)
 		} else if strings.Contains(page.body, `id="phone"`) {

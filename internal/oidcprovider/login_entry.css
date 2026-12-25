@@ -1,8 +1,8 @@
 #entry form + form { margin-top: 12px; }
 #selected-organization, .recent-row, #entry-links:not([hidden]) { display: flex; align-items: center; gap: 12px; }
-#selected-organization { justify-content: space-between; border-bottom: 1px solid var(--line); margin-bottom: 16px; padding-bottom: 16px; }
+#selected-organization { justify-content: space-between; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin-bottom: 16px; padding-bottom: 16px; }
 #selected-organization > div, .recent-row button:first-child { font-size: 16px; font-weight: 600; min-width: 0; }
-#selected-organization a { flex: none; }
+#selected-organization a { font-size: 14px; }
 #selected-organization small, .recent-row small { font-size: 14px; font-weight: 400; }
 #username-error { min-height: 24px; padding-block: 2px; font-size: 13px; line-height: 20px; color: var(--danger); }
 #entry #username-error[hidden] + label { margin-top: 16px; }
