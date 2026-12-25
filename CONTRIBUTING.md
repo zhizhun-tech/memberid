@@ -144,6 +144,20 @@ It does not replace the normal integration suite. See
 [management API query validation](docs/console-query-validation.md) for the fixture,
 query budgets, and interpretation of the results.
 
+## Sign-in acceptance
+
+Run the affected checks yourself. The PR selector includes login and account templates even when no Go test changed. The Firefox job exercises saved credentials, organization navigation and clearing and restoring shortcuts. For a focused run with the [PostgreSQL prerequisites](#postgresql-integration-tests), use the following command from the repository root.
+
+```sh
+MEMBERID_TEST_SELECTION='{"internal/oidcprovider":["TestOIDCOrganizationChoiceBeforeAuthentication","TestRecentOrganizationsFollowCompletedSignIns","TestRecentOrganizationApplicationSignIn","TestSignInAndLinkingUseSeparateActions","TestLinkAnotherProviderAndSignIn","TestPortalSavedAccounts","TestPortalIdentitySwitch"]}' sh scripts/test-integration.sh
+```
+
+The two provider orders use synthetic upstream responses. Each starts with an existing method, links the other, signs in with both in fresh sessions and checks cancellation in another session. For interactive gaps, use the built-in browser with a [temporary instance](docs/local-development.md#temporary-feature-deployments) and synthetic identities. Check the affected interaction, including keyboard focus or a second tab where relevant. Close the owned tabs and clean up the instance.
+
+When GitLab acceptance is in scope, select the successful push CI run and attempt for the intended commit. Run `gh workflow run gitlab-candidate.yml --ref main -f source=RUN_ID/ATTEMPT` and verify the completed session job and the recorded commit and image digest. Report it separately from browser inspection.
+
+For live provider checks, first identify an authorized isolated tenant, test application, callback registrations and test identities. Finish all independent checks before requesting any unavoidable approval or scan. Keep the same candidate throughout. Record the versions, redacted outcomes and any missing prerequisites per provider. Never include credentials, callback parameters, cookies, QR codes or personal details in evidence. Shared deployments require their own authorization. [Release acceptance](docs/releases.md#staging-acceptance) still applies.
+
 ## GitLab interoperability
 
 See [Grafana Generic OAuth acceptance](docs/oidc.md#grafana-generic-oauth-acceptance) for the optional native managed email check.

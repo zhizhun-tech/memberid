@@ -130,6 +130,77 @@ func TestFeishuAccountPreservesIdentityAndAuthentication(t *testing.T) {
 	}
 }
 
+func TestLinkAnotherProviderAndSignIn(t *testing.T) {
+	for _, order := range [][2]string{{"Feishu", "DingTalk"}, {"DingTalk", "Feishu"}} {
+		t.Run(order[0]+"To"+order[1], func(t *testing.T) {
+			f, _, app, _ := feishuAccountFixture(t)
+			configureDingTalk(t, f, true, false)
+			link := func(method string) {
+				t.Helper()
+				path := accountPath
+				if method == "Feishu" {
+					path = feishuAccountPath
+				}
+				page := f.call(f.browser, "GET", path+"?memberId="+f.member.ID, nil, nil)
+				f.status(page, 200)
+				before := accountLoginSnapshot(t, f)
+				var callback string
+				if method == "Feishu" {
+					callback = startFeishuAccount(f, page, app)
+				} else {
+					callback = startAccount(f, page)
+				}
+				result := f.call(f.browser, "GET", callback, nil, nil)
+				f.status(result, 200)
+				if !strings.Contains(result.body, method+" is linked to this Member") || accountLoginSnapshot(t, f) != before {
+					t.Fatalf("linking %s failed or changed a Member, session or grant", method)
+				}
+			}
+			start := func(method string) (string, string) {
+				t.Helper()
+				if method == "Feishu" {
+					return feishuLoginCallback(t, f, app)
+				}
+				f.browser = browserClient()
+				_, verifier, callback := beginDingTalk(t, f, exampleClientID, "openid offline_access", f.member.OrganizationID)
+				return callback, verifier
+			}
+			signIn := func(method string) {
+				t.Helper()
+				callback, verifier := start(method)
+				response := f.call(f.browser, "GET", callback, nil, nil)
+				f.status(response, 303)
+				page := f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
+				tokens := f.exchange(exampleClientID, f.complete(page, f.member.ID), verifier)
+				f.status(tokens, 200)
+				if claims := f.signedClaims(jsonObject(t, tokens)["id_token"].(string)); claims["sub"] != f.member.ID {
+					t.Fatalf("%s resolved to a different Member", method)
+				}
+				if strings.Count(f.openDirectLogin("/login").body, `aria-label="Remove `) != 1 {
+					t.Fatalf("%s sign-in did not remember exactly one organization", method)
+				}
+			}
+			link(order[0])
+			signIn(order[0])
+			link(order[1])
+			signIn(order[1])
+			signIn(order[0])
+
+			callback, _ := start(order[1])
+			target, err := url.Parse(callback)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := accountLoginSnapshot(t, f)
+			target.RawQuery = url.Values{"state": {target.Query().Get("state")}, "error": {"access_denied"}}.Encode()
+			f.status(f.call(f.browser, "GET", target.String(), nil, nil), 200)
+			if accountLoginSnapshot(t, f) != before || strings.Contains(f.openDirectLogin("/login").body, `id="recent-organizations"`) {
+				t.Fatal("cancellation changed login state or remembered an organization")
+			}
+		})
+	}
+}
+
 func TestFeishuAccountRequestBoundaries(t *testing.T) {
 	f, provider, id, page := feishuAccountFixture(t)
 	form := url.Values{"request": {hidden(t, page.body, "request")}, "csrf": {hidden(t, page.body, "csrf")}, "provider": {id}, "action": {"link"}}

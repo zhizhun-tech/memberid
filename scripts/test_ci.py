@@ -85,6 +85,16 @@ class PRChecks(unittest.TestCase):
                 self.assertEqual((result["package"], result["recovery"]), ("true", "true"))
         self.assertEqual(select(["portal/package.json"])["recovery"], "false")
 
+    def test_sign_in_regressions_without_test_changes(self):
+        for name in ("login_entry.html", "login.html", "account_center.html", "recent_organizations.go"):
+            tests = json.loads(select(["internal/oidcprovider/" + name])["integration"])["internal/oidcprovider"]
+            self.assertIn("TestRecentOrganizationApplicationSignIn", tests)
+            self.assertIn("TestSignInAndLinkingUseSeparateActions", tests)
+        for name in ("account.html", "account_home.html", "feishu.go", "dingtalk.go"):
+            tests = json.loads(select(["internal/oidcprovider/" + name])["integration"])["internal/oidcprovider"]
+            self.assertIn("TestLinkAnotherProviderAndSignIn", tests)
+            self.assertNotIn("TestRecentOrganizationApplicationSignIn", tests)
+
     def test_organization_claim_changes(self):
         changed = """internal/operatorcli/configure.go docs/admin-portal.md docs/oidc.md internal/managementapi/oidc_applications.go
             internal/identity/oidc_client_policy.go internal/identity/oidc_clients.go

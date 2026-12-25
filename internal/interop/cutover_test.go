@@ -57,34 +57,16 @@ func (f *gitlabFixture) rehearseCutover(gitlab, dist, candidate, mount, client s
 		a := &accounts[i]
 		a.password = strings.TrimSpace(f.operator(nil, "member", "set-password", "--organization", organization, "--member", a.source, "--username", a.username))
 	}
-	// Seed a second link with the same ordinary GitLab fixture operations.
-	runRails := func(script string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(f.directory, "links.rb"), []byte(script), 0644); err != nil {
-			t.Fatal(err)
-		}
-		f.docker("exec", gitlab, "gitlab-rails", "runner", "/interop/links.rb")
-	}
-	seed, err := os.ReadFile(filepath.Join(f.directory, "seed.rb"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := writeFixtureJSON(filepath.Join(f.directory, "other.json"), map[string]string{"memberId": accounts[1].source}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(filepath.Join(f.directory, "other.json"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	runRails(strings.NewReplacer("memberid-test", "memberid-other", "member.json", "other.json").Replace(string(seed)))
+	f.linkGitLabMember(gitlab, accounts[1].username, accounts[1].source)
 	verify := func(clientID string, useTarget bool) {
 		t.Helper()
 		for i := range accounts {
 			a := &accounts[i]
-			f.memberID = a.source
+			memberID := a.source
 			if useTarget {
-				f.memberID = a.target
+				memberID = a.target
 			}
-			id := f.login(clientID, a)
+			id := f.login(clientID, gitlabLogin{memberID: memberID, username: a.username, password: a.password, signOut: true})
 			if a.userID == 0 {
 				a.userID = id
 			} else if id != a.userID {
@@ -193,7 +175,7 @@ func (f *gitlabFixture) rehearseCutover(gitlab, dist, candidate, mount, client s
 			t.Fatal(err)
 		}
 		f.docker("exec", gitlab, "gitlab-ctl", "stop", "puma")
-		runRails(moveTestLinks)
+		f.runRails(gitlab, moveTestLinks)
 		writeProvider(clientID)
 		f.docker("exec", gitlab, "gitlab-ctl", "reconfigure")
 		f.docker("exec", gitlab, "gitlab-ctl", "restart", "puma")

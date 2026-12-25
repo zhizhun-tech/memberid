@@ -61,6 +61,17 @@ def integration_tests(paths, previous, database_changed):
                             "internal/portalbff/", "internal/managementapi/")) and path.endswith(".go") for path in paths):
         for directory, names in ISOLATION.items():
             add(directory, names)
+    issuer = {Path(path).name for path in paths if Path(path).parent.as_posix() == "internal/oidcprovider"}
+    login = issuer.intersection({"login.html", "login_entry.html", "account_center.html", "account_list.html",
+                                 "login.go", "direct_login.go", "oidc_login.go", "page.go", "recent_organizations.go"})
+    if login:
+        add("internal/oidcprovider", ["TestOIDCOrganizationChoiceBeforeAuthentication", "TestOIDCOrganizationLaunch",
+                                      "TestDirectAuthenticationLocksOrganization", "TestRecentOrganizationsFollowCompletedSignIns",
+                                      "TestRecentOrganizationApplicationSignIn"])
+    if login or issuer.intersection({"account.html", "account_home.html", "account_layout.html", "account.go",
+                                      "account_home.go", "dingtalk.go", "feishu.go", "external_login_callback.go"}):
+        add("internal/oidcprovider", ["TestSignInAndLinkingUseSeparateActions", "TestLinkAnotherProviderAndSignIn",
+                                      "TestAccountLinkKeepsOrganizationsIndependent", "TestPersonalReauthenticationKeepsMember"])
     if CLAIM_PATHS.intersection(paths):
         add("internal/oidcprovider", ["TestMemberTokenOrganization"])
     if "scripts/runtime-grants.sql" in paths:
