@@ -379,18 +379,8 @@ func (service *Service) selectLoginOrganization(ctx context.Context, request *au
 }
 
 func (service *Service) selectedLoginOrganization(w http.ResponseWriter, r *http.Request, request *authorizationRequest, policy loginPolicy) string {
-	if r.PostForm.Get("action") == "choose-organization" && r.PostForm.Has("forget") {
-		id := r.PostForm.Get("forget")
-		ids := service.recentOrganizationIDs(r)
-		service.writeRecentOrganizations(w, slices.DeleteFunc(ids, func(old string) bool { return old == id }))
-		target := requestLoginURL(request)
-		if request.ClientID == "" {
-			target = "/login"
-			if request.Fresh {
-				target += "?reauth=1"
-			}
-		}
-		http.Redirect(w, r, target+"#entry", http.StatusSeeOther)
+	if r.PostForm.Get("action") == "choose-organization" && (r.PostForm.Has("forget") || r.PostForm.Has("undo")) {
+		service.editRecentOrganizations(w, r, request)
 		return ""
 	}
 	value := r.PostForm.Get("organization")

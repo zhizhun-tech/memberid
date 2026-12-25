@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
@@ -46,7 +47,7 @@ func TestRecentOrganizationsFollowCompletedSignIns(t *testing.T) {
 	page := f.openDirectLogin("/login")
 	_, recent, found := strings.Cut(page.body, history)
 	recent, _, _ = strings.Cut(recent, "</form>")
-	if !found || strings.Count(recent, `name="forget"`) != 2 || !strings.Contains(recent, name) || !strings.Contains(recent, north.OrganizationID) ||
+	if !found || strings.Count(recent, `aria-label="Remove `) != 2 || !strings.Contains(recent, name) || !strings.Contains(recent, north.OrganizationID) ||
 		!strings.Contains(recent, "@<bdi>north</bdi>") || strings.Index(recent, north.OrganizationID) >= strings.Index(recent, south.OrganizationID) {
 		t.Fatal("recent organizations did not show current names, most recent first, once per ID")
 	}
@@ -71,7 +72,7 @@ func TestRecentOrganizationsFollowCompletedSignIns(t *testing.T) {
 	}
 	invalid := url.Values{"request": {hidden(t, page.body, "request")}, "csrf": {"invalid"}, "action": {"choose-organization"}, "forget": {north.OrganizationID}}
 	f.status(f.call(f.browser, "POST", "/login", invalid, map[string]string{"Origin": f.server.URL}), http.StatusForbidden)
-	if strings.Count(f.openDirectLogin("/login").body, `name="forget"`) != 2 {
+	if strings.Count(f.openDirectLogin("/login").body, `aria-label="Remove `) != 2 {
 		t.Fatal("invalid request removed a shortcut")
 	}
 	add := f.submitDirect(page, "/login", "choose-organization", url.Values{"organization": {north.OrganizationID}, "addAccount": {"1"}})
@@ -84,6 +85,39 @@ func TestRecentOrganizationsFollowCompletedSignIns(t *testing.T) {
 	if !strings.Contains(scoped.body, `href="/login#entry">Choose an organization</a>`) {
 		t.Fatal("missing personal organization chooser without a referrer")
 	}
+	if !strings.Contains(recent, `value="all" aria-label="Clear all recent organizations"`) {
+		t.Fatal("missing clear all action")
+	}
+	edit := func(key, value string, status int) reply {
+		t.Helper()
+		form := url.Values{"request": {hidden(t, page.body, "request")}, "csrf": {hidden(t, page.body, "csrf")}, "action": {"choose-organization"}, key: {value}}
+		response := f.call(f.browser, "POST", "/login", form, map[string]string{"Origin": f.server.URL, "Accept": "application/json"})
+		f.status(response, status)
+		return response
+	}
+	undo := jsonObject(t, edit("forget", "all", 200))["undo"].(string)
+	cleared := f.openDirectLogin("/login")
+	if strings.Contains(cleared.body, history) || strings.Count(cleared.body, `name="signOutAccount"`) != 2 {
+		t.Fatal("clear all must remove shortcuts immediately and preserve both accounts")
+	}
+	edit("undo", undo, 204)
+	_, originalList, _ := strings.Cut(recent, `class="recent-list"`)
+	if !strings.Contains(f.openDirectLogin("/login").body, originalList) {
+		t.Fatal("undo did not restore the original labels and order")
+	}
+	undo = jsonObject(t, edit("forget", "all", 200))["undo"].(string)
+	f.status(login("north", first), http.StatusSeeOther)
+	edit("undo", undo, 409)
+	if strings.Count(f.openDirectLogin("/login").body, `aria-label="Remove `) != 1 {
+		t.Fatal("undo replaced a later sign-in")
+	}
+	undo = jsonObject(t, edit("forget", north.OrganizationID, 200))["undo"].(string)
+	at := f.service.now()
+	f.service.now = func() time.Time { return at.Add(9 * time.Second) }
+	edit("undo", undo, 409)
+	f.service.now = time.Now
+	f.status(login(south.OrganizationID, second), http.StatusSeeOther)
+	f.status(login("north", first), http.StatusSeeOther)
 	for _, member := range []identity.Member{north, south} {
 		forget := f.submitDirect(page, "/login", "choose-organization", url.Values{"forget": {member.OrganizationID}})
 		f.status(forget, http.StatusSeeOther)
@@ -125,7 +159,7 @@ func TestRecentOrganizationApplicationSignIn(t *testing.T) {
 	if !strings.Contains(common.body, history) || !strings.Contains(common.body, "Choose an account") {
 		t.Fatal("missing application sign-in shortcut or account navigation")
 	}
-	forget := f.submit(common.body, "choose-organization", url.Values{"forget": {member.OrganizationID}})
+	forget := f.submit(common.body, "choose-organization", url.Values{"forget": {"all"}})
 	f.status(forget, http.StatusSeeOther)
 	common = f.call(f.browser, "GET", forget.header.Get("Location"), nil, nil)
 	f.status(common, http.StatusOK)

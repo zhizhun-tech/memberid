@@ -226,6 +226,16 @@ def exercise(browser, stage, issuer, accounts):
             return document.activeElement.matches('#recent-organizations button[name=organization]') &&
                    !document.querySelector('#password').value;
         """))
+        browser.click("button[name=forget][value=all]")
+        wait_for("cleared organizations", lambda: browser.script("""
+            return !document.querySelector('#organization-form').hidden &&
+                   !document.querySelector('#recent-notice').hidden;
+        """))
+        browser.click("#undo-recent")
+        wait_for("restored organizations", lambda: browser.script("""
+            return document.activeElement.matches('#recent-organizations button[name=organization]') &&
+                   document.querySelector('#account-list .sign-in .active');
+        """))
 
 
 if __name__ == "__main__":
