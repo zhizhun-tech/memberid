@@ -4,6 +4,33 @@ This walkthrough covers the [current core schema](database-upgrades.md#support-m
 installed version before using its management endpoints. Use an isolated
 installation and synthetic organizations for rehearsal.
 
+## Share the guide
+
+In the Admin Portal open **API 资源**, select **管理** for the registered
+API and choose **复制接入信息**. Share the JSON with the developer together
+with the actual HTTPS endpoint. If the browser denies clipboard access,
+focus the text box and copy manually. Use the audience for JWT checks,
+one matching resource and qualified scope set for client requests, and
+the local names for API permission checks. The list describes defined
+permissions. It grants none.
+
+Operators can publish the distribution's `docs/` tree on a documentation
+host reachable by the intended developers. Preserve relative links. Use
+a separate immutable URL per release or build. Check anonymous access
+from the developer network before setting the optional top-level
+`serviceDocumentation` in the Identity installation's `memberid.json`,
+for example `https://docs.example.test/0.16.0/api-resource-integration.md`.
+Use HTTPS without credentials, query or fragment. Restart Identity and
+compare discovery's `service_documentation` with the **API 接入指南** link
+after refreshing the resource list. MemberID never fetches the guide.
+Keep the previous tree available for earlier installations and rollback.
+Remove the setting before withdrawing a link.
+
+For an offline installation distribute the matching docs tree and build
+label with the JSON. Leave the setting unset when no suitable host exists.
+Discovery then omits the field. The portal also omits the link if it cannot
+read discovery and directs developers to the packaged guide instead.
+
 ## Register and approve
 
 Use an enrolled confidential application that supports offline access.

@@ -2,6 +2,10 @@ package portalbff
 
 import (
 	"context"
+	"net/url"
+	"time"
+
+	"github.com/zitadel/oidc/v3/pkg/client"
 
 	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/management"
 )
@@ -89,7 +93,20 @@ func (s *Service) registerAPIPolicy(routes routeMux) {
 		if err != nil {
 			return nil, err
 		}
-		return peopleResult(result.JSON200)
+		if result.JSON200 == nil {
+			return nil, errUnavailable
+		}
+		list := map[string]any{"items": result.JSON200.Items, "issuer": s.Issuer}
+		// Read the issuer's current guide after authorization. A missing or
+		// unreachable discovery document must not block resource administration.
+		lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if metadata, err := client.Discover(lookup, s.Issuer, s.party.HttpClient()); err == nil {
+			if u, err := url.Parse(metadata.ServiceDocumentation); err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" {
+				list["serviceDocumentation"] = metadata.ServiceDocumentation
+			}
+		}
+		return list, nil
 	}))
 	routes.HandleFunc("POST /bff/v1/organizations/{organizationId}/api-resources", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.CreateAPIResourceJSONRequestBody) (any, error) {
 		result, err := s.sdk.CreateAPIResourceWithResponse(ctx, p.org, &api.CreateAPIResourceParams{XRequestID: p.id}, body)

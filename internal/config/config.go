@@ -21,6 +21,7 @@ const MaximumFileSize = 1 << 20
 // Installation contains references to protected local files, not database credentials.
 type Installation struct {
 	LoginTimeoutMinutes              LoginTimeoutMinutes      `json:"loginTimeoutMinutes,omitzero"`
+	ServiceDocumentation             string                   `json:"serviceDocumentation,omitempty"`
 	SCIMDocumentation                bool                     `json:"scimDocumentation,omitempty"`
 	Footer                           Footer                   `json:"footer,omitzero"`
 	SAML                             *SAML                    `json:"saml,omitempty"`
@@ -209,6 +210,12 @@ func localFileName(file string) bool {
 func (installation Installation) validateShared() error {
 	if installation.AuthenticationEventRetentionDays < 0 || installation.AuthenticationEventRetentionDays > 36500 {
 		return errors.New("authentication event retention must be 1 through 36500 days; zero selects 90 days")
+	}
+	if installation.ServiceDocumentation != "" {
+		guide, err := identity.ParseExactURL(installation.ServiceDocumentation, false)
+		if err != nil || guide.RawQuery != "" || guide.ForceQuery {
+			return errors.New("serviceDocumentation must be an HTTPS URL without credentials, query or fragment")
+		}
 	}
 	issuer, err := identity.ParseExactURL(installation.Issuer, installation.IssuerValidation.AllowLoopbackHTTP)
 	if err != nil || issuer.Path != "" || issuer.RawQuery != "" || issuer.ForceQuery {
