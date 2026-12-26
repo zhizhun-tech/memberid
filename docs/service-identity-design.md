@@ -193,7 +193,7 @@ API and in audit history.
 3. The source service authenticates and exchanges the **source access token**
    for one short-lived target access token. Recheck the actor, any hosting
    trust, Member eligibility, approvals, scope and deadlines. Keep the
-   [one-hop limit](oidc.md#constrained-service-delegation) and two-minute
+   [one-hop limit](oidc.md#constrained-service-delegation) and five-minute
    maximum, capped by the source token, grant and absolute session deadlines.
    Exchange issues no ID Token or Refresh Token. Reject Refresh Tokens and
    exchanged tokens as inputs.

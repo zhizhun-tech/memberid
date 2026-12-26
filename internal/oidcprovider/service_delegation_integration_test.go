@@ -86,6 +86,7 @@ func TestServiceDelegationOffline(t *testing.T) {
 	f.host.exchangeService(f.policy, refresh, f.target, 400)
 	f.host.exchangeService(f.policy, grants["id_token"].(string), f.target, 400)
 	delegated := f.host.exchangeService(f.policy, raw, f.target, 200)
+	f.checkAPILifetime(delegated, f.target, 5*time.Minute)
 	f.host.exchangeService(f.policy, delegated, f.target, 400)
 	claims, err := verifyAPIProfile(delegated, f.server.URL, f.service.configuration.JWKS(), f.target, f.service.now(), true)
 	if err != nil || claims.Subject != f.member.ID || claims.TokenUse != "delegated" || claims.Service.Subject != f.account || claims.Service.BindingID != f.host.BindingID || claims.Actor.Subject != f.source.ID || claims.OriginalClientID != exampleClientID || claims.ClientID != f.host.ClientID {

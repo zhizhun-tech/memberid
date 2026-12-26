@@ -101,7 +101,7 @@ func (s *Service) issueServiceToken(ctx context.Context, req serviceRequest, for
 			return serviceStateError(err, oidc.ErrInvalidScope())
 		}
 		now := s.now().Truncate(time.Second)
-		expiry := now.Add(accessLifetime)
+		expiry := now.Add(directAccessLifetime)
 		id := newID()
 		c := apiAccessClaims{TokenClaims: oidc.TokenClaims{
 			Issuer: s.configuration.Issuer, Subject: a.Subject.ID, Audience: []string{a.Resource.ID}, ClientID: req.client.id,
@@ -121,7 +121,11 @@ func (s *Service) issueServiceToken(ctx context.Context, req serviceRequest, for
 		if err = record.save(ctx, tx); err != nil {
 			return err
 		}
-		response = oidc.AccessTokenResponse{AccessToken: signed, TokenType: oidc.BearerToken, ExpiresIn: uint64(accessLifetime / time.Second), Scope: issued}
+		sent := s.now()
+		if !canIssue(sent, expiry) {
+			return oidc.ErrServerError()
+		}
+		response = oidc.AccessTokenResponse{AccessToken: signed, TokenType: oidc.BearerToken, ExpiresIn: uint64(expiry.Unix() - sent.Unix()), Scope: issued}
 		return nil
 	})
 	return &response, err

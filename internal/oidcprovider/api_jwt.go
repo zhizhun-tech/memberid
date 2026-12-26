@@ -190,7 +190,7 @@ type apiAccessClaims struct {
 var errAPIJWT = errors.New("invalid API access token")
 
 func (service *Service) signAPIJWT(g *grant, id string, now, expiry time.Time) (string, error) {
-	if len(g.Audience) != 1 || len(g.Scopes) == 0 || expiry.Unix() <= now.Unix() || !g.AbsoluteExpiry.IsZero() && expiry.After(g.AbsoluteExpiry) || expiry.After(now.Add(memberAccessLifetime)) {
+	if len(g.Audience) != 1 || len(g.Scopes) == 0 || expiry.Unix() <= now.Unix() || !g.AbsoluteExpiry.IsZero() && expiry.After(g.AbsoluteExpiry) {
 		return "", errAPIJWT
 	}
 	for _, scope := range g.Scopes {
@@ -223,7 +223,21 @@ func (service *Service) signAPIJWT(g *grant, id string, now, expiry time.Time) (
 	return service.signAPIClaims(claims)
 }
 
+// Every exchange and continuing delegation has an actor. Only MemberID
+// enforces the issuance ceiling in addition to the signed time window.
+func (c *apiAccessClaims) validLifetime() bool {
+	limit := directAccessLifetime
+	if c.Actor != nil {
+		limit = delegationLifetime
+	}
+	duration := c.Expiration.AsTime().Sub(c.IssuedAt.AsTime())
+	return duration > 0 && duration <= limit
+}
+
 func (service *Service) signAPIClaims(claims apiAccessClaims) (string, error) {
+	if !claims.validLifetime() {
+		return "", errAPIJWT
+	}
 	config := service.configuration
 	options := new(jose.SignerOptions).WithType("at+jwt").WithHeader("kid", config.KeyID)
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: config.SigningKey}, options)
@@ -269,17 +283,13 @@ func verifyAPIProfile(raw, issuer string, keys jose.JSONWebKeySet, resource iden
 			return nil, errAPIJWT
 		}
 	}
-	lifetime := accessLifetime
-	if c.TokenUse == "access" && c.Actor == nil && c.Service == nil {
-		lifetime = memberAccessLifetime
-	}
 	if issuer == "" || c.Issuer != issuer || !validTokenID(c.JWTID) || !validTokenID(c.ClientID) ||
 		!identity.ValidID(c.OrganizationID, identity.OrganizationKind) ||
 		!resource.Enabled || !identity.ValidID(resource.ID, identity.APIResourceKind) || !slices.Equal(c.Audience, []string{resource.ID}) ||
-		issued.Unix() <= 0 || issued.After(now) || c.NotBefore.AsTime().After(now) || !now.Before(expiry) || expiry.Sub(issued) > lifetime {
+		issued.Unix() <= 0 || issued.After(now) || c.NotBefore.AsTime().After(now) || !now.Before(expiry) || !c.validLifetime() {
 		return nil, errAPIJWT
 	}
-	if !c.validAPIActor(resource, allowServices) || c.Actor != nil && expiry.Sub(issued) > delegationLifetime {
+	if !c.validAPIActor(resource, allowServices) {
 		return nil, errAPIJWT
 	}
 	scopes := strings.Split(c.Scope, " ")

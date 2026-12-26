@@ -15,6 +15,47 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
+func (f *fixture) checkRemainingLifetime(result map[string]any, maximum int64) {
+	f.t.Helper()
+	claims := f.signedClaims(result["access_token"].(string))
+	issued, expiry := int64(claims["iat"].(float64)), int64(claims["exp"].(float64))
+	remaining := result["expires_in"].(float64)
+	if expiry-issued > maximum || remaining <= 0 || remaining > float64(expiry-issued) || remaining < float64(expiry-f.service.now().Unix()) {
+		f.t.Fatalf("received %v seconds remaining for a %d second token", remaining, expiry-issued)
+	}
+}
+
+func (f *fixture) checkAPILifetime(raw string, api identity.APIResource, maximum time.Duration) {
+	f.t.Helper()
+	keys := f.service.configuration.JWKS()
+	verify := func(token string, at time.Time) (*apiAccessClaims, error) {
+		return verifyAPIProfile(token, f.server.URL, keys, api, at, true)
+	}
+	c, err := verify(raw, f.service.now())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	issued, expiry := c.IssuedAt.AsTime(), c.Expiration.AsTime()
+	if expiry.Sub(issued) != maximum {
+		f.t.Fatalf("issued for %v, want %v", expiry.Sub(issued), maximum)
+	}
+	if _, err := verify(raw, expiry.Add(-time.Second)); err != nil {
+		f.t.Fatal("rejected before expiry", err)
+	}
+	if _, err := verify(raw, expiry); err == nil {
+		f.t.Fatal("accepted at expiry")
+	}
+	c.Expiration = oidc.FromTime(expiry.Add(time.Second))
+	if _, err := f.service.signAPIClaims(*c); err == nil {
+		f.t.Fatal("signed above the issuance limit")
+	}
+	claims := f.signedClaims(raw)
+	claims["exp"] = expiry.Unix() + 1
+	if _, err := verify(f.signClaimsWithType(claims, "at+jwt"), issued); err == nil {
+		f.t.Fatal("accepted a signed token above the issuance limit")
+	}
+}
+
 func TestRegisteredAPIJWT(t *testing.T) {
 	f := newAccessFixture(t)
 	owner, other := f.member.OrganizationID, f.otherMember.OrganizationID
@@ -62,6 +103,7 @@ func TestRegisteredAPIJWT(t *testing.T) {
 	f.status(response, 200)
 	original := jsonObject(t, response)
 	old := verify(original, exampleClientID, f.member, "read")
+	f.checkAPILifetime(old, r, time.Hour)
 	now := f.service.now()
 	reject := func(raw string, at time.Time) {
 		t.Helper()
