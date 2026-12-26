@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
@@ -88,48 +87,58 @@ func TestRecentOrganizationsFollowCompletedSignIns(t *testing.T) {
 	if !strings.Contains(recent, `value="all" aria-label="Clear all recent organizations"`) {
 		t.Fatal("missing clear all action")
 	}
-	edit := func(key, value string, status int) reply {
-		t.Helper()
-		form := url.Values{"request": {hidden(t, page.body, "request")}, "csrf": {hidden(t, page.body, "csrf")}, "action": {"choose-organization"}, key: {value}}
-		response := f.call(f.browser, "POST", "/login", form, map[string]string{"Origin": f.server.URL, "Accept": "application/json"})
-		f.status(response, status)
-		return response
+	if strings.Contains(page.body, "undo-recent") {
+		t.Fatal("unexpected undo control")
 	}
-	undo := jsonObject(t, edit("forget", "all", 200))["undo"].(string)
+	form := url.Values{"request": {hidden(t, page.body, "request")}, "csrf": {hidden(t, page.body, "csrf")}, "action": {"choose-organization"}, "forget": {"all"}}
+	f.status(f.call(f.browser, "POST", "/login", form, map[string]string{"Origin": "https://foreign.example.test"}), http.StatusForbidden)
+	if strings.Count(f.openDirectLogin("/login").body, `aria-label="Remove `) != 2 {
+		t.Fatal("cross-origin request removed shortcuts")
+	}
+	clear := f.call(f.browser, "POST", "/login", form, map[string]string{"Origin": f.server.URL, "Accept": "application/json"})
+	f.status(clear, http.StatusSeeOther)
+	if clear.header.Get("Location") != "/login#entry" || strings.Contains(clear.header.Get("Content-Type"), "application/json") {
+		t.Fatal("expected a redirect to the organization chooser")
+	}
 	cleared := f.openDirectLogin("/login")
 	if strings.Contains(cleared.body, history) || strings.Count(cleared.body, `name="signOutAccount"`) != 2 {
 		t.Fatal("clear all must remove shortcuts immediately and preserve both accounts")
 	}
-	edit("undo", undo, 204)
-	_, originalList, _ := strings.Cut(recent, `class="recent-list"`)
-	if !strings.Contains(f.openDirectLogin("/login").body, originalList) {
-		t.Fatal("undo did not restore the original labels and order")
-	}
-	undo = jsonObject(t, edit("forget", "all", 200))["undo"].(string)
-	f.status(login("north", first), http.StatusSeeOther)
-	edit("undo", undo, 409)
-	if strings.Count(f.openDirectLogin("/login").body, `aria-label="Remove `) != 1 {
-		t.Fatal("undo replaced a later sign-in")
-	}
-	undo = jsonObject(t, edit("forget", north.OrganizationID, 200))["undo"].(string)
-	at := f.service.now()
-	f.service.now = func() time.Time { return at.Add(9 * time.Second) }
-	edit("undo", undo, 409)
-	f.service.now = time.Now
+	f.status(f.submitDirect(page, "/login", "choose-organization", url.Values{"forget": {north.OrganizationID}}), http.StatusConflict)
 	f.status(login(south.OrganizationID, second), http.StatusSeeOther)
 	f.status(login("north", first), http.StatusSeeOther)
 	for _, member := range []identity.Member{north, south} {
 		forget := f.submitDirect(page, "/login", "choose-organization", url.Values{"forget": {member.OrganizationID}})
 		f.status(forget, http.StatusSeeOther)
 		page = f.openDirectLogin("/login")
+		if member.ID == north.ID && (strings.Count(page.body, `aria-label="Remove `) != 1 || !strings.Contains(page.body, `name="forget" value="`+south.OrganizationID+`"`)) {
+			t.Fatal("single removal did not preserve the other shortcut")
+		}
 	}
 	if strings.Contains(page.body, history) || !strings.Contains(page.body, `id="organization"`) ||
 		!strings.Contains(page.body, `id="use-full-username"`) || strings.Count(page.body, `name="signOutAccount"`) != 2 {
 		t.Fatal("forgetting shortcuts should restore manual entry and keep both accounts")
 	}
+	f.shareExampleApplication(true)
+	if err := identity.NewManagementService(f.store, nil, nil, 0).SetOIDCEnablement(t.Context(), identity.OperatorPrincipal(), south.OrganizationID, exampleClientID, false); err != nil {
+		t.Fatal(err)
+	}
+	f.browser = onlyHistory
+	start, _ := f.authorization(exampleClientID, "openid", nil)
+	common := f.call(f.browser, "GET", start.header.Get("Location"), nil, nil)
+	denied := f.submit(common.body, "choose-organization", url.Values{"organization": {south.OrganizationID}})
+	f.status(denied, http.StatusOK)
+	if !strings.Contains(denied.body, "Enter a valid organization login name or ID.") {
+		t.Fatal("shortcut bypassed application enrollment")
+	}
 	disabled := "disabled"
 	if _, err := f.store.UpdateOrganization(t.Context(), identity.OperatorPrincipal(), north.OrganizationID, identity.OrganizationChange{Status: &disabled}); err != nil {
 		t.Fatal(err)
+	}
+	denied = f.submitDirect(anonymous, "/login", "choose-organization", url.Values{"organization": {north.OrganizationID}})
+	f.status(denied, http.StatusOK)
+	if !strings.Contains(denied.body, "Enter a valid organization login name or ID.") {
+		t.Fatal("stale shortcut selected a disabled organization")
 	}
 	anonymous = f.call(onlyHistory, "GET", "/login", nil, nil)
 	if strings.Contains(anonymous.body, north.OrganizationID) || !strings.Contains(anonymous.body, south.OrganizationID) {
