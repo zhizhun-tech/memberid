@@ -1,5 +1,6 @@
 import { Alert, Button, Checkbox, Input, Modal, Select, Table, Tabs, Tag, Typography } from "antd"
 import { useState } from "react"
+import { integrationInfo } from "./integration.ts"
 import { linkTo } from "../navigation.ts"
 import {
   type Scope,
@@ -119,7 +120,7 @@ export function Resources(props: Scope) {
               }
             />
           ) : (
-            <ResourceDetails {...props} id={target} done={done} />
+            data && <ResourceDetails {...props} id={target} done={done} metadata={data} />
           )}
         </Modal>
       )}
@@ -316,7 +317,34 @@ function ResourceForm({
   )
 }
 
-function ResourceDetails(props: Scope & { id: string; done: () => void }) {
+function Integration({ metadata, item }: { metadata: Models["APIResourceList"]; item: Resource }) {
+  const [result, setResult] = useState<"copied" | "failed">()
+  const text = integrationInfo(metadata, item)
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text)
+      setResult("copied")
+    } catch {
+      setResult("failed")
+    }
+  }
+  return (
+    <>
+      <div className="app-actions">
+        <Button onClick={copy}>复制接入信息</Button>
+        {metadata.serviceDocumentation && (
+          <Typography.Link href={metadata.serviceDocumentation} target="_blank" rel="noreferrer">
+            API 接入指南
+          </Typography.Link>
+        )}
+        <span role="status">{result === "copied" ? "已复制" : result === "failed" ? "复制失败，请手动复制下方内容" : ""}</span>
+      </div>
+      {result === "failed" && <Input.TextArea aria-label="API 接入信息" readOnly rows={6} value={text} onFocus={(e) => e.target.select()} />}
+    </>
+  )
+}
+
+function ResourceDetails(props: Scope & { id: string; done: () => void; metadata: Models["APIResourceList"] }) {
   const { organizationId: org, workspace, id, done } = props
   const load = api.getAPIResource(org, id)
   const { data: item, status, reload } = useQuery(workspace, id, load)
@@ -407,6 +435,7 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
     <>
       <div className="app-fields">
         <Identifier name={item.displayName} id={id} />
+        {props.metadata.issuer && <Integration key={expectedRevision} item={item} metadata={props.metadata} />}
         <div>默认 URI <Typography.Text copyable code>{item.defaultUri}</Typography.Text></div>
         {item.customUris.map((uri) => (
           <div key={uri} className="app-actions">

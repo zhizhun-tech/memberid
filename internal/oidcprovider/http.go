@@ -405,6 +405,7 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			metadata.TokenEndpointAuthMethodsSupported = append(metadata.TokenEndpointAuthMethodsSupported, oidc.AuthMethodNone)
 		}
 		metadata.DeviceAuthorizationEndpoint = ""
+		metadata.ServiceDocumentation = service.configuration.ServiceDocumentation
 		httphelper.MarshalJSON(w, struct {
 			*oidc.DiscoveryConfiguration
 			CLILoginMinutes int `json:"memberid_cli_login_timeout_minutes"`

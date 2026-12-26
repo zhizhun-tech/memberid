@@ -14,6 +14,15 @@ import (
 func TestPortalResourceScopeRoundTrip(t *testing.T) {
 	runPortalBFF(t, func(f *fixture, portal *httptest.Server, csrf string) {
 		path := "organizations/" + f.member.OrganizationID + "/api-resources"
+		for _, guide := range []string{"", "https://docs.example.test/0.16.0/api/", "https://docs.example.test/next/api/", ""} {
+			f.service.configuration.ServiceDocumentation = guide
+			discovery := jsonObject(t, f.call(f.browser, "GET", "/.well-known/openid-configuration", nil, nil))
+			list := portalAction(t, f, portal, "GET", path, csrf, "", 200)
+			if list["issuer"] != f.server.URL || discovery["service_documentation"] != list["serviceDocumentation"] ||
+				guide == "" && list["serviceDocumentation"] != nil || guide != "" && list["serviceDocumentation"] != guide {
+				t.Fatal("unexpected integration metadata")
+			}
+		}
 		var scopes []map[string]string
 		for i := range 64 {
 			scopes = append(scopes, map[string]string{

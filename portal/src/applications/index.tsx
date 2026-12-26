@@ -37,7 +37,7 @@ export default function Applications({ page, ...scope }: Options) {
       case "services":
         return <Services {...scope} />
       case "resources":
-        return <Resources {...scope} />
+        return <Resources key={scope.organizationId} {...scope} />
       case "domains":
         return <Domains key={scope.organizationId} {...scope} />
       case "policy":

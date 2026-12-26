@@ -152,6 +152,14 @@ func TestConsoleIssuerCAFile(t *testing.T) {
 func TestIssuerAndFileBoundaries(t *testing.T) {
 	value := Installation{Issuer: "https://login.example.invalid", SigningKeyFile: "private.pem", PublicKeysFile: "public.pem", SecretsFile: "secrets.json", ClientsFile: "clients.json"}
 	value.OIDC.LoginRedirectURIs.AllowLoopbackHTTPRegistration = true
+	for _, guide := range []string{"http://docs.example.test/", "file:///docs", "https://admin@docs.example.test/", "https://docs.example.test/?private", "https://docs.example.test/#secret"} {
+		copy := value
+		copy.ServiceDocumentation = guide
+		if copy.Validate() == nil {
+			t.Fatal("invalid service documentation URL accepted")
+		}
+	}
+	value.ServiceDocumentation = "https://docs.example.test/0.16.0/api/"
 	for _, issuer := range []string{"http://localhost:8080", "http://127.0.0.1:8080", "https://login.example.invalid/", "https://login.example.invalid?", "https://login.example.invalid/#", "https://login.example.invalid:0", "https://login.example.invalid:65536"} {
 		copy := value
 		copy.Issuer = issuer

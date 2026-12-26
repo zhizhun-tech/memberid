@@ -4243,8 +4243,12 @@
       "APIResourceList": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["items"],
-        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/APIResource"}}}
+        "required": ["items", "issuer"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/APIResource"}},
+          "issuer": {"type": "string", "format": "uri"},
+          "serviceDocumentation": {"type": "string", "format": "uri"}
+        }
       },
       "PublisherDomain": {
         "type": "object",
