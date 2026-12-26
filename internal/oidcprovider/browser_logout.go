@@ -219,11 +219,11 @@ func (service *Service) logoutImpact(r *http.Request, targets []browserSignIn, o
 	return impact, rows.Err()
 }
 
-func (service *Service) forgetSignIn(w http.ResponseWriter, r *http.Request, secret string) {
-	if secret != "" {
+func (service *Service) forgetSignIn(w http.ResponseWriter, r *http.Request, hash string) {
+	if secret := service.browserProof(r).direct[hash]; secret != "" && service.cookieValue(r, signInSlot(secret)) == secret {
 		service.cookie(w, signInSlot(secret), "", -time.Second)
 	}
-	if secret == service.cookieValue(r, "session") {
+	if hash == service.selection(r).hash {
 		service.cookie(w, "session", "", -time.Second)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"github.com/zhizhun-tech/memberid/internal/config"
-	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -154,13 +153,7 @@ func TestPhoneAccountBrowserClientAndFormBoundaries(t *testing.T) {
 	form.Set("csrf", "wrong")
 	f.status(f.call(f.browser, "POST", phoneAccountPath, form, map[string]string{"Origin": f.server.URL}), 403)
 	form.Set("csrf", hidden(t, page.body, "csrf"))
-	copied := browserClient()
-	issuer, _ := url.Parse(f.server.URL)
-	for _, cookie := range f.browser.Jar.Cookies(issuer) {
-		if cookie.Name == f.service.cookieName("session") {
-			copied.Jar.SetCookies(issuer, []*http.Cookie{cookie})
-		}
-	}
+	copied := f.copySignInCookies()
 	f.status(f.call(copied, "POST", phoneAccountPath, form, map[string]string{"Origin": f.server.URL}), 403)
 	f.status(f.call(f.browser, "POST", accountPath, form, map[string]string{"Origin": f.server.URL}), 403)
 	other := f.call(f.browser, "GET", accountPath+"?memberId="+f.member.ID, nil, nil)

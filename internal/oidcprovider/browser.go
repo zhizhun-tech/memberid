@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/browserauth"
@@ -201,23 +200,23 @@ func (service *Service) validateLoginPolicy(ctx context.Context, tx pgx.Tx, requ
 // Store fresh verification and its session in the credential verification
 // transaction. The request revision prevents a competing transition from
 // creating a session for a canceled or already verified interaction.
-func (service *Service) persistVerifiedSession(ctx context.Context, tx pgx.Tx, completed *authorizationRequest, verified identity.Verification, memberID, secret string) (time.Time, error) {
+func (service *Service) persistVerifiedSession(ctx context.Context, tx pgx.Tx, completed *authorizationRequest, verified identity.Verification, memberID, secret string) error {
 	if err := service.validateLoginPolicy(ctx, tx, completed, verified.Factor); err != nil {
-		return time.Time{}, err
+		return err
 	}
 	setVerification(completed, verified)
 	now := service.now()
 	if err := service.storage.advanceRequest(ctx, tx, completed); err != nil {
-		return time.Time{}, err
+		return err
 	}
 	session, err := json.Marshal(completed.Verification)
 	if err != nil {
-		return time.Time{}, err
+		return err
 	}
 	expires := now.Add(service.browserSSOLifetime)
 	_, err = tx.Exec(ctx, `INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at,account_member_id)
 		VALUES($1,$2,$3,$4,'infinity',coalesce($5,(SELECT member_id FROM member_auth_factor_bindings
 			WHERE organization_id=$6 AND authentication_factor_id=$7 AND status='active')))`,
 		identity.ParseRuntimeUUID(completed.SessionID), config.SecretHash(secret), session, expires, identity.OptionalKey[identity.Member](memberID), identity.OptionalKey[identity.Organization](completed.ProviderOrganizationID), identity.ParseKey[identity.Factor](verified.Factor.ID))
-	return expires, err
+	return err
 }

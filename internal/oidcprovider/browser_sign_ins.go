@@ -17,7 +17,7 @@ import (
 
 type browserUseKey struct{}
 
-// Keep the selected secret and response writer in this request only. An
+// Keep the renewal cookies and response writer in this request only. An
 // issuance rollback must not update a cookie or the server's idle deadline.
 type browserUse struct {
 	w       http.ResponseWriter
@@ -27,13 +27,13 @@ type browserUse struct {
 }
 
 func (service *Service) renewBrowserSignIn(ctx context.Context, tx pgx.Tx, request *authorizationRequest, use *browserUse) error {
-	var hash string
+	var hash, memberID string
 	var expires time.Time
 	var absolute *time.Time
 	id := identity.ParseRuntimeUUID(request.SessionID)
-	err := tx.QueryRow(ctx, `SELECT secret_hash,expires_at,nullif(absolute_expires_at,'infinity')
+	err := tx.QueryRow(ctx, `SELECT secret_hash,account_member_id,expires_at,nullif(absolute_expires_at,'infinity')
  FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL
- AND ($2::uuid IS NULL OR NOT $2=ANY(browser_signed_out_members)) FOR UPDATE`, id, identity.OptionalKey[identity.Member](request.MemberID)).Scan(&hash, &expires, &absolute)
+ AND ($2::uuid IS NULL OR NOT $2=ANY(browser_signed_out_members)) FOR UPDATE`, id, identity.OptionalKey[identity.Member](request.MemberID)).Scan(&hash, identity.ScanOptionalKey[identity.Member](&memberID), &expires, &absolute)
 	if err != nil {
 		return err
 	}
@@ -78,7 +78,21 @@ func (service *Service) renewBrowserSignIn(ctx context.Context, tx pgx.Tx, reque
 		value := p.inventories[h]
 		use.cookies[inventorySlot(value)] = value
 	}
-	if service.selection(use.r).hash == hash {
+	if p.legacyHash == hash {
+		// Silent authorization can renew a legacy sign-in before the browser
+		// visits the login page that normally imports it.
+		if len(held) == 0 {
+			value := config.RandomSecret()
+			if _, err := tx.Exec(ctx, "INSERT INTO browser_sign_ins(inventory_hash,session_id,expires_at) VALUES($1,$2,$3)", config.SecretHash(value), id, next); err != nil {
+				return err
+			}
+			use.cookies[inventorySlot(value)] = value
+		}
+		use.cookies["session"], err = service.sealSelection(hash, memberID)
+		if err != nil {
+			return err
+		}
+	} else if service.selection(use.r).hash == hash {
 		use.cookies["session"] = service.cookieValue(use.r, "session")
 	}
 	if secret != "" && service.cookieValue(use.r, signInSlot(secret)) == secret {
@@ -104,6 +118,7 @@ func (use *browserUse) commit(service *Service) {
 type browserProof struct {
 	direct, inventories map[string]string
 	slots               []string
+	legacyHash          string
 }
 
 func signInSlot(secret string) string {
@@ -119,7 +134,8 @@ func inventorySlot(secret string) string {
 func (service *Service) browserProof(r *http.Request) browserProof {
 	p := browserProof{direct: map[string]string{}, inventories: map[string]string{}}
 	if secret := service.cookieValue(r, "session"); len(secret) == 43 {
-		p.direct[config.SecretHash(secret)] = secret
+		p.legacyHash = config.SecretHash(secret)
+		p.direct[p.legacyHash] = secret
 	}
 	for _, c := range r.Cookies() {
 		if !strings.HasPrefix(c.Name, service.cookieName("signin_")) || len(c.Value) != 43 || len(r.CookiesNamed(c.Name)) != 1 {
@@ -148,31 +164,46 @@ const liveBrowserSessions = `WITH held AS (
 ) `
 
 type browserInventory struct {
-	activate bool
-	secret   string
-	expires  *time.Time
-	replaces []string
+	selection      string
+	selectedExpiry *time.Time
+	secret         string
+	expires        *time.Time
+	replaces       []string
 }
 
 // Never append a newly verified session to an older credential. The previous
 // snapshot remains usable if the response does not reach the browser.
 func (service *Service) issueInventory(r *http.Request, db accountQueryer, p browserProof, added string, personal bool) (browserInventory, error) {
 	hashes := slices.Collect(maps.Keys(p.direct))
+	var addedHash string
 	if added != "" {
-		hashes = append(hashes, config.SecretHash(added))
+		addedHash = config.SecretHash(added)
+		hashes = append(hashes, addedHash)
 	}
 	next := browserInventory{secret: config.RandomSecret(), replaces: p.slots}
 	current := service.selection(r)
+	// Select a new verification only for the first sign-in or a recheck of
+	// the same Member. Otherwise migrate only a live raw default, preserving
+	// its own deadline even if another sign-in lasts longer.
+	var selected browserSelection
 	err := db.QueryRow(r.Context(), liveBrowserSessions+`, saved AS (
  INSERT INTO browser_sign_ins(inventory_hash,session_id,expires_at)
  SELECT $4,id,expiry FROM live RETURNING expires_at
-) SELECT max(expires_at), count(*)=1 OR EXISTS(
+), snapshot AS (
+ SELECT max(expires_at) AS deadline, count(*)=1 OR EXISTS(
  SELECT FROM live previous JOIN live fresh ON fresh.account_member_id=coalesce($7,previous.account_member_id)
  JOIN members m ON m.id=fresh.account_member_id
  WHERE previous.secret_hash=$5 AND fresh.secret_hash=$6 AND fresh.sign_in_order>=m.sign_in_floor
  AND ($8 OR previous.sign_in_order<m.sign_in_floor)
-) FROM saved`, hashes, slices.Collect(maps.Keys(p.inventories)), service.now(), config.SecretHash(next.secret),
-		current.hash, config.SecretHash(added), identity.OptionalKey[identity.Member](current.memberID), personal).Scan(&next.expires, &next.activate)
+ ) AS activate FROM saved
+) SELECT snapshot.deadline,coalesce(s.secret_hash,''),s.account_member_id,s.expiry
+ FROM snapshot LEFT JOIN live s ON s.secret_hash=CASE WHEN activate AND $6<>'' THEN $6 ELSE $9 END`,
+		hashes, slices.Collect(maps.Keys(p.inventories)), service.now(), config.SecretHash(next.secret),
+		current.hash, addedHash, identity.OptionalKey[identity.Member](current.memberID), personal, p.legacyHash).Scan(
+		&next.expires, &selected.hash, identity.ScanOptionalKey[identity.Member](&selected.memberID), &next.selectedExpiry)
+	if err == nil && next.selectedExpiry != nil {
+		next.selection, err = service.sealSelection(selected.hash, selected.memberID)
+	}
 	return next, err
 }
 
@@ -206,14 +237,8 @@ func (service *Service) publishInventory(w http.ResponseWriter, next browserInve
 	for _, slot := range next.replaces {
 		service.cookie(w, slot, "", -time.Second)
 	}
-}
-
-func (service *Service) rememberSignIn(w http.ResponseWriter, secret string, expires time.Time, next browserInventory) {
-	service.publishInventory(w, next)
-	// Initialize an empty session or refresh the same Member after a personal
-	// verification or a Member-wide revocation. Keep unrelated choices intact.
-	if next.activate {
-		service.cookie(w, "session", secret, expires.Sub(service.now()))
+	if next.selectedExpiry != nil {
+		service.cookie(w, "session", next.selection, next.selectedExpiry.Sub(service.now()))
 	}
 }
 
@@ -279,6 +304,14 @@ func (service *Service) selection(r *http.Request) browserSelection {
 	return browserSelection{hash, member}
 }
 
+func (service *Service) sealSelection(hash, memberID string) (string, error) {
+	sealed, err := service.protocol.Crypto().Encrypt("account:" + hash + ":" + memberID)
+	if err != nil {
+		return "", err
+	}
+	return "selected." + sealed, nil
+}
+
 func (service *Service) selectAccount(w http.ResponseWriter, r *http.Request, option signInOption) {
 	s := option.session
 	actor := accountSession{id: s.id, verified: s.verified, memberID: option.member.ID}
@@ -286,12 +319,12 @@ func (service *Service) selectAccount(w http.ResponseWriter, r *http.Request, op
 		service.loginFailure(w, http.StatusForbidden, "This account is no longer available.")
 		return
 	}
-	sealed, err := service.protocol.Crypto().Encrypt("account:" + s.hash + ":" + option.member.ID)
+	selection, err := service.sealSelection(s.hash, option.member.ID)
 	if err != nil {
 		service.loginFailure(w, http.StatusServiceUnavailable, "Account switching temporarily unavailable")
 		return
 	}
-	service.cookie(w, "session", "selected."+sealed, s.expires.Sub(service.now()))
+	service.cookie(w, "session", selection, s.expires.Sub(service.now()))
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 

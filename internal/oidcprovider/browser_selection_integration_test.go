@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
@@ -77,6 +78,7 @@ func TestPersonalReauthenticationKeepsMember(t *testing.T) {
 	}
 	f.checkInventory(f.inventoryRequest(f.browser), 1)
 	f.status(f.submitDirect(failed, path, "password", right), 303)
+	f.checkSelection(f.member.ID)
 	list := f.openDirectLogin("/login")
 	if !strings.Contains(list.body, "Manage sign-in methods") || len(accountHeadings(list, f.member.DisplayName, "Example Team")) != 1 {
 		t.Fatal("reverification lost or duplicated the current Member")
@@ -93,36 +95,71 @@ func (f *fixture) switchPhoneMember(label string) {
 	f.status(f.submit(page.body, "choose-sign-in", f.accountChoice(page, label, "Phone verified by SMS")), 303)
 }
 
-func TestSwitchFromLegacyDefaultOnly(t *testing.T) {
+func (f *fixture) copySignInCookies() *http.Client {
+	f.t.Helper()
+	r := f.inventoryRequest(f.browser)
+	copied := browserClient()
+	for _, c := range r.Cookies() {
+		if c.Name == f.service.cookieName("session") || strings.HasPrefix(c.Name, f.service.cookieName("signin_set_")) {
+			copied.Jar.SetCookies(r.URL, []*http.Cookie{c})
+		}
+	}
+	f.checkInventory(f.inventoryRequest(copied), 1)
+	return copied
+}
+
+func (f *fixture) checkSelection(member string) {
+	f.t.Helper()
+	r := f.inventoryRequest(f.browser)
+	c, err := r.Cookie(f.service.cookieName("session"))
+	if err != nil || !strings.HasPrefix(c.Value, "selected.") || f.service.selection(r).memberID != member {
+		f.t.Fatal("missing encrypted selection for the active Member")
+	}
+	copy := browserClient()
+	copy.Jar.SetCookies(r.URL, []*http.Cookie{c})
+	f.status(f.call(copy, "GET", "/account?memberId="+member, nil, nil), 401)
+}
+
+func legacyDefault(t *testing.T) *fixture {
+	t.Helper()
 	f := newFixture(t)
 	f.tokens()
 	r := f.inventoryRequest(f.browser)
-	legacy := browserClient()
-	for _, c := range r.Cookies() {
-		if c.Name == f.service.cookieName("session") {
-			legacy.Jar.SetCookies(r.URL, []*http.Cookie{c})
-		}
+	session := f.checkInventory(r, 1)[0]
+	secret := config.RandomSecret()
+	if _, err := f.store.Database().Exec(t.Context(), "UPDATE authentication_sessions SET secret_hash=$1 WHERE id=$2", config.SecretHash(secret), identity.ParseRuntimeUUID(session.id)); err != nil {
+		t.Fatal(err)
 	}
-	f.browser = legacy
+	f.browser = browserClient()
+	f.browser.Jar.SetCookies(r.URL, []*http.Cookie{{Name: f.service.cookieName("session"), Value: secret}})
+	return f
+}
+
+func TestLegacyDefaultSilentRenewal(t *testing.T) {
+	f := legacyDefault(t)
+	consentedCode(t, f.silentSignIn("openid", nil))
+	f.checkSelection(f.member.ID)
+	f.checkInventory(f.inventoryRequest(f.browser), 1)
+}
+
+func TestSwitchFromLegacyDefaultOnly(t *testing.T) {
+	f := legacyDefault(t)
+	f.status(f.call(f.browser, "GET", "/account?memberId="+f.member.ID, nil, nil), 200)
+	f.openDirectLogin("/login")
+	f.checkSelection(f.member.ID)
 	f.switchPhoneMember("Second Team")
 	f.status(f.call(f.browser, "GET", "/account?memberId="+f.otherMember.ID, nil, nil), 200)
 	current := f.inventoryRequest(f.browser)
 	if len(f.service.browserProof(current).inventories) != 1 {
 		t.Fatal("switch lost the legacy credential")
 	}
-	// The sealed selection is a pointer, not a standalone sign-in.
-	copy := browserClient()
-	for _, c := range current.Cookies() {
-		if c.Name == f.service.cookieName("session") {
-			copy.Jar.SetCookies(current.URL, []*http.Cookie{c})
-		}
-	}
-	f.status(f.call(copy, "GET", "/account?memberId="+f.otherMember.ID, nil, nil), 401)
+	f.checkSelection(f.otherMember.ID)
 }
 
 func TestActiveBrowserMember(t *testing.T) {
 	f := newFixture(t)
 	f.tokens()
+	f.checkSelection(f.member.ID)
 	home := func(member string, want int) {
 		t.Helper()
 		f.status(f.call(f.browser, "GET", "/account?memberId="+member, nil, nil), want)
@@ -205,6 +242,27 @@ func TestAddingAnotherPersonalAccountKeepsSelection(t *testing.T) {
 	list := f.openDirectLogin("/login")
 	f.status(f.submit(list.body, "choose-sign-in", f.accountChoice(list, "Second Team", "Password verified")), 303)
 	f.status(f.call(f.browser, "GET", "/account?memberId="+f.otherMember.ID, nil, nil), 200)
+	current := f.inventoryRequest(f.browser)
+	actor, err := f.service.accountSession(current, f.store.Database(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signIns := f.call(f.browser, "GET", signInsPath+"?memberId="+f.otherMember.ID, nil, nil)
+	f.status(signIns, 200)
+	form := url.Values{"memberId": {f.otherMember.ID}, "csrf": {hidden(t, signIns.body, "csrf")}, "sessionId": {actor.id}}
+	ended := f.call(f.browser, "POST", signInsPath, form, map[string]string{"Origin": f.server.URL})
+	f.status(ended, 200)
+	for _, c := range (&http.Response{Header: ended.header}).Cookies() {
+		if strings.HasPrefix(c.Name, f.service.cookieName("signin_")) {
+			t.Fatal("ending a switched sign-in cleared an unrelated cookie")
+		}
+	}
+	if f.service.cookieValue(f.inventoryRequest(f.browser), "session") != "" {
+		t.Fatal("ended selection still present")
+	}
+	f.checkInventory(current, 1)
+	f.switchPhoneMember("Example Team")
+	f.status(f.call(f.browser, "GET", "/account?memberId="+f.member.ID, nil, nil), 200)
 }
 
 func TestPersonalSelectionRequiresItsOwnLiveEvidence(t *testing.T) {
