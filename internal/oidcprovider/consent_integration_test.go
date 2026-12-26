@@ -14,7 +14,7 @@ import (
 
 var identityDisclosures = []string{
 	"openid (stable Member ID and organization ID)",
-	"profile (display name and stable Member ID as username)",
+	"profile (display name and username)",
 	"phone (verified number and verification status only when signing in by phone)",
 	"email (managed address and verification status if available and allowed by your organization)",
 }
@@ -68,7 +68,7 @@ func TestRememberedPersonalConsent(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	page, proof := f.loginPage(exampleClientID, "openid profile")
 	page = f.verifyPhone(page)
-	if !strings.Contains(page.body, "while you are away") || !strings.Contains(page.body, "profile (display name and stable Member ID as username)") || strings.Contains(page.body, "phone (verified") {
+	if !strings.Contains(page.body, "while you are away") || !strings.Contains(page.body, "profile (display name and username)") || strings.Contains(page.body, "phone (verified") {
 		t.Fatal("incorrect initial disclosure")
 	}
 	first := f.exchange(exampleClientID, f.complete(page, f.member.ID), proof)
@@ -111,11 +111,11 @@ func TestRememberedPersonalConsent(t *testing.T) {
 		f.status(info, 200)
 		claims := jsonObject(t, info)
 		id := f.signedClaims(data["id_token"].(string))
-		if claims["name"] != name || claims["preferred_username"] != f.member.ID || claims["sub"] != f.member.ID || id["sub"] != f.member.ID || id["org_id"] != f.member.OrganizationID {
+		if claims["name"] != name || claims["sub"] != f.member.ID || id["sub"] != f.member.ID || id["org_id"] != f.member.OrganizationID {
 			t.Fatal("profile change affected the wrong claims")
 		}
 		for _, set := range []map[string]any{id, claims} {
-			for _, key := range []string{"email", "email_verified", "picture", "birthdate"} {
+			for _, key := range []string{"preferred_username", "email", "email_verified", "picture", "birthdate"} {
 				if _, ok := set[key]; ok {
 					t.Fatal("undisclosed claim", key)
 				}
@@ -154,6 +154,104 @@ func TestRememberedPersonalConsent(t *testing.T) {
 	f.status(rotated, 200)
 	f.withdrawPersonal("openid")
 	f.invalidRefresh(exampleClientID, jsonObject(t, rotated)["refresh_token"].(string))
+}
+
+func TestUserInfoPreferredUsername(t *testing.T) {
+	f := newAccessFixture(t)
+	m := f.member
+	check := func(tokens map[string]any, member identity.Member, username string) {
+		t.Helper()
+		for _, key := range []string{"id_token", "access_token"} {
+			claims := f.signedClaims(tokens[key].(string))
+			if _, ok := claims["preferred_username"]; ok || claims["iss"] != f.server.URL || claims["sub"] != member.ID {
+				t.Fatalf("unexpected identity claims in %s", key)
+			}
+		}
+		response := f.userinfo(tokens["access_token"].(string))
+		f.status(response, 200)
+		info := jsonObject(t, response)
+		if info["sub"] != member.ID || info["name"] != member.DisplayName {
+			t.Fatal("profile changed the Member identity or display name")
+		}
+		if value, present := info["preferred_username"]; present != (username != "") || present && value != username {
+			t.Fatalf("unexpected preferred_username for %s: %v (present %t)", member.ID, value, present)
+		}
+	}
+	// Reuse the phone sign-in and profile approval from before assignment.
+	silent := func(scope string) map[string]any {
+		t.Helper()
+		result, verifier := f.scopeLogin(m.OrganizationID, scope, "none")
+		issued := f.exchange(exampleClientID, consentedCode(t, result), verifier)
+		f.status(issued, 200)
+		return jsonObject(t, issued)
+	}
+	first := silent("profile offline_access")
+	check(first, m, "")
+	path := "/api/v1/organizations/" + m.OrganizationID + "/members/" + m.ID + "/login-name"
+	f.manage("PUT", path, `{"expectedUsername":"","username":"Casey"}`, 200)
+	check(first, m, "casey")
+	f.manage("PUT", path, `{"expectedUsername":"casey","username":"Alex"}`, 200)
+	check(first, m, "alex")
+	check(silent("profile"), m, "alex")
+	rotated := f.refresh(exampleClientID, first["refresh_token"].(string), "")
+	f.status(rotated, 200)
+	check(jsonObject(t, rotated), m, "alex")
+	narrow := f.userinfo(silent("phone")["access_token"].(string))
+	f.status(narrow, 200)
+	withoutProfile := jsonObject(t, narrow)
+	for _, key := range []string{"name", "preferred_username"} {
+		if _, ok := withoutProfile[key]; ok {
+			t.Fatalf("disclosed %s without profile", key)
+		}
+	}
+
+	// The same client sees the released name in two organizations.
+	login := func(member identity.Member) map[string]any {
+		t.Helper()
+		password, err := f.store.SetMemberPassword(t.Context(), identity.OperatorPrincipal(), member.OrganizationID, member.ID, "casey")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.browser = browserClient()
+		page, verifier := f.scopeLogin(member.OrganizationID, "profile", "consent")
+		page = f.submit(page.body, "password", url.Values{"username": {"casey"}, "password": {password}})
+		issued := f.exchange(exampleClientID, f.complete(page, member.ID), verifier)
+		f.status(issued, 200)
+		return jsonObject(t, issued)
+	}
+	replacement, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), m.OrganizationID, "Another Member")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reused := login(replacement)
+	other := login(f.otherMember)
+	check(first, m, "alex")
+	check(reused, replacement, "casey")
+	check(other, f.otherMember, "casey")
+	if _, err := f.store.SetManualBlock(t.Context(), identity.OperatorPrincipal(), replacement.OrganizationID, replacement.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	f.status(f.userinfo(reused["access_token"].(string)), 401)
+	check(first, m, "alex")
+	check(other, f.otherMember, "casey")
+
+	// Revoking the local binding leaves the independent phone grant usable.
+	ctx, op := t.Context(), identity.OperatorPrincipal()
+	if _, err := f.store.SetMemberPassword(ctx, op, m.OrganizationID, m.ID, "alex"); err != nil {
+		t.Fatal(err)
+	}
+	bindings, err := f.store.Bindings(ctx, m.OrganizationID, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, binding := range bindings {
+		if binding.FactorType == "password" {
+			if err := f.store.RevokeBinding(ctx, op, m.OrganizationID, m.ID, binding.FactorID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check(first, m, "")
 }
 
 func TestOrganizationConsentOverlap(t *testing.T) {

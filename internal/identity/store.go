@@ -134,6 +134,15 @@ func (store *Store) Member(ctx context.Context, organizationID OrganizationID, m
 	return readMember(store.pool.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2", memberID, organizationID))
 }
 
+// UserInfoProfile reads both names in one snapshot, independently of the
+// sign-in method and whether a password has been issued.
+func (store *Store) UserInfoProfile(ctx context.Context, organizationID OrganizationID, memberID MemberID) (displayName, username string, err error) {
+	err = store.pool.QueryRow(ctx, `SELECT display_name,
+		COALESCE((SELECT f.subject`+memberLoginBinding+` AND b.status='active'),'')
+		FROM members WHERE organization_id=$1 AND id=$2`, organizationID, memberID).Scan(&displayName, &username)
+	return displayName, username, storageError(err)
+}
+
 // Manual blocking and provider departure are independent evidence sources.
 func (store *Store) SetManualBlock(ctx context.Context, principal Principal, organizationID, memberID string, blocked bool) (Member, error) {
 	if !principal.installation() {

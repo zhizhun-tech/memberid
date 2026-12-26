@@ -99,7 +99,7 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 				consentScopes[i] = "openid (sign-in method identifier)"
 			}
 		case "profile":
-			consentScopes[i] = "profile (display name and stable Member ID as username)"
+			consentScopes[i] = "profile (display name and username)"
 			if c.SubjectKind == "factor" {
 				consentScopes[i] = "profile (no Member profile shared)"
 			}
