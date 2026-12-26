@@ -1,7 +1,18 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { editScopes, updateLists, changes, selectionChanges, consentRequirement } from "../src/applications/decisions.ts"
+import { editScopes, updateLists, changes, selectionChanges, consentRequirement, approvalStatus } from "../src/applications/decisions.ts"
 import type { Models } from "../src/applications/transport.ts"
+
+test("configuration checks distinguish required approval, personal consent and existing decisions", () => {
+  const scope = { id: "c2d81705-68ed-443d-99d8-fd786e99a9c8", name: "read", description: "Read", consentBy: "member" as const }
+  const item = { approved: [], preauthorized: false }
+  assert.equal(approvalStatus(scope, item, "administrators"), "待管理员批准")
+  assert.equal(approvalStatus(scope, item, "members"), "可由成员同意")
+  assert.equal(approvalStatus({ ...scope, consentBy: "administrator" }, item, "members"), "待管理员批准")
+  assert.equal(approvalStatus(scope, { ...item, withdrawnScopes: ["read"] }, "members"), "本组织已撤销")
+  assert.equal(approvalStatus(scope, { ...item, approved: ["read"] }, "administrators"), "已批准，缺少同意时需管理员补充")
+  assert.equal(approvalStatus(scope, { preauthorized: true, approved: ["read"] }, "members"), "组织已同意")
+})
 
 test("organization policy cannot relax administrator consent or an explicit withdrawal", () => {
   const read = { id: "c2d81705-68ed-443d-99d8-fd786e99a9c8", name: "read", description: "Read", consentBy: "member" as const }

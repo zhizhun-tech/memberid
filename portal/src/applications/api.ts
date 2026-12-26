@@ -126,6 +126,15 @@ export function withdrawApplicationConsent(
   )
 }
 
+export function checkApplication(organizationId: string, clientId: string, after?: string) {
+  return read((signal, header) =>
+    client.GET("/bff/v1/organizations/{organizationId}/applications/{clientId}/configuration-check", {
+      signal,
+      params: { header, path: { organizationId, clientId }, query: { after } },
+    })
+  )
+}
+
 export function listAPIAccess(organizationId: string, q?: string, authority?: string, after?: string) {
   return read((signal, header) =>
     client.GET("/bff/v1/organizations/{organizationId}/api-access", {

@@ -2,6 +2,7 @@ import { Alert, Button, Checkbox, Input, Modal, Table, Tag, Typography, Badge } 
 import { PlusOutlined, SearchOutlined } from "@ant-design/icons"
 import { useState } from "react"
 import * as api from "./registration.ts"
+import { Configuration } from "./configuration.tsx"
 import type { Models } from "./transport.ts"
 import {
   EnrollmentAddress,
@@ -328,8 +329,11 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
               )}
               {!panel.app.system && !panel.app.retired && panel.app.subjectKind === "member" &&
                 !!panel.app.redirectUris?.length && (
-                  <ApplicationPermissions key={"permissions-" + panel.app.clientId} workspace={workspace}
-                    organizationId={panel.app.ownerOrganizationId} clientId={panel.app.clientId} />
+                  <>
+                    <Configuration workspace={workspace} organizationId={panel.app.ownerOrganizationId} id={panel.app.clientId} />
+                    <ApplicationPermissions key={"permissions-" + panel.app.clientId} workspace={workspace}
+                      organizationId={panel.app.ownerOrganizationId} clientId={panel.app.clientId} />
+                  </>
                 )}
               {!panel.app.system && !panel.app.retired && panel.app.clientCredentials && (
                 <ServiceKeys workspace={workspace} organizationId={panel.app.ownerOrganizationId} id={panel.app.clientId} />

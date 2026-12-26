@@ -188,7 +188,14 @@ func TestOIDCMemberAdmission(t *testing.T) {
 	rotating := make(chan reply, 1)
 	go func(token string) { rotating <- f.refresh(exampleClientID, token, "") }(refresh)
 	change(7, "selected", none, none, 200)
+	check := base + "/applications/" + exampleClientID + "/configuration-check"
+	if got := call("GET", check, "", 200); got["admission"] != "empty" || got["blockers"].([]any)[0] != "emptyAdmission" {
+		t.Fatal(got)
+	}
 	change(8, "all", none, none, 200)
+	if got := call("GET", check, "", 200); got["admission"] != "all" || len(got["blockers"].([]any)) != 0 {
+		t.Fatal(got)
+	}
 	switch result := <-rotating; result.status {
 	case 200:
 		f.invalidRefresh(exampleClientID, jsonObject(t, result)["refresh_token"].(string))

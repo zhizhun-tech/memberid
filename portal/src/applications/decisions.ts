@@ -16,6 +16,18 @@ export function consentRequirement(scope: Models["APIScope"], review: Pick<Model
   return consentLabels[scope.consentBy ?? "member"]
 }
 
+export function approvalStatus(scope: Models["APIScope"], item: Pick<Models["ApplicationPermissionSet"],
+  "approved" | "preauthorized" | "withdrawnScopes">, policy: Models["ApplicationCheck"]["consentPolicy"]) {
+  if (item.withdrawnScopes?.includes(scope.name)) return "本组织已撤销"
+  const adminOnly = policy === "administrators" || scope.consentBy === "administrator"
+  if (item.approved.includes(scope.name)) {
+    if (item.preauthorized) return "组织已同意"
+    return adminOnly ? "已批准，缺少同意时需管理员补充" : "已批准，需核对成员同意"
+  }
+  if (adminOnly) return "待管理员批准"
+  return policy === "members" ? "可由成员同意" : "同意策略待确认"
+}
+
 type Decision = Models["APIDecision"]
 type Selection = Models["APIScopeSelection"]
 
