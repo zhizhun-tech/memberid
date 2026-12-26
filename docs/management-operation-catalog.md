@@ -170,6 +170,7 @@ Member. All administrative entries require current identity/session eligibility.
 | Read bindings and assignment lists | Any organization | Own organization | No administrative list; only the account flow's necessary source context |
 | Assign or rename a Member login name | Any ordinary Member | Own organization, including self | First assignment to self in a fresh account session (`create` only) |
 | Set or reset a Member password | `create` / `update` on any `M/password`, including the system organization | No | No |
+| Change an existing password with the current password | As self | As self | `update` on own `M/password` through the account form |
 | Grant/revoke administrator | `create` / `delete` for assignments in any organization | `create` / `delete` for assignments in own ordinary organization | No |
 | List/create/configure providers | Any supported organization: `list`, `create`, `update`, `status.update` on the relevant targets | Same operations within own organization | No |
 | Manage Member email | `get` / `update` on any `M/email` | Same operations within own organization | No |
@@ -302,8 +303,9 @@ permits forging upstream `authorizationStatus` or directory departure evidence.
 | S3 | DingTalk verification completed at `GET /account/dingtalk/callback` | `M/bindings`, `create` | Self; same source/context requirements and fresh verified provider identity in the selected organization's namespace. | Account commit after provider I/O; no partial factor or binding on failure. |
 | S4 | Phone send/cancel and DingTalk start/cancel form submissions | Verification workflow state; no additional management action | Same bound account request, CSRF and documented freshness rules. Sending a challenge, consuming callback state, or canceling does not grant binding authority. | Validate each step; eventual creation still requires S2/S3. |
 | S5 | `POST /account` with a login username | `M/loginName`, `create` | Self only, while no username exists and the current organization permits it. No password issuance or rename authority. | Check the browser form and five-minute source authentication, then serialize first assignment with administrator writes and recheck the live session and selected binding. |
+| S6 | `POST /account/password` | `M/password`, `update` | Self only with the current password as fresh proof for this operation. No issuance or administrative reset authority. | Check the browser form, recheck the live session, source binding and verified password generation at commit, and preserve sessions and grants. |
 
-The source authentication must still be within the existing five-minute limit
+For linking and first username assignment, source authentication must still be within the five-minute limit
 when committing. Current session or binding revocation, Member ineligibility,
 request cancellation, or changed provider/return context can reject a flow that
 started earlier. This is consistent with the short-operation rule: the initial

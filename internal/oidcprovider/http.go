@@ -411,7 +411,7 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			CLILoginMinutes int `json:"memberid_cli_login_timeout_minutes"`
 		}{metadata, service.loginMinutes.CLI})
 		return
-	case "/account":
+	case "/account", "/account/password":
 		service.accountHome(w, r)
 		return
 	case signInsPath, permissionsPath:

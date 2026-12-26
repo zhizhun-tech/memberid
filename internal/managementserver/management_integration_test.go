@@ -47,6 +47,8 @@ func TestIndependentServices(t *testing.T) {
 		sql  string
 	}{
 		{issuerURL, identity.ManagementRuntime, "INSERT INTO administrators DEFAULT VALUES"},
+		{issuerURL, identity.ManagementRuntime, "INSERT INTO password_credentials DEFAULT VALUES"},
+		{issuerURL, identity.ManagementRuntime, "UPDATE password_credentials SET authentication_factor_id=authentication_factor_id WHERE false"},
 		{apiURL, identity.IdentityRuntime, "INSERT INTO oidc_access_tokens DEFAULT VALUES"},
 		{apiURL, identity.IdentityRuntime, "SELECT * FROM console_sessions"},
 		{issuerURL, identity.ManagementRuntime, "SELECT * FROM operator_client_registrations"},

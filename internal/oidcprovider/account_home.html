@@ -11,6 +11,7 @@
 <main class="account-main">
 <header><h1>Sign-in methods</h1>{{template "account-identity" .Navigation}}</header>
 {{if .VerifyAgain}}
+{{if .CanChangePassword}}<section class="panel"><a href="/account/password?memberId={{.Navigation.MemberID}}">Change password</a></section>{{end}}
 <section class="panel"><h2>Verify your account</h2><a href="/login/{{.Navigation.OrgID}}?reauth=1">Sign in again</a></section>
 {{else}}
 <section class="panel" aria-labelledby="login-name"><h2 id="login-name">Login username</h2>
@@ -24,7 +25,7 @@
 {{if and .Message (or .Username (not .AllowSelfServiceUsername))}}<p class="status" role="alert">{{.Message}}</p>{{end}}
 </section>
 <section class="panel" aria-labelledby="linked"><h2 id="linked">Password and linked methods</h2>
-<div class="method"><div>Password{{if .PasswordUsed}}<small>Used for this sign-in</small>{{end}}</div><span>{{.Password}}</span></div>
+<div class="method"><div>Password{{if .PasswordUsed}}<small>Used for this sign-in</small>{{end}}</div>{{if .CanChangePassword}}<a href="/account/password?memberId={{.Navigation.MemberID}}">Change password</a>{{else}}<span>{{.Password}}</span>{{end}}</div>
 {{range .Methods}}
 <div class="method"><div>{{.Name}}{{if and .Detail (ne .Detail .Name)}} · <bdi>{{.Detail}}</bdi>{{end}}{{if .Used}}<small>Used for this sign-in</small>{{end}}</div><span>{{.Status}}</span></div>
 {{end}}

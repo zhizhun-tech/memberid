@@ -9,7 +9,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -35,17 +37,22 @@ func (*PasswordMismatch) Unwrap() error { return ErrPasswordCredential }
 
 func randomPassword() (string, passwordHash, error) {
 	var secret [24]byte
-	hash := passwordHash{salt: make([]byte, 16), iterations: passwordIterations}
 	if _, err := rand.Read(secret[:]); err != nil {
 		return "", passwordHash{}, err
 	}
-	if _, err := rand.Read(hash.salt); err != nil {
-		return "", passwordHash{}, err
-	}
 	password := base64.RawURLEncoding.EncodeToString(secret[:])
+	hash, err := hashPassword(password)
+	return password, hash, err
+}
+
+func hashPassword(password string) (passwordHash, error) {
+	hash := passwordHash{salt: make([]byte, 16), iterations: passwordIterations}
+	if _, err := rand.Read(hash.salt); err != nil {
+		return passwordHash{}, err
+	}
 	var err error
 	hash.digest, err = pbkdf2.Key(sha256.New, password, hash.salt, hash.iterations, 32)
-	return password, hash, err
+	return hash, err
 }
 
 // HasPasswordCredentials controls whether password entry is offered to a Member
@@ -177,17 +184,17 @@ func (store *Store) reservePasswordAttempt(ctx context.Context, org Organization
 	return nil
 }
 
-// VerifyPasswordAndApply commits the caller's session changes only while the
-// verified credential is still current. Password reset and username changes
-// take an exclusive lock on the same credential.
-func (store *Store) VerifyPasswordAndApply(ctx context.Context, organizationID, username, password string, apply func(pgx.Tx, MemberAdmission) error) error {
-	username = CanonicalLoginName(username)
-	org := ParseKey[Organization](organizationID)
+type checkedPassword struct {
+	factorID string
+	salt     []byte
+}
+
+func (store *Store) checkPassword(ctx context.Context, org OrganizationID, username, password, expectedMember string) (checkedPassword, error) {
 	if !org.Valid() || !passwordUsername.MatchString(username) || len(password) == 0 || len(password) > 1024 {
-		return ErrPasswordCredential
+		return checkedPassword{}, ErrPasswordCredential
 	}
 	if err := store.reservePasswordAttempt(ctx, org, username); err != nil {
-		return err
+		return checkedPassword{}, err
 	}
 	hash := passwordHash{salt: make([]byte, 16), digest: make([]byte, 32), iterations: passwordIterations}
 	var factorID, target string
@@ -201,24 +208,41 @@ func (store *Store) VerifyPasswordAndApply(ctx context.Context, organizationID, 
 		JOIN authentication_factors f ON f.id=c.authentication_factor_id
 		WHERE f.type='password' AND f.organization_id=$1 AND f.subject=$2`, org, username).Scan(ScanKey[Factor](&factorID), &hash.salt, &hash.digest, &hash.iterations, &target)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
+		return checkedPassword{}, err
+	}
+	if expectedMember != "" && target != expectedMember {
+		return checkedPassword{}, ErrConflict
 	}
 	actual, err := pbkdf2.Key(sha256.New, password, hash.salt, hash.iterations, 32)
 	if err != nil {
-		return err
+		return checkedPassword{}, err
 	}
 	if subtle.ConstantTimeCompare(actual, hash.digest) != 1 || factorID == "" {
 		if target != "" {
-			return &PasswordMismatch{MemberID: target}
+			return checkedPassword{}, &PasswordMismatch{MemberID: target}
 		}
-		return ErrPasswordCredential
+		return checkedPassword{}, ErrPasswordCredential
 	}
+	return checkedPassword{factorID: factorID, salt: hash.salt}, nil
+}
+
+// VerifyPasswordAndApply commits the caller's session changes only while the
+// verified credential is still current. Password reset and username changes
+// take an exclusive lock on the same credential.
+func (store *Store) VerifyPasswordAndApply(ctx context.Context, organizationID, username, password string, apply func(pgx.Tx, MemberAdmission) error) error {
+	username = CanonicalLoginName(username)
+	org := ParseKey[Organization](organizationID)
+	checked, err := store.checkPassword(ctx, org, username, password, "")
+	if err != nil {
+		return err
+	}
+	factorID := checked.factorID
 	return pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
 		var current []byte
 		if err := tx.QueryRow(ctx, "SELECT salt FROM password_credentials WHERE authentication_factor_id=$1 FOR SHARE", keyOf[Factor](factorID)).Scan(&current); err != nil {
 			return err
 		}
-		if subtle.ConstantTimeCompare(current, hash.salt) != 1 {
+		if subtle.ConstantTimeCompare(current, checked.salt) != 1 {
 			return ErrPasswordCredential
 		}
 		var admission MemberAdmission
@@ -236,5 +260,72 @@ func (store *Store) VerifyPasswordAndApply(ctx context.Context, organizationID, 
 		}
 		admission.Verification = Verification{Factor: factor, Method: "pwd", AuthenticatedAt: time.Now().UTC().Truncate(time.Second)}
 		return apply(tx, admission)
+	})
+}
+
+// AccountPasswordName returns the selected Member's active password login,
+// or an empty name when no password is available to change.
+func (store *Store) AccountPasswordName(ctx context.Context, principal Principal, org string) (string, error) {
+	if err := store.AuthorizeAccountView(ctx, principal, org); err != nil {
+		return "", err
+	}
+	var name string
+	err := store.pool.QueryRow(ctx, "SELECT f.subject"+eligibleBindings+" AND o.id=$1 AND m.id=$2 AND f.type='password'",
+		keyOf[Organization](org), principal.memberID).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return name, err
+}
+
+// ChangeAccountPassword verifies the current password for this operation.
+// Keep existing sign-ins and grants independent of this credential edit.
+func (store *Store) ChangeAccountPassword(ctx context.Context, principal Principal, org, current, next string) error {
+	if principal.kind != accountPrincipal {
+		return ErrForbidden
+	}
+	n := utf8.RuneCountInString(next)
+	if n < 15 || n > 128 || !utf8.ValidString(next) || strings.ContainsAny(next, "\r\n") || current == next {
+		return ErrInvalid
+	}
+	name, err := store.AccountPasswordName(ctx, principal, org)
+	if err != nil {
+		return err
+	}
+	if name == "" {
+		return ErrForbidden
+	}
+	organization := keyOf[Organization](org)
+	checked, err := store.checkPassword(ctx, organization, name, current, principal.memberID.String())
+	if err != nil {
+		return err
+	}
+	hash, err := hashPassword(next)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
+		if err := managementLock(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "SELECT 1 FROM authentication_sessions WHERE id=$1 FOR SHARE", ParseRuntimeUUID(principal.sessionID)); err != nil {
+			return err
+		}
+		member := principal.memberID.String()
+		if err := authorizeAll(ctx, tx, principal, memberPasswordResource.require(actionUpdate, org, member)); err != nil {
+			return err
+		}
+		// Compare the verified generation and its eligible owner at the write.
+		tag, err := tx.Exec(ctx, `UPDATE password_credentials SET salt=$1,digest=$2,iterations=$3
+ WHERE authentication_factor_id=$4 AND salt=$5 AND EXISTS(
+ SELECT 1`+eligibleBindings+` AND f.id=$4 AND f.type='password' AND f.subject=$6 AND m.id=$7 AND o.id=$8)`,
+			hash.salt, hash.digest, hash.iterations, keyOf[Factor](checked.factorID), checked.salt, name, principal.memberID, organization)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrConflict
+		}
+		return managementEvent(ctx, tx, principal, org, member, "password.change", struct{}{}, nil)
 	})
 }

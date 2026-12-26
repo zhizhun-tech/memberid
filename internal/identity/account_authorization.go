@@ -18,6 +18,7 @@ func accountPermissions(organizationID, memberID string) []authorization.Permiss
 		permission(memberSignInsResource.pattern(organizationID, memberID), actionDelete),
 		permission(memberResource.pattern(organizationID, memberID), actionGet),
 		permission(memberLoginNameResource.pattern(organizationID, memberID), actionCreate),
+		permission(memberPasswordResource.pattern(organizationID, memberID), actionUpdate),
 		permission(bindingsResource.pattern(organizationID, memberID), actionCreate),
 	}
 }
