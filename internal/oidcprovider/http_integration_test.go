@@ -172,20 +172,31 @@ func newServiceFixture(t *testing.T, refreshEnabled bool, initialize func(contex
 			t.Log("CREATEROLE unavailable, running the original protocol checks with the fixture owner")
 		}
 	}
-	key, _ := base64.StdEncoding.DecodeString(configuration.Secrets.PhoneCodeKey)
-	sender := new(testSender)
-	phone, err := identity.NewPhoneVerifier(issuerStore, key, sender, configuration.PhoneSendLimitsPerHour)
+	service, err := New(configuration, issuerStore, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(configuration, issuerStore, phone, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	f := &fixture{t: t, server: server, service: service, store: store, sender: new(testSender), browser: browserClient(), member: member, otherMember: otherMember, secret: secret}
+	f.configurePhone(f.sender, configuration.PhoneSendLimitsPerHour)
 	server.Config.Handler = service
 	server.Start()
 	t.Cleanup(server.Close)
-	return &fixture{t: t, server: server, service: service, store: store, sender: sender, browser: browserClient(), member: member, otherMember: otherMember, secret: secret}, managementStore
+	return f, managementStore
+}
+
+func (f *fixture) configurePhone(sender identity.SMSSender, limits identity.PhoneSendLimits) {
+	f.t.Helper()
+	key, err := base64.StdEncoding.DecodeString(f.service.configuration.Secrets.PhoneCodeKey)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	phone, err := identity.NewPhoneVerifier(f.service.store, key, sender, limits)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	// Tests can replace the service or its clock after creating the fixture.
+	phone.SetFixtureClock(func() time.Time { return f.service.now() })
+	f.service.phone = phone
 }
 
 const (

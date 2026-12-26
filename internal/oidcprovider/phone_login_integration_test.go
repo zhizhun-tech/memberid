@@ -4,7 +4,6 @@ package oidcprovider
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"net/url"
 	"strings"
@@ -67,7 +66,13 @@ func TestPhoneLoginResend(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f := newFixture(t)
 			if mode == "quota" {
-				setPhoneLimits(t, f, identity.PhoneSendLimits{Transaction: 1})
+				f.configurePhone(f.sender, identity.PhoneSendLimits{Transaction: 1})
+			}
+			start := time.Now().UTC().Truncate(time.Second)
+			var elapsed atomic.Int64
+			f.service.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
+			if mode == "expired" {
+				f.service.loginMinutes.SMS = 2
 			}
 			path := "/login/" + f.member.OrganizationID
 			page, proof := f.loginPage(exampleClientID, "openid")
@@ -78,12 +83,9 @@ func TestPhoneLoginResend(t *testing.T) {
 				t.Fatal("missing resend action")
 			}
 			if mode != "cooldown" {
-				eventSQL(t, f, "UPDATE phone_challenges SET created_at=now()-interval '2 minutes'")
+				elapsed.Store(int64(2 * time.Minute))
 			}
-			switch mode {
-			case "expired":
-				eventSQL(t, f, "UPDATE phone_challenges SET created_at=now()-interval '6 minutes',expires_at=now()-interval '1 minute'")
-			case "attempts":
+			if mode == "attempts" {
 				eventSQL(t, f, "UPDATE phone_challenges SET attempts=5")
 			}
 			if mode == "expired" || mode == "attempts" || mode == "typo" {
@@ -135,6 +137,7 @@ func TestResendKeepsOriginalSignInDeadline(t *testing.T) {
 	for _, expired := range []bool{false, true} {
 		f := newFixture(t)
 		f.service.loginMinutes.Browser = 10
+		f.service.loginMinutes.SMS = 8
 		start := time.Now().UTC().Truncate(time.Second)
 		var elapsed atomic.Int64
 		f.service.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
@@ -142,7 +145,6 @@ func TestResendKeepsOriginalSignInDeadline(t *testing.T) {
 		phone := url.Values{"phone": {"19900000001"}}
 		sent := f.submit(page.body, "send", phone)
 		f.status(sent, 200)
-		eventSQL(t, f, "UPDATE phone_challenges SET created_at=now()-interval '9 minutes',expires_at=now()-interval '1 minute'")
 		elapsed.Store(int64(9 * time.Minute))
 		resent := f.submit(sent.body, "resend", url.Values{"phone": {"+8619900000001"}})
 		f.status(resent, 200)
@@ -173,9 +175,8 @@ func TestPhoneLoginSendReservation(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f := newFixture(t)
 			page, _ := f.loginPage(exampleClientID, "openid")
-			key, _ := base64.StdEncoding.DecodeString(f.service.configuration.Secrets.PhoneCodeKey)
 			calls := 0
-			verifier, err := identity.NewPhoneVerifier(f.store, key, accountPhoneSender(func(ctx context.Context, phone, code string, minutes int) error {
+			f.configurePhone(accountPhoneSender(func(ctx context.Context, phone, code string, minutes int) error {
 				calls++
 				switch mode {
 				case "concurrent send":
@@ -191,10 +192,6 @@ func TestPhoneLoginSendReservation(t *testing.T) {
 				}
 				return f.sender.Send(ctx, phone, code, minutes)
 			}), identity.PhoneSendLimits{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			f.service.phone = verifier
 			result := f.submit(page.body, "send", url.Values{"phone": {"19900000001"}})
 			if mode == "cancel" {
 				f.status(result, 400)

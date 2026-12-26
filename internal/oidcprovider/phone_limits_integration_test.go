@@ -3,23 +3,12 @@
 package oidcprovider
 
 import (
-	"encoding/base64"
 	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
-
-func setPhoneLimits(t *testing.T, f *fixture, limits identity.PhoneSendLimits) {
-	t.Helper()
-	key, _ := base64.StdEncoding.DecodeString(f.service.configuration.Secrets.PhoneCodeKey)
-	phone, err := identity.NewPhoneVerifier(f.store, key, f.sender, limits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.service.phone = phone
-}
 
 func assertPhoneLimited(t *testing.T, f *fixture, response reply) {
 	t.Helper()
@@ -50,7 +39,7 @@ func TestPhoneLoginSendQuotas(t *testing.T) {
 			case "installation":
 				limits.Installation = 1
 			}
-			setPhoneLimits(t, f, limits)
+			f.configurePhone(f.sender, limits)
 			page, _ := f.loginPage(exampleClientID, "openid")
 			f.status(f.submit(page.body, "send", url.Values{"phone": {"19900000001"}}), 200)
 			page = f.submit(page.body, "cancel", nil)
@@ -80,7 +69,7 @@ func TestPhoneAccountAndLoginShareSendQuota(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			f, account := phoneAccountFixture(t)
-			setPhoneLimits(t, f, identity.PhoneSendLimits{Browser: 1})
+			f.configurePhone(f.sender, identity.PhoneSendLimits{Browser: 1})
 			// Force an interactive login while retaining the same browser and account session.
 			authorization, _ := f.authorization(exampleClientID, "openid", url.Values{"prompt": {"login"}})
 			f.status(authorization, 302)
