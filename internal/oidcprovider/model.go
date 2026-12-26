@@ -26,7 +26,7 @@ import (
 const accessLifetime = 10 * time.Minute
 const refreshLifetime = 90 * 24 * time.Hour
 const idTokenLifetime = time.Hour
-const memberAccessLifetime = time.Hour
+const directAccessLifetime = time.Hour
 
 type client struct {
 	registration      config.Client
@@ -278,7 +278,7 @@ func (g *grant) cap(deadline time.Time) time.Time {
 func (g *grant) prepareTokens(now, deadline time.Time, registered client) time.Time {
 	g.issuedAt = now.Truncate(time.Second)
 	g.tokenDeadline = deadline.Truncate(time.Second)
-	lifetime := memberAccessLifetime
+	lifetime := directAccessLifetime
 	c := registered.registration
 	if g.MemberID == "" || c.ManagementCLI || g.Delegated ||
 		slices.Contains(g.Scopes, identity.ManagementScope) ||

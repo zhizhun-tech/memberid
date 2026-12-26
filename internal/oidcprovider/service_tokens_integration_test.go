@@ -63,9 +63,10 @@ func (c serviceCaller) post(endpoint string, form url.Values, want int) map[stri
 func (c serviceCaller) issue(uri string, scopes ...string) string {
 	c.t.Helper()
 	result := c.post("token", c.form(uri, scopes...), 200)
-	if result["token_type"] != "Bearer" || result["expires_in"].(float64) > 600 {
+	if result["token_type"] != "Bearer" {
 		c.t.Fatal("incorrect access response")
 	}
+	c.checkRemainingLifetime(result, 3600)
 	return result["access_token"].(string)
 }
 
@@ -151,7 +152,7 @@ func TestServiceApplicationSuspension(t *testing.T) {
 	hosted.key = &replacement
 	hosted.inspect(signed, false)
 	hosted.inspect(viaHost, true)
-	expired := a.service.now().Add(11 * time.Minute)
+	expired := time.Unix(int64(a.signedClaims(viaHost)["exp"].(float64)), 0)
 	a.service.now = func() time.Time { return expired }
 	check(viaHost, false)
 }
@@ -178,6 +179,7 @@ func TestAutonomousServiceTokens(t *testing.T) {
 	c.post("token", c.form(api.ResourceURI, read), 400)
 	a.decideService(a.consumer, local, id, "subject", "read", "publish")
 	first := c.issue(api.ResourceURI, read)
+	a.checkAPILifetime(first, api, time.Hour)
 	second := other.issue(api.ResourceURI, read)
 	domains := appRoot + a.third.OrganizationID + "/domains"
 	list := a.request(a.third, "GET", domains, "", 200)["items"].([]any)
@@ -249,7 +251,7 @@ func TestAutonomousServiceTokens(t *testing.T) {
 	if _, err := verifyAPIProfile(first, a.fixture.server.URL, a.service.configuration.JWKS(), api, a.service.now(), true); err != nil {
 		t.Fatal("unexpected offline revocation", err)
 	}
-	if _, err := verifyAPIProfile(first, a.fixture.server.URL, a.service.configuration.JWKS(), api, a.service.now().Add(11*time.Minute), true); err == nil {
+	if _, err := verifyAPIProfile(first, a.fixture.server.URL, a.service.configuration.JWKS(), api, a.service.now().Add(time.Hour), true); err == nil {
 		t.Fatal("expired offline access")
 	}
 	worker := a.accountFor(a.consumer, "Assistant", "11111111-1111-4111-8111-111111111111")
@@ -259,6 +261,7 @@ func TestAutonomousServiceTokens(t *testing.T) {
 	hosted.Use, hosted.BindingID = "host", host["bindingId"].(string)
 	hosted.post("token", hosted.form(api.ResourceURI, read, publish), 400)
 	x := hosted.issue(api.ResourceURI, read)
+	a.checkAPILifetime(x, api, time.Hour)
 	v := hosted.inspect(x, true)
 	if v["tokenUse"] != "service" || v["sub"] != worker || v["service"].(map[string]any)["binding_id"] != hosted.BindingID || v["auth_time"] != nil {
 		t.Fatal("incorrect service actor")
@@ -415,7 +418,9 @@ func TestIndependentJobTokens(t *testing.T) {
 	verifier := issueVerifier(org)
 	check := &accessFixture{fixture: a.fixture}
 	view := check.introspect(verifier, token, 200, true)
-	if view["active"] != true || view["auth_time"] != nil || view["sub"] != account {
+	claims := c.signedClaims(token)
+	if claims["exp"].(float64)-claims["iat"].(float64) != 3600 || view["exp"] != claims["exp"] ||
+		view["active"] != true || view["auth_time"] != nil || view["sub"] != account {
 		t.Fatal("wrong projection")
 	}
 	if check.introspect(issueVerifier(a.owner.OrganizationID), token, 200, false)["active"] != false {
@@ -446,8 +451,9 @@ func (c serviceCaller) exchangeService(policy, source string, target identity.AP
 	if want != 200 {
 		return ""
 	}
-	if r["issued_token_type"] != string(oidc.AccessTokenType) || r["expires_in"].(float64) > 120 {
+	if r["issued_token_type"] != string(oidc.AccessTokenType) {
 		c.t.Fatal("delegation lifetime")
 	}
+	c.checkRemainingLifetime(r, 300)
 	return r["access_token"].(string)
 }

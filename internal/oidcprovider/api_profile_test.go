@@ -175,6 +175,20 @@ func TestServiceTokenContract(t *testing.T) {
 			}
 		}
 	}
+	// The same resource accepts tokens issued on either side of an upgrade.
+	for _, test := range []struct {
+		op      apiOperation
+		seconds int64
+	}{{job, 600}, {job, 3600}, {worker, 120}, {worker, 300}, {legacy, 120}, {legacy, 300}} {
+		fields := fixture(test.op)
+		expiry := now.Add(time.Duration(test.seconds) * time.Second)
+		fields["exp"] = expiry.Unix()
+		at := expiry.Add(-time.Second)
+		c, err := verifyAPIProfile(sign(fields, "at+jwt"), issuer, keys, r, at, true)
+		if err != nil || !test.op.permits(c) || !test.op.online(marshal(apiIntrospection(c, false, 0)), issuer, r, at) {
+			t.Fatalf("%s rejected with one second left of %d", test.op.use, test.seconds)
+		}
+	}
 	reject := func(fields map[string]any, typ string) {
 		t.Helper()
 		if _, err := verifyAPIProfile(sign(fields, typ), issuer, keys, r, now, true); err == nil {
@@ -201,7 +215,7 @@ func TestServiceTokenContract(t *testing.T) {
 		wrong[name] = value
 		reject(wrong, "at+jwt")
 	}
-	for name, value := range map[string]any{"scope": "publish", "tokenUse": "unknown", "sub": account, "exp": now.Add(3 * time.Minute).Unix(),
+	for name, value := range map[string]any{"scope": "publish", "tokenUse": "unknown", "sub": account, "exp": now.Add(301 * time.Second).Unix(),
 		"act": map[string]any{"iss": issuer, "sub": source, "act": map[string]string{"sub": client}}, "service": apiServiceActor{Kind: "applicationIdentity", Subject: account, BindingID: binding}} {
 		wrong := fixture(worker)
 		wrong[name] = value

@@ -361,7 +361,7 @@ from one API. The optional `resource` must select the same API. The issuer rejec
 selectors (`invalid_request`), a mismatched audience (`invalid_target`),
 unapproved paths or permissions (`invalid_scope`) and invalid credentials
 (`invalid_client`). No partial success or fallback is available. The response
-contains a ten-minute Bearer access token, scope and lifetime. It creates no
+contains a Bearer access token valid for up to one hour, scope and remaining lifetime. It creates no
 Member session, personal consent, ID Token or Refresh Token.
 
 For either new profile the issuing client can POST `token` to
@@ -699,10 +699,18 @@ requesting `https://api.example.test/reports/read` and one requesting
 1. Configure the exact trusted HTTPS issuer, API Resource ID and accepted permissions. Fetch `/.well-known/openid-configuration` from that issuer and verify `issuer` exactly before trusting `jwks_uri`. An [authenticated offline key distribution](operations.md#export-public-verification-keys) also works. Ignore token-supplied key locations.
 2. Use a maintained JOSE library with an RS256-only allowlist. Require a signed compact token with protected `typ` equal to `at+jwt` or `application/at+jwt`. Select one trusted RSA signing key by `kid` and verify the signature. On an unfamiliar key ID, refresh the trusted JWKS with rate limiting. Reject unknown or ambiguous keys. [Retain previous keys during rollover](operations.md#signing-key-material) until all tokens they signed have expired.
 3. Enforce [issuer and audience validation](https://www.rfc-editor.org/rfc/rfc9068.html#section-4). Require exactly one audience matching the configured Resource UUID. Reject a URI, caller ID, organization ID or verifier ID in its place. For direct Member access require nonempty `client_id`, a stable Member `sub`, its `org_id`, a unique token identifier `jti` and `tokenUse=access`. Use `(iss, sub)` as the identity and verify that the organization and client may perform this operation.
-4. Require `iat` and `exp`. Reject future issuance, a future `nbf`, an expired token or a lifetime over 3,600 seconds for a direct Member token. Enforce the shorter service and delegation limits for their respective profiles. The provider also caps expiry at the original grant deadline. The reference verifier uses no clock tolerance. Synchronize clocks.
+4. Require integer Unix seconds with `0 < iat <= now < exp`. If present, require an integer [`nbf`](https://www.rfc-editor.org/rfc/rfc7519.html#section-4.1.5) no later than now. Synchronize clocks. [RFC 9068 §4](https://www.rfc-editor.org/rfc/rfc9068.html#section-4) requires expiry validation and allows limited clock skew. MemberID uses no tolerance and also rejects future issuance.
 5. After matching the audience, parse `scope` as exact local names for this API. Require the operation's permissions. A `read` permission issued for another API has no standing here. Check business permissions separately. Profile, login evidence and management roles are absent.
 
-The [verification implementation](../internal/oidcprovider/api_jwt.go) and [rollover tests](../internal/oidcprovider/api_jwt_integration_test.go) demonstrate these checks. Offline validation can accept a revoked Member credential until expiry, up to one hour from issuance. Update resource servers that enforce the former 600-second ceiling before activating longer issuance. Keep accepting valid shorter tokens. The issuing client can use authenticated `POST /oauth/introspect` for current status. Never distribute its secret to other services.
+MemberID enforces its [issuance limits](#lifetimes-revocation-and-logout) when
+[signing and verifying](../internal/oidcprovider/api_jwt.go). These durations
+are issuer policy. To reduce coupling, avoid copying them into online or
+offline API checks, configuration or runtime lookups. Apply independent
+business deadlines where appropriate. See the [example and rollout checklist](api-resource-integration.md#verify-an-api-request).
+
+Offline verification can accept withdrawn access until signed expiry.
+For immediate withdrawal use [live verification](#resource-server-introspection)
+with a dedicated verifier credential. Never distribute the issuing client's secret.
 
 ### Moving from URI audiences
 
@@ -713,9 +721,8 @@ coordinated cutover for services still issuing or accepting URI audiences.
 
 Stop old issuance and let outstanding URI-audience JWTs expire under their
 original checks before switching online validation and token exchange.
-Allow for clock tolerance and the largest issued lifetime (up to one hour
-for direct Member access, ten minutes for service access and two minutes
-for delegation). Keep the original URI reservations throughout. Switch
+Allow for clock tolerance and the largest lifetime issued by the retiring
+version. Check the last actual expiry for every profile. Keep the original URI reservations throughout. Switch
 all validators to the UUID and local names before enabling new issuance.
 Do not mix issuers running different profiles. If cutover happens early,
 clients with URI-audience tokens must obtain fresh tokens. Existing
@@ -746,7 +753,7 @@ The API UUID, issued token audiences and consent remain unchanged.
 
 ### Service token verification contract
 
-The [reference verifier](../internal/oidcprovider/api_profile.go) and
+The [MemberID profile checks](../internal/oidcprovider/api_profile.go) and
 [signed test fixtures](../internal/oidcprovider/api_profile_test.go) define
 the additional profiles. The existing Member
 and [constrained delegation](#constrained-service-delegation) profiles
@@ -791,7 +798,7 @@ During rollback stop new issuance and allow existing tokens to expire or
 require an online decision before reverting a verifier.
 
 **Operation checks**. Start with the pinned issuer, public signing keys,
-single configured audience and bounded lifetime above. Use the signed mode
+single configured audience and signed time window above. Use the signed mode
 to validate the complete combination in the table. Reject an unknown kind,
 conflicting fields, nested actors, missing provenance, duplicate scopes and
 unexpected fields. Require exact `org_id`, client, subject, service path and
@@ -801,11 +808,11 @@ a matching UUID or a matching scope alone is insufficient. Verify the
 Member's record access separately for both forms of exchange.
 
 Autonomous tokens contain no Member profile, session, authentication time,
-groups or management roles. Their maximum lifetime is ten minutes. For
+groups or management roles. Their maximum lifetime is one hour. For
 delegated tokens require `act.iss` equal to the trusted issuer, the expected
 source API and the initiating client. The actor is bound to the reviewed
 mapping and explicit Member consent. Preserve the same actor during renewal
-and exchange. Exchange is one hop and expires within two minutes and all
+and exchange. Exchange is one hop and expires within five minutes and all
 applicable source deadlines. Never exchange a Refresh Token.
 
 **Live checks and audit**. An active API verifier response for the new
@@ -992,8 +999,9 @@ than withdrawal. Never log assertions or tokens.
 Never retry a refusal through a different presentation, exchange or
 application-only grant. A successful no-store response contains only
 `access_token`, `token_type=Bearer`, `expires_in` and qualified `scope`.
-Honor the actual expiry, currently at most 120 seconds and bounded by
-consent. No login, ID Token or Refresh Token is created.
+Both browser and backend tokens last at most five minutes, subject to
+earlier consent and eligibility deadlines. The assertion has its own
+redemption window. No login, ID Token or Refresh Token is created.
 
 ### Verify a continuing token
 
@@ -1062,7 +1070,7 @@ the exact actor or its trust path ends the exchange.
 
 This [RFC 8693 profile](https://www.rfc-editor.org/rfc/rfc8693.html#section-2) binds the actor through client authentication. It rejects `actor_token`, `audience`, other token types, multiple targets and extra fields. Discovery includes the exchange grant when a fully approved route with enabled registrations is configured. Discovery conveys no current authority. Every exchange checks the authenticated route, current policies, subject token and source grant. Invalid actor credentials return `invalid_client`, unacceptable subject tokens or parameters return `invalid_request`, and target and scope mismatches return `invalid_target` and `invalid_scope`.
 
-Success returns `access_token`, `issued_token_type` equal to the access-token URN, `token_type=Bearer`, `expires_in` and `scope`. The signed API JWT lasts at most two minutes, capped by the source token, grant and absolute session deadlines. The service receives no ID Token or Refresh Token. A valid input can support several calls, each with a fresh identifier. Delegation depth is one. An exchanged token cannot serve as input. A refreshed source token missing the required permission is ineligible.
+Success returns `access_token`, `issued_token_type` equal to the access-token URN, `token_type=Bearer`, `expires_in` and `scope`. The signed API JWT lasts at most five minutes, capped by the source token, grant and absolute session deadlines. The service receives no ID Token or Refresh Token. A valid input can support several calls, each with a fresh identifier. Delegation depth is one. An exchanged token cannot serve as input. A refreshed source token missing the required permission is ineligible.
 
 ### Checking a delegated call
 
@@ -1103,7 +1111,7 @@ Current organization, Member, factor, and binding eligibility is checked during 
 
 ## Lifetimes, revocation, and logout
 
-[Authorization transactions](../internal/oidcprovider/storage.go#L144) expire after 30 minutes by default. See [login timeouts](login-timeouts.md) for per-installation settings and the optional `memberid_cli_login_timeout_minutes` discovery field. The issuer applies the following ceilings at code exchange and renewal.
+[Authorization transactions](../internal/oidcprovider/storage.go#L144) expire after 30 minutes by default. See [login timeouts](login-timeouts.md) for per-installation settings and the optional `memberid_cli_login_timeout_minutes` discovery field. The issuer applies the following ceilings to newly issued tokens. The recipient and access path determine the limit. There are no client, organization or scope overrides.
 
 | Recipient or use | Maximum lifetime | Verification |
 | --- | --- | --- |
@@ -1111,8 +1119,10 @@ Current organization, Member, factor, and binding eligibility is checked during 
 | Registered API, direct Member access | 60 minutes | Validate the API JWT profile and use introspection for live status. |
 | Management API, including the public CLI and Admin Portal | 10 minutes | Check the management audience and live grant. The public CLI obtains no RT. |
 | Factor or authentication evidence | 10 minutes | Check the registered recipient and evidence contract. |
-| Client Credentials including management, directory and service access | 10 minutes | Verify the corresponding application or service profile. |
-| Token Exchange | 2 minutes | Validate the actor and source authority. |
+| Application credentials for management or SCIM | 10 minutes | Check current management or directory authority. |
+| Registered API, autonomous Application Identity or Service Account | 60 minutes | Check the service path and any hosting binding. |
+| Token Exchange, dedicated or service-bound actor | 5 minutes | Validate the actor, original client and source authority. |
+| Continuing delegation, browser or backend | 5 minutes | Check the actor, presentation and consent. |
 | ID Token for the OIDC client | 60 minutes | Verify the issuer, signature, audience, expiry and applicable nonce. Use the original `auth_time` for freshness. |
 
 Earlier deadlines take precedence. The issuer truncates timestamps to whole seconds and reports the remaining access lifetime in `expires_in`. The ID Token has its own ceiling. Renewing it cannot satisfy a five-minute recent-authentication requirement. Issuing an access token alone does not move the browser or grant deadline.

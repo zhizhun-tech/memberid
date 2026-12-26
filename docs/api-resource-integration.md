@@ -81,6 +81,60 @@ authorization headers to a new destination. After a domain handoff, stop
 traffic until the API operator confirms the destination and recipient
 again. A new domain holder can also obtain a valid certificate.
 
+## Verify an API request
+
+For an Orders read, configure the issuer, Orders UUID, accepted clients,
+organizations and actor profiles independently of the request. The
+following pseudocode shows where time checks fit in the
+[resource server checks](oidc.md#resource-server-checks).
+
+```text
+claims = verifySignedAccessJWT(bearer, trustedIssuerKeys, RS256, accessTokenTypes)
+require claims.iss == trustedIssuer and soleAudience(claims) == ordersId
+require integerSeconds(claims.iat, claims.exp) and 0 < claims.iat <= now < claims.exp
+if present(claims.nbf):
+    require integerSeconds(claims.nbf) and claims.nbf <= now
+require expectedIdentityAndActor(claims, ordersPolicy)
+require "read" in localPermissions(claims.scope)
+if ordersPolicy.requiresLiveCheck:
+    status = introspectWithOrdersVerifier(bearer)
+    require status.active == true and matchesThisRequest(status, claims)
+    require currentTime() < status.exp
+require currentTime() < claims.exp and canReadOrder(claims, order)
+```
+
+Reject errors and missing evidence. Match the organization, subject, client,
+token use and any [service or delegation bindings](oidc.md#service-token-verification-contract).
+For an introspection-only API, MemberID checks the JWT window. Check
+`active`, `exp` and the [returned evidence](oidc.md#resource-server-introspection)
+for this exact token on each request. An active response can omit `iat`
+and `nbf`. Never fall back to offline checks on failure.
+
+To avoid coupling either mode to issuance policy, avoid `exp - iat`
+ceilings, copied maximum ages and lookups of the issuer's current limits.
+An independent business rule can still require a recent confirmation or
+[recent authentication](oidc.md#recent-authentication-at-a-resource-api).
+A newly issued token alone proves neither.
+
+### Integration and upgrade checklist
+
+- Before enabling longer issuance, inventory clients, gateways, installed
+  agents and API replicas. Check JWT library age settings, duration tests,
+  token response parsing and any connection deadlines derived from tokens.
+  Upgrade affected consumers first. Keep older tokens on their original deadlines.
+- With one unchanged verifier, accept valid service tokens lasting 600 and
+  3,600 seconds and exchanged tokens lasting 120 and 300 seconds. Include
+  shorter tokens capped by the source grant. Clients should use the actual
+  remaining `expires_in` and stop reuse by expiry.
+- Reject future issuance, future `nbf`, invalid time ordering and requests
+  at expiry. Reject a wrong signature, issuer, audience, missing permission,
+  unexpected actor or wrong original client.
+- Withdraw access and verify immediate denial when live checks are required.
+  Test an unavailable verifier too. Offline checks alone can miss withdrawal
+  for up to an hour for direct access or five minutes for delegation.
+  Assess that exposure before rollout. Before reverting to older validators,
+  stop longer issuance and drain incompatible tokens through their actual expiry.
+
 ## Upgrade before reusing identifiers
 
 Inventory each installation separately on a restored copy. Repeat after
@@ -96,9 +150,8 @@ stopping writers. Keep token values and secrets out of the report.
 
 Follow the [coordinated cutover](oidc.md#moving-from-uri-audiences).
 Keep the original reservations while stopping old issuers and draining
-outstanding JWTs, including clock tolerance. Allow up to one hour for
-Member tokens, ten minutes for service tokens and two minutes for
-delegation under the documented profiles. A signature and URI audience
+outstanding JWTs, including clock tolerance. Use the last actual expiry
+for each profile issued by the previous installation. A signature and URI audience
 can still match an old verifier during this interval. Do not mix issuing
 versions or release names until all validators have switched and the
 old tokens have expired. Reapply runtime grants during upgrade. Check

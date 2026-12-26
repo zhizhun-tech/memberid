@@ -16,7 +16,7 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
-const delegationLifetime = 2 * time.Minute
+const delegationLifetime = 5 * time.Minute
 
 type delegationKey struct{}
 
@@ -147,8 +147,8 @@ func (service *Service) exchangeWithActor(r *http.Request, policy, secret string
 		if err := g.checkIssuedScopes(ctx, tx); err != nil {
 			return oidc.ErrInvalidRequest()
 		}
-		now := service.now()
-		expiry = minimum(minimum(expiry, limit), minimum(claims.Expiration.AsTime(), now.Add(delegationLifetime)))
+		now := service.now().Truncate(time.Second)
+		expiry = minimum(minimum(expiry, limit), now.Add(delegationLifetime)).Truncate(time.Second)
 		if expiry.Unix() <= now.Unix() {
 			return oidc.ErrInvalidRequest()
 		}
@@ -171,7 +171,11 @@ func (service *Service) exchangeWithActor(r *http.Request, policy, secret string
 				return err
 			}
 		}
-		response = delegationResponse{oidc.AccessTokenResponse{AccessToken: signed, TokenType: oidc.BearerToken, ExpiresIn: uint64(expiry.Unix() - now.Unix()), Scope: issued}, oidc.AccessTokenType}
+		sent := service.now()
+		if !canIssue(sent, expiry) {
+			return oidc.ErrInvalidRequest()
+		}
+		response = delegationResponse{oidc.AccessTokenResponse{AccessToken: signed, TokenType: oidc.BearerToken, ExpiresIn: uint64(expiry.Unix() - sent.Unix()), Scope: issued}, oidc.AccessTokenType}
 		event = grantEvent(ctx, &g)
 		event.Type, event.EventID, event.Outcome = "oidc.token.exchange", tokenID, "succeeded"
 		event.Actor = authevent.Actor{Kind: "client", ID: d.SourceID}

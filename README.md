@@ -17,4 +17,4 @@ Upgrading from the combined executable requires a [coordinated cutover](docs/man
 Build one [release set](docs/distribution.md). Run Identity and management
 separately, with the [Admin Portal](docs/admin-portal.md) and its BFF optional.
 
-See [operator setup](docs/operations.md), [database upgrades and recovery](docs/database-upgrades.md), [management CLI](docs/management-cli.md), the [OIDC profile](docs/oidc.md), the optional [SAML IdP profile](docs/saml.md), the [identity model](docs/identity-model.md), and [third-party component review](docs/third-party-components.md). The project's license has not been selected.
+See [operator setup](docs/operations.md), [database upgrades and recovery](docs/database-upgrades.md), [management CLI](docs/management-cli.md), the [OIDC profile](docs/oidc.md), the [API integration example and verification checklist](docs/api-resource-integration.md#verify-an-api-request), the optional [SAML IdP profile](docs/saml.md), the [identity model](docs/identity-model.md), and [third-party component review](docs/third-party-components.md). The project's license has not been selected.

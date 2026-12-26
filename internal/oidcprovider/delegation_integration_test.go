@@ -165,10 +165,12 @@ func TestConstrainedDelegation(t *testing.T) {
 	}
 	recorder := enableAuthenticationEvents(t, a.fixture)
 	result := exchange(key, raw, url.Values{"requested_token_type": {string(oidc.AccessTokenType)}}, 200, "")
-	if result["issued_token_type"] != string(oidc.AccessTokenType) || result["scope"] != target.ResourceURI+"/read" || result["refresh_token"] != nil || result["id_token"] != nil || result["expires_in"].(float64) > 120 {
+	if result["issued_token_type"] != string(oidc.AccessTokenType) || result["scope"] != target.ResourceURI+"/read" || result["refresh_token"] != nil || result["id_token"] != nil {
 		t.Fatal("unexpected delegated response")
 	}
+	a.checkRemainingLifetime(result, 300)
 	delegated := result["access_token"].(string)
+	a.checkAPILifetime(delegated, target, 5*time.Minute)
 	claims, err := verifyAPIJWT(delegated, a.server.URL, a.service.configuration.JWKS(), target, a.service.now())
 	if err != nil || claims.Subject != a.otherMember.ID || claims.OrganizationID != org || claims.Actor == nil || claims.Actor.Subject != source.ID || claims.ClientID != actor["actorClientId"] || claims.OriginalClientID != exampleClientID || claims.Scope != "read" {
 		t.Fatal("invalid actor or authority")

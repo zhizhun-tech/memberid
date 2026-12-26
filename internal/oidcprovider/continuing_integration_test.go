@@ -100,9 +100,10 @@ func (f *fixture) redeemContinuing(form url.Values, want string) string {
 		}
 		return ""
 	}
-	if r.status != 200 || result["token_type"] != "Bearer" || result["scope"] != form.Get("scope") || result["expires_in"].(float64) > 120 {
+	if r.status != 200 || result["token_type"] != "Bearer" || result["scope"] != form.Get("scope") {
 		f.t.Fatalf("grant failed HTTP %d error %v", r.status, result["error"])
 	}
+	f.checkRemainingLifetime(result, 300)
 	return result["access_token"].(string)
 }
 

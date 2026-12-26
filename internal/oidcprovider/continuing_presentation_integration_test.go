@@ -62,7 +62,9 @@ func TestContinuingPresentations(t *testing.T) {
 	origins := []string{"https://one.example.test", "https://two.example.test"}
 	api := f.continuingAPI(origins)
 	issue := func(use string) string {
-		return f.redeemContinuing(f.host.continuingRequest(policy, f.member.ID, f.target.ResourceURI, "write", use, nil), "")
+		token := f.redeemContinuing(f.host.continuingRequest(policy, f.member.ID, f.target.ResourceURI, "write", use, nil), "")
+		f.checkAPILifetime(token, f.target, 5*time.Minute)
+		return token
 	}
 	for _, origin := range origins {
 		headers := map[string]string{"Authorization": "Bearer " + issue("browser"), "Origin": origin}
@@ -104,7 +106,7 @@ func TestContinuingIndependentTargets(t *testing.T) {
 	if _, err := verifyAPIProfile(live, f.server.URL, f.service.configuration.JWKS(), f.target, time.Now(), true); err == nil {
 		t.Fatal("other audience accepted")
 	}
-	if _, err := verifyAPIProfile(original, f.server.URL, f.service.configuration.JWKS(), f.target, time.Now().Add(120*time.Second), true); err == nil {
+	if _, err := verifyAPIProfile(original, f.server.URL, f.service.configuration.JWKS(), f.target, time.Now().Add(5*time.Minute), true); err == nil {
 		t.Fatal("expired bearer passed local verification")
 	}
 	f.service.now = func() time.Time { return deadline.Add(-30 * time.Second) }
