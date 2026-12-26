@@ -78,7 +78,13 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		err := s.management.WithdrawApplicationConsent(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), input)
 		Respond(w, map[string]bool{"saved": true}, err)
 	})
-	permissions := prefix + "/organizations/{organizationId}/api-access/{clientId}"
+	inventory := prefix + "/organizations/{organizationId}/api-access"
+	s.routes.HandleFunc("GET "+inventory, management.WithQuery(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		page, err := s.management.ListAPIAccess(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), q.Get("q"), q.Get("authority"), q.Get("after"))
+		Respond(w, page, err)
+	}, "q", "authority", "after"))
+	permissions := inventory + "/{clientId}"
 	s.routes.HandleFunc("GET "+permissions, management.WithQuery(func(w http.ResponseWriter, r *http.Request) {
 		page, err := s.management.ApplicationPermissions(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.URL.Query().Get("after"))
 		Respond(w, page, err)

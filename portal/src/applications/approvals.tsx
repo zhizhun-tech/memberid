@@ -1,4 +1,5 @@
-import { Alert, Button, Checkbox, Flex, Input, Radio, Table, Tabs, Tag } from "antd"
+import { Alert, Button, Checkbox, Flex, Input, Radio, Select, Table, Tabs, Tag } from "antd"
+import { useCursor } from "../people.tsx"
 import { useState } from "react"
 import { type Scope, Identifier, useQuery, useReview, uuid } from "./tasks.tsx"
 import type { Models } from "./transport.ts"
@@ -50,10 +51,23 @@ function ConsentPolicy({ workspace, organizationId }: Scope) {
   )
 }
 
+function decisionState(d: Decision) {
+  if (d.authority === "resource" && d.useDefaults) return "沿用默认规则"
+  if (!d.scopes.length) return { resource: "禁止申请", client: "未声明", consumer: "未批准" }[d.authority]
+  if (d.authority === "consumer" && d.preauthorized)
+    return d.offlineConsent ? "组织已同意，含离线" : "组织已同意，仅在线"
+  return { resource: "指定权限", client: "已声明", consumer: "已批准，需另行同意" }[d.authority]
+}
+
+const roles = { resource: "API 所有方", client: "应用所有方", consumer: "使用方" }
+
 export function Approvals(props: Scope) {
   const [client, setClient] = useState("")
   const [resource, setResource] = useState("")
   const [pair, check] = useState<{ clientId: string; resourceId: string }>()
+  const [q, search] = useState("")
+  const [authority, filter] = useState<string>()
+  const cursor = useCursor()
   if (pair)
     return (
       <>
@@ -66,29 +80,71 @@ export function Approvals(props: Scope) {
       </>
     )
   return (
-    <form
-      className="app-fields"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (uuid.test(client) && (!resource || uuid.test(resource))) check({ clientId: client, resourceId: resource })
-      }}
-    >
+    <>
       <ConsentPolicy {...props} />
-      <h2>查询应用与 API 的授权</h2>
-      <label>
-        应用 ID
-        <Input name="clientId" value={client} onChange={(e) => setClient(e.target.value.trim())} />
-      </label>
-      <label>
-        API 资源 ID（可选）
-        <Input name="resourceId" value={resource} onChange={(e) => setResource(e.target.value.trim())} />
-      </label>
-      <div>
-        <Button type="primary" htmlType="submit" disabled={!uuid.test(client) || (!!resource && !uuid.test(resource))}>
-          {resource ? "查看授权" : "查看应用权限"}
-        </Button>
-      </div>
-    </form>
+      <h2>已有授权关系</h2>
+      <Flex gap="small" wrap>
+        <Input.Search aria-label="按应用或 API 名称或 ID 查询" placeholder="应用或 API 名称或 ID" allowClear
+          maxLength={128} style={{ maxWidth: 360 }} defaultValue={q}
+          onSearch={(value) => { search(value.trim()); cursor.reset() }} />
+        <Select aria-label="本组织角色" placeholder="全部角色" allowClear value={authority}
+          options={Object.entries(roles).map(([value, label]) => ({ value, label }))}
+          onChange={(value) => { filter(value); cursor.reset() }} />
+      </Flex>
+      <AccessList {...props} q={q} authority={authority} cursor={cursor} open={check} />
+      <h2>按 ID 查看或建立授权</h2>
+      <form
+        className="app-fields"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (uuid.test(client) && (!resource || uuid.test(resource))) check({ clientId: client, resourceId: resource })
+        }}
+      >
+        <label>
+          应用 ID
+          <Input name="clientId" value={client} onChange={(e) => setClient(e.target.value.trim())} />
+        </label>
+        <label>
+          API 资源 ID（可选）
+          <Input name="resourceId" value={resource} onChange={(e) => setResource(e.target.value.trim())} />
+        </label>
+        <div>
+          <Button type="primary" htmlType="submit" disabled={!uuid.test(client) || (!!resource && !uuid.test(resource))}>
+            {resource ? "查看授权" : "查看应用权限"}
+          </Button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+function AccessList({ workspace, organizationId, q, authority, cursor, open }: Scope & {
+  q: string
+  authority?: string
+  cursor: ReturnType<typeof useCursor>
+  open: (pair: { clientId: string; resourceId: string }) => void
+}) {
+  const { data, status } = useQuery(workspace, JSON.stringify([organizationId, q, authority, cursor.after]),
+    api.listAPIAccess(organizationId, q || undefined, authority, cursor.after))
+  return (
+    <>
+      {status}
+      {data && <Table dataSource={data.items} pagination={false} scroll={{ x: 840 }}
+        rowKey={(row) => row.clientId + row.resourceId} columns={[
+          { title: "应用", render: (_, row) => <Identifier name={row.clientName} id={row.clientId} /> },
+          { title: "API", render: (_, row) => <Identifier name={row.displayName} id={row.resourceId} /> },
+          { title: "本组织的决定", render: (_, row) => <>
+            <PermissionStatus item={row} />
+            {row.decisions.map((d) => <div key={d.authority}>
+              <Tag>{roles[d.authority]}</Tag>{decisionState(d)} {d.scopes.join("、")}
+            </div>)}
+            {row.withdrawnScopes && <div>已撤回 {row.withdrawnScopes.join("、")}</div>}
+          </> },
+          { title: "操作", render: (_, { clientId, resourceId }) =>
+            <Button onClick={() => open({ clientId, resourceId })}>查看与编辑</Button> },
+        ]} />}
+      {cursor.controls(data?.nextAfter)}
+    </>
   )
 }
 
@@ -110,7 +166,7 @@ export function ApplicationPermissions(props: Scope & { clientId: string }) {
   )
 }
 
-function PermissionStatus({ item }: { item: Review | Models["ApplicationPermissionSet"] }) {
+function PermissionStatus({ item }: { item: Review | Models["ApplicationPermissionSet"] | Models["APIAccessEntry"] }) {
   const enabled = "resourceEnabled" in item ? item.resourceEnabled : item.enabled
   return (
     <>

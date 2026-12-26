@@ -560,6 +560,40 @@
         }
       }
     },
+    "/api/v1/organizations/{organizationId}/api-access": {
+      "get": {
+        "tags": ["API resources and permissions"],
+        "operationId": "listAPIAccess",
+        "summary": "Find application and API relationships for the acting organization",
+        "description": "Search either name or exact ID. Filter by an applicable authority (resource, client or consumer). Returns up to 20 pairs ordered by client then resource ID. Pass nextAfter as after. Fetch the pair again to review current terms.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"in": "query", "name": "q", "schema": {"type": "string", "maxLength": 128}},
+          {"in": "query", "name": "authority", "schema": {"type": "string"}},
+          {"in": "query", "name": "after", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Find application and API relationships for the acting organization",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/APIAccessPage"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/api/v1/organizations/{organizationId}/api-access/{clientId}": {
       "get": {
         "tags": ["API resources and permissions"],
@@ -5384,6 +5418,31 @@
             "maxLength": 512,
             "minLength": 1
           }
+        }
+      },
+      "APIAccessPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/APIAccessEntry"}},
+          "nextAfter": {"type": "string"}
+        }
+      },
+      "APIAccessEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId", "clientName", "resourceId", "displayName", "resourceEnabled", "decisions"],
+        "properties": {
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "clientName": {"type": "string"},
+          "resourceId": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "applicationPaused": {"type": "boolean"},
+          "resourceEnabled": {"type": "boolean"},
+          "resourceDeleted": {"type": "boolean"},
+          "decisions": {"type": "array", "items": {"$ref": "#/components/schemas/APIDecision"}},
+          "withdrawnScopes": {"type": "array", "items": {"type": "string"}}
         }
       },
       "ApplicationPermissionPage": {

@@ -10,6 +10,7 @@ func (m ApplicationRoutes) HandleFunc(pattern string, handle func(http.ResponseW
 	switch pattern {
 	case "GET /api/v1/organizations/{organizationId}/saml-service-providers",
 		"GET /api/v1/organizations/{organizationId}/api-consents/{clientId}",
+		"GET /api/v1/organizations/{organizationId}/api-access",
 		"GET /api/v1/organizations/{organizationId}/api-access/{clientId}":
 		m.RouteMux.HandleFunc(pattern, handle)
 		return
