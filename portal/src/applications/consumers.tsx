@@ -1,4 +1,5 @@
 import { linkTo } from "../navigation.ts"
+import { Configuration } from "./configuration.tsx"
 import { Button, Input, Radio, Table, Tag, Typography } from "antd"
 import { useState, type ReactNode } from "react"
 import { enrollmentLink, Identifier, type Scope, useQuery, useReview, uuid } from "./tasks.tsx"
@@ -253,6 +254,7 @@ export function OIDCUses(props: Scope) {
       controls={(app, refresh) =>
         app.policy ? (
           <>
+            {app.memberAdmission && <Configuration {...props} id={app.clientId} />}
             <SignIn {...props} app={app} reload={refresh} />
             {app.memberAdmission && <EmailSharing key={org + app.clientId} {...props} app={app} />}
             <div className="app-actions">

@@ -5,6 +5,7 @@ package oidcprovider
 import (
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -120,6 +121,21 @@ func TestSharedAuthenticationPolicy(t *testing.T) {
 			server.request("PUT", path, `{"publisherMethods":["password"],"methods":["password"]}`, 403)
 		}
 		server.request("PUT", path, `{"publisherMethods":["dingtalk"],"methods":["password","dingtalk"],"dingTalkProviderIds":["`+provider+`"]}`, 200)
+		check := appRoot + m.OrganizationID + "/applications/" + sp.ID + "/configuration-check"
+		got := server.request("GET", check, "", 200)
+		raw, _ := json.Marshal(got)
+		if len(got["methods"].([]any)) != 1 || got["methods"].([]any)[0] != "dingtalk" || got["owner"] != (m.OrganizationID == org) || strings.Contains(string(raw), s.providers["dingtalk"]) || strings.Contains(string(raw), providers[0].ID) {
+			t.Fatal(got)
+		}
+		if m.OrganizationID == other {
+			server.request("GET", appRoot+org+"/applications/"+sp.ID+"/configuration-check", "", 403)
+			server.request("PUT", path, `{"publisherMethods":["dingtalk"],"methods":["password"]}`, 200)
+			denied := server.request("GET", check, "", 200)
+			if len(denied["methods"].([]any)) != 0 || !slices.Contains(denied["blockers"].([]any), any("noMethod")) {
+				t.Fatal(denied)
+			}
+			server.request("PUT", path, `{"publisherMethods":["dingtalk"],"methods":["dingtalk"],"dingTalkProviderIds":["`+provider+`"]}`, 200)
+		}
 	}
 	for _, id := range []string{org, other} {
 		p, err := identity.ApplicationAuthentication(t.Context(), s.store.Database(), true, id, sp.ID)

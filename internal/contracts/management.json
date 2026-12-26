@@ -594,6 +594,43 @@
         }
       }
     },
+    "/api/v1/organizations/{organizationId}/applications/{clientId}/configuration-check": {
+      "get": {
+        "tags": ["OIDC applications", "SAML applications"],
+        "operationId": "checkApplication",
+        "summary": "Check local OIDC or SAML sign-in configuration without a Member",
+        "description": "Read one owner or enrolled organization. Blockers affect sign-in. Check API decisions separately for OIDC and use permissions.nextAfter as after to read more. No provider or application is contacted.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"},
+          {
+            "in": "query",
+            "name": "after",
+            "schema": {"$ref": "#/components/schemas/ResourceID"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Check local OIDC or SAML sign-in configuration without a Member",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ApplicationCheck"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/api/v1/organizations/{organizationId}/api-access/{clientId}": {
       "get": {
         "tags": ["API resources and permissions"],
@@ -5462,6 +5499,7 @@
         "additionalProperties": false,
         "required": ["resourceId", "displayName", "resourceUri", "enabled", "clientRestricted", "declared", "approved", "preauthorized", "offlineConsent", "scopes"],
         "properties": {
+          "withdrawnScopes": {"type": "array", "items": {"type": "string"}},
           "applicationPaused": {"type": "boolean", "description": "True while application use is paused."},
           "resourceDeleted": {"type": "boolean", "description": "True for an API in the recycle bin. Only withdrawals are allowed."},
           "resourceId": {"$ref": "#/components/schemas/ResourceID"},
@@ -7316,6 +7354,26 @@
           "authority": { "type": "boolean" },
           "confirmedAt": { "type": "string", "format": "date-time" },
           "reasons": { "type": ["array", "null"], "items": {"type": "string"} }
+        }
+      },
+      "ApplicationCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["application", "organization", "checkedAt", "owner", "enabled", "allowed", "admission", "methods", "blockers", "uncertain"],
+        "properties": {
+          "application": {"$ref": "#/components/schemas/SignInEntry"},
+          "organization": {"$ref": "#/components/schemas/SignInEntry"},
+          "checkedAt": {"type": "string", "format": "date-time"},
+          "owner": {"type": "boolean"},
+          "enabled": {"type": "boolean"},
+          "allowed": {"type": "boolean"},
+          "admission": {"type": "string", "enum": ["all", "selected", "empty"]},
+          "methods": {"type": "array", "items": {"type": "string"}},
+          "blockers": {"type": "array", "items": {"type": "string"}},
+          "uncertain": {"type": "array", "items": {"type": "string"}},
+          "username": {"type": "string", "enum": ["optional", "required", "missing"]},
+          "consentPolicy": {"type": "string", "enum": ["administrators", "members"]},
+          "permissions": {"$ref": "#/components/schemas/ApplicationPermissionPage"}
         }
       },
       "SignInCheck": {

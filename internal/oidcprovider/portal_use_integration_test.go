@@ -81,7 +81,14 @@ func TestPortalOIDCUse(t *testing.T) {
 		if call("GET", path+"/sign-in-policy", "", 200)["signInAllowed"] != false {
 			t.Fatal("ignored sign-in default")
 		}
+		check := consumer + "/applications/" + id + "/configuration-check"
+		if blocked := call("GET", check, "", 200); blocked["blockers"].([]any)[0] != "organizationPolicy" || blocked["permissions"] != nil {
+			t.Fatal(blocked)
+		}
 		call("PUT", path+"/sign-in-policy", `{"policy":"allow"}`, 200)
+		if corrected := call("GET", check, "", 200); len(corrected["blockers"].([]any)) != 0 || corrected["permissions"] == nil {
+			t.Fatal(corrected)
+		}
 		portalPolicies(t, call, path, f.otherMember.ID)
 		email := path + "/email-sharing"
 		call("PUT", email, `{"policy":"unknown"}`, 400)

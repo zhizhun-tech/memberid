@@ -1,6 +1,7 @@
 import { Alert, Button, Checkbox, Input, Modal, Radio, Table, Tag } from "antd"
 import { useState } from "react"
 import { useCursor } from "../people.tsx"
+import { Configuration } from "./configuration.tsx"
 import type { Models } from "./transport.ts"
 import {
   Identifier,
@@ -224,6 +225,7 @@ function ServiceProvider({
     <>
       <div className="app-fields">
         <Identifier name={item.displayName || item.entityId} id={id} />
+        {!item.retired && <Configuration workspace={workspace} organizationId={organizationId} id={id} />}
         {!item.retired && (
           <PublisherDomain key={id} workspace={workspace} organizationId={organizationId} applicationId={id} protocol="saml" />
         )}
@@ -596,6 +598,7 @@ export function SAMLUses(props: Scope) {
       }
       controls={(app, refresh) => (
         <>
+          <Configuration {...props} id={app.applicationId} />
           {app.disclosure && (
             <LocalDisclosure key={app.disclosure.revision} {...props} app={app} reload={refresh} />
           )}

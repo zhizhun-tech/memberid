@@ -110,6 +110,12 @@ func TestPortalAPIAccess(t *testing.T) {
 		regs := owner + "/oidc-applications"
 		created := call("POST", regs, `{"displayName":"Workspace","redirectUris":["https://rp.example.test/cb"]}`, 200)
 		id := created["application"].(map[string]any)["clientId"].(string)
+		check := "/applications/" + id + "/configuration-check"
+		initial := call("GET", owner+check, "", 200)
+		if !initial["owner"].(bool) || len(initial["blockers"].([]any)) != 0 || len(initial["permissions"].(map[string]any)["items"].([]any)) != 0 {
+			t.Fatal(initial)
+		}
+		call("GET", owner+check+"?memberId="+f.member.ID, "", 400)
 		call("PUT", regs+"/"+id+"/audience", `{"expectedRevision":1,"audience":"enrollable"}`, 200)
 		call("PUT", regs+"/"+id+"/status", `{"expectedRevision":2,"enabled":false}`, 200)
 		call("PATCH", path, `{"expectedRevision":2,"enabled":false}`, 200)
@@ -122,6 +128,9 @@ func TestPortalAPIAccess(t *testing.T) {
 		offer := fmt.Sprintf(`{"expectedReview":%q,"decisions":[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]}]}`, review["review"])
 		call("PUT", owner+route, offer, 200)
 		permissions := "/api-access/" + id
+		if paused := call("GET", owner+check, "", 200); paused["blockers"].([]any)[0] != "applicationDisabled" {
+			t.Fatal(paused)
+		}
 		inventory := "/api-access?q=Workspace&authority=resource"
 		summary := call("GET", owner+inventory, "", 200)["items"].([]any)[0].(map[string]any)
 		if summary["clientId"] != id || summary["resourceId"] != source || summary["applicationPaused"] != true || summary["resourceEnabled"] != false || len(summary["decisions"].([]any)) != 3 {
@@ -148,11 +157,18 @@ func TestPortalAPIAccess(t *testing.T) {
 		}
 		call("GET", owner+permissions, "", 403)
 		call("GET", owner+inventory, "", 403)
+		call("GET", owner+check, "", 403)
+		call("GET", consumer+check, "", 404)
 		call("GET", consumer+permissions, "", 404)
 		call("GET", resources, "", 403)
 		call("POST", verifiers, issue, 403)
 		enrolled := consumer + "/oidc-applications/" + id + "/enablement"
 		call("PUT", enrolled, `{"enabled":true}`, 200)
+		current := call("GET", consumer+check, "", 200)
+		pending := current["permissions"].(map[string]any)["items"].([]any)[0].(map[string]any)
+		if current["owner"] != false || current["enabled"] != true || current["consentPolicy"] != "administrators" || len(current["blockers"].([]any)) != 0 || pending["declared"].([]any)[0] != "read" || len(pending["approved"].([]any)) != 0 || pending["clientRestricted"] != true {
+			t.Fatal(current)
+		}
 		access := consumer + route
 		review = call("GET", access, "", 200)
 		accept := fmt.Sprintf(`{"expectedReview":%q,"decisions":[{"authority":"consumer","scopes":["read"],"selections":[{"scope":"read","mode":"selected","memberIds":[%q],"groupIds":[]}]}]}`, review["review"], f.otherMember.ID)
@@ -161,6 +177,9 @@ func TestPortalAPIAccess(t *testing.T) {
 			t.Fatal("incorrect preview")
 		}
 		call("PUT", access, accept, 200)
+		if approved := call("GET", consumer+check, "", 200)["permissions"].(map[string]any)["items"].([]any)[0].(map[string]any); approved["approved"].([]any)[0] != "read" {
+			t.Fatal(approved)
+		}
 		consents := "/api-consents/" + id
 		personal := consents + "?source=personal"
 		eventSQL(t, f, fmt.Sprintf(`INSERT INTO oauth_personal_consents(organization_id,member_id,client_id,scope_id,recipient,permission,offline,approved_order)
@@ -207,6 +226,7 @@ func TestPortalAPIAccess(t *testing.T) {
 		}
 		call("PUT", consumer+delegation, `{"operation":"withdraw","expectedRevision":3}`, 200)
 		call("PUT", enrolled, `{"enabled":false}`, 200)
+		call("GET", consumer+check, "", 404)
 		if len(call("GET", consumer+"/api-access?q="+id, "", 200)["items"].([]any)) != 0 {
 			t.Fatal("lost enrollment still listed")
 		}

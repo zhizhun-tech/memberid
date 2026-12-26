@@ -1694,6 +1694,45 @@ approved directory scopes. The [directory grant](#directory-grants-under-apiv1)
 and the [eligibility check](#candidate-member-eligibility) remain management
 operations. Directory results alone convey no sign-in or administrator rights.
 
+## Check application configuration
+
+Before inviting Members, open **检查登录配置** in **注册的应用** or
+**使用的应用**. Select the organization that will use the application.
+The publisher has its own enrollment. An external organization needs
+an active enrollment, even if the publisher accepts new customers.
+Choose **重新检查** after a correction.
+
+GET `/api/v1/organizations/{organizationId}/applications/{clientId}/configuration-check`
+with the interactive OIDC client ID or SAML application ID. Each request
+returns a read-only snapshot with `checkedAt`, the application, protocol,
+organization and whether it owns the registration. A signed-in administrator
+can inspect only the selected organization within their authority. The
+response omits other organizations' settings, destinations, provider IDs
+and rosters. A service-only client or unavailable enrollment returns 404.
+
+| Evidence | What to check next |
+| --- | --- |
+| `blockers` | Ask the publisher about a disabled application or missing registration settings. Check organization status, sign-in policy, the admission list and authentication methods locally. |
+| `admission` | A selected list is valid. An empty selection, including groups containing no Members, admits nobody. |
+| `methods` | Compare local and publisher restrictions. DingTalk and Feishu require an enabled, authorized local connection allowed by both policies. |
+| Protocol | Check an OIDC redirect registration or SAML entity and ACS registration. SAML distinguishes optional usernames, missing required mappings and mappings that still need a Member username. |
+| `uncertain` | Use the [Member diagnostic](#check-a-members-sign-in) for eligibility, bindings and individual mappings. Test SMS delivery, provider availability, client callbacks, request signing and assertion consumption with the real participants. |
+
+OIDC `permissions` uses the [application declarations](#application-declarations)
+view. Pass `permissions.nextAfter` as `after` for another page. A disabled
+organization or blocked sign-in policy hides this evidence. API access never
+determines whether sign-in alone is configured. Check default offers versus
+client restrictions, API availability and the local `approved` and
+`withdrawnScopes` lists. Missing consent requires an administrator if
+`consentPolicy` is `administrators` or the permission requires one. Otherwise
+an eligible Member can consent unless the organization withdrew permission.
+Review Member scope restrictions, existing consent and dynamic requests
+separately. An empty list proves nothing about future requests.
+
+An empty blocker list covers local configuration only. The check does not
+contact a destination, authenticate a Member, allocate a NameID, issue a
+token or assertion, or modify policy.
+
 ## Check a Member's sign-in
 
 Open **Sign-in check** from a Member, an interactive OIDC application, a SAML registration or an enrolled use. From an application, choose one Member in the organization using it. From a Member, review the organization's applications and open any row. **Check again** reads a new snapshot.

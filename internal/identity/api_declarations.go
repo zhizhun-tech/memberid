@@ -22,6 +22,7 @@ type ApplicationPermissionSet struct {
 	Declared          []string   `json:"declared"`
 	Approved          []string   `json:"approved"`
 	Preauthorized     bool       `json:"preauthorized"`
+	WithdrawnScopes   []string   `json:"withdrawnScopes,omitempty"`
 	OfflineConsent    bool       `json:"offlineConsent"`
 }
 
@@ -37,8 +38,16 @@ func (service *ManagementService) ApplicationPermissions(ctx context.Context, pr
 		if err := authorizeAll(ctx, tx, principal, organizationOIDCClientsResource.require(actionList, org)); err != nil {
 			return err
 		}
-		var ids []string
-		err := tx.QueryRow(ctx, `SELECT ARRAY(
+		return readApplicationPermissions(ctx, tx, principal, org, client, after, &page)
+	})
+	return page, err
+}
+
+// The configuration check reads the same declarations and decisions in
+// its own snapshot, including the acting organization's withdrawals.
+func readApplicationPermissions(ctx context.Context, tx pgx.Tx, principal Principal, org, client, after string, page *Page[ApplicationPermissionSet]) error {
+	var ids []string
+	err := tx.QueryRow(ctx, `SELECT ARRAY(
    SELECT DISTINCT d.resource_id FROM oauth_api_decisions d
    WHERE d.client_id=c.client_id AND cardinality(d.scopes)>0
     AND ((d.authority='client' AND d.organization_id=c.owner_organization_id) OR
@@ -47,60 +56,61 @@ func (service *ManagementService) ApplicationPermissions(ctx context.Context, pr
    FROM oidc_clients c LEFT JOIN oidc_organization_application_policies e ON e.client_id=c.client_id AND e.organization_id=$1
    WHERE c.client_id=$2 AND `+reviewableClient+` AND NOT c.system AND c.registration->>'subjectKind'='member'
     AND c.registration->'redirect_uris'->>0 IS NOT NULL AND (c.owner_organization_id=$1 OR e.allowed)`,
-			keyOf[Organization](org), keyOf[OIDCApplication](client), OptionalKey[APIResource](after)).Scan(&ids)
+		keyOf[Organization](org), keyOf[OIDCApplication](client), OptionalKey[APIResource](after)).Scan(&ids)
+	if err != nil {
+		return storageError(err)
+	}
+	for _, id := range ids {
+		if err := authorizeAll(ctx, tx, principal, apiAccessResource.require(actionGet, org, client, id)); err != nil {
+			return err
+		}
+		p, err := readReviewPolicy(ctx, tx, org, client, id)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
 		if err != nil {
-			return storageError(err)
+			return err
 		}
-		for _, id := range ids {
-			if err := authorizeAll(ctx, tx, principal, apiAccessResource.require(actionGet, org, client, id)); err != nil {
-				return err
-			}
-			p, err := readReviewPolicy(ctx, tx, org, client, id)
-			if errors.Is(err, ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			if !p.enrolled && org != p.ClientOwnerID {
-				continue
-			}
-			declared := p.client.current(p.clientKey())
-			var approved []string
-			if p.enrolled {
-				approved = p.consumer.current(p.consumerKey())
-			}
-			item := ApplicationPermissionSet{ResourceID: id, DisplayName: p.DisplayName, ResourceURI: p.ResourceURI, Enabled: p.ResourceEnabled, ClientRestricted: !p.usesDefaults(),
-				ApplicationPaused: p.ApplicationPaused, ResourceDeleted: p.ResourceDeleted,
-				Declared: []string{}, Approved: []string{}}
-			offered := p.offered()
-			for _, scope := range p.Available {
-				if !slices.Contains(offered, scope.Name) {
-					continue
-				}
-				requested, accepted := slices.Contains(declared, scope.Name), slices.Contains(approved, scope.Name)
-				if requested {
-					item.Declared = append(item.Declared, scope.Name)
-				}
-				if accepted {
-					item.Approved = append(item.Approved, scope.Name)
-				}
-				if requested || accepted {
-					item.Scopes = append(item.Scopes, scope)
-				}
-			}
-			if len(item.Scopes) == 0 {
-				continue
-			}
-			if len(page.Items) == 20 {
-				page.NextAfter = page.Items[19].ResourceID
-				break
-			}
-			item.Preauthorized = len(item.Approved) > 0 && p.consumer.Preauthorized
-			item.OfflineConsent = item.Preauthorized && p.consumer.OfflineConsent && p.OfflineEligible
-			page.Items = append(page.Items, item)
+		if !p.enrolled && org != p.ClientOwnerID {
+			continue
 		}
-		return nil
-	})
-	return page, err
+		declared := p.client.current(p.clientKey())
+		var approved []string
+		if p.enrolled {
+			approved = p.consumer.current(p.consumerKey())
+		}
+		item := ApplicationPermissionSet{ResourceID: id, DisplayName: p.DisplayName, ResourceURI: p.ResourceURI, Enabled: p.ResourceEnabled, ClientRestricted: !p.usesDefaults(),
+			ApplicationPaused: p.ApplicationPaused, ResourceDeleted: p.ResourceDeleted,
+			Declared: []string{}, Approved: []string{}}
+		offered := p.offered()
+		for _, scope := range p.Available {
+			if !slices.Contains(offered, scope.Name) {
+				continue
+			}
+			requested, accepted := slices.Contains(declared, scope.Name), slices.Contains(approved, scope.Name)
+			if requested {
+				item.Declared = append(item.Declared, scope.Name)
+			}
+			if accepted {
+				item.Approved = append(item.Approved, scope.Name)
+			}
+			if requested || accepted {
+				item.Scopes = append(item.Scopes, scope)
+				if p.enrolled && slices.Contains(p.consumer.WithdrawnIDs, scope.ID) {
+					item.WithdrawnScopes = append(item.WithdrawnScopes, scope.Name)
+				}
+			}
+		}
+		if len(item.Scopes) == 0 {
+			continue
+		}
+		if len(page.Items) == 20 {
+			page.NextAfter = page.Items[19].ResourceID
+			break
+		}
+		item.Preauthorized = len(item.Approved) > 0 && p.consumer.Preauthorized
+		item.OfflineConsent = item.Preauthorized && p.consumer.OfflineConsent && p.OfflineEligible
+		page.Items = append(page.Items, item)
+	}
+	return nil
 }

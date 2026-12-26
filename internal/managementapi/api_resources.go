@@ -78,6 +78,10 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		err := s.management.WithdrawApplicationConsent(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), input)
 		Respond(w, map[string]bool{"saved": true}, err)
 	})
+	s.routes.HandleFunc("GET "+prefix+"/organizations/{organizationId}/applications/{clientId}/configuration-check", management.WithQuery(func(w http.ResponseWriter, r *http.Request) {
+		report, err := s.management.CheckApplication(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.URL.Query().Get("after"))
+		Respond(w, report, err)
+	}, "after"))
 	inventory := prefix + "/organizations/{organizationId}/api-access"
 	s.routes.HandleFunc("GET "+inventory, management.WithQuery(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

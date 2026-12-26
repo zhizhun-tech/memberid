@@ -120,6 +120,11 @@ func TestSignInCheck(t *testing.T) {
 	if check("blocked").Username != "missingMapping" {
 		t.Fatal("absent mapping")
 	}
+	config := appRoot + m.OrganizationID + "/applications/" + sp.ID + "/configuration-check"
+	get(config+"?after="+exampleClientID, 400)
+	if got := get(config, 200); got["username"] != "missing" || got["blockers"].([]any)[0] != "missingMapping" || got["permissions"] != nil {
+		t.Fatal(got)
+	}
 	sp.UsernameTemplates = identity.SAMLUsernameTemplates{m.OrganizationID: "{username}"}
 	put := func() {
 		var err error
@@ -131,6 +136,9 @@ func TestSignInCheck(t *testing.T) {
 	put()
 	if check("blocked").Username != "missingUsername" {
 		t.Fatal("missing username")
+	}
+	if got := get(config, 200); got["username"] != "required" || len(got["blockers"].([]any)) != 0 || len(got["uncertain"].([]any)) == 0 {
+		t.Fatal(got)
 	}
 	sp.AllowMissingUsername = true
 	put()
@@ -146,6 +154,9 @@ func TestSignInCheck(t *testing.T) {
 	sp.Enabled = false
 	put()
 	check("blocked")
+	if got := get(config, 200); got["username"] != "optional" || got["enabled"] != false || got["blockers"].([]any)[0] != "applicationDisabled" {
+		t.Fatal(got)
+	}
 	for range 21 {
 		server.request("POST", "/api/v1/organizations/"+m.OrganizationID+"/oidc-applications", `{"displayName":"Paging test","redirectUris":["https://example.test/callback"]}`, 200)
 	}
