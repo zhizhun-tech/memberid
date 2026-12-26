@@ -5,7 +5,9 @@ package oidcprovider
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -207,6 +209,75 @@ func (a *accessFixture) requireAPIGrantRevoked(token string) {
         FROM oidc_grants g JOIN oidc_access_tokens t ON t.grant_id=g.id WHERE t.id=$1`, identity.ParseRuntimeUUID(tokenID)).Scan(&revoked)
 	if err != nil || !revoked {
 		a.t.Fatal("API grant was not revoked", err)
+	}
+}
+
+func TestAPIAccessInventory(t *testing.T) {
+	a := newAccessFixture(t)
+	owner, err := a.store.CreateOrganization(t.Context(), identity.OperatorPrincipal(), "Reports owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := a.member.OrganizationID, a.otherMember.OrganizationID
+	list := func(org, q string) map[string]any {
+		t.Helper()
+		return a.manage("GET", appRoot+org+"/api-access"+q, "", 200)
+	}
+	ids := []string{}
+	for i := range 21 {
+		r := a.register(owner.ID, fmt.Sprintf("https://reports.example.test/%d", i))
+		ids = append(ids, r.ID)
+		a.decide(owner.ID, r.ID, `[{"authority":"resource","scopes":["read","write"]}]`, 200)
+	}
+	slices.Sort(ids)
+	page := list(owner.ID, "?q=PORT&authority=resource")
+	items := page["items"].([]any)
+	if len(items) != 20 {
+		t.Fatal(len(items))
+	}
+	for i, it := range items {
+		row := it.(map[string]any)
+		if row["clientId"] != a.clientID || row["resourceId"] != ids[i] || row["displayName"] != "Reports" || len(row["decisions"].([]any)) != 1 {
+			t.Fatal(row)
+		}
+	}
+	tail := list(owner.ID, "?q="+a.clientID+"&after="+url.QueryEscape(page["nextAfter"].(string)))
+	if tail["nextAfter"] != nil || len(tail["items"].([]any)) != 1 || tail["items"].([]any)[0].(map[string]any)["resourceId"] != ids[20] {
+		t.Fatal(tail)
+	}
+	id := ids[20]
+	a.review(owner.ID, id, 200)
+	if len(list(second, "")["items"].([]any)) != 0 || len(list(owner.ID, "?authority=consumer")["items"].([]any)) != 0 {
+		t.Fatal("unrelated enrollment disclosed")
+	}
+	a.decide(first, id, `[{"authority":"client","scopes":["read"]},{"authority":"consumer","scopes":["read"]}]`, 200)
+	query := "?q=" + id
+	before := a.review(first, id, 200)
+	publisher := list(first, query+"&authority=client")
+	if len(publisher["items"].([]any)[0].(map[string]any)["decisions"].([]any)) != 2 {
+		t.Fatal(publisher)
+	}
+	a.decide(second, id, `[{"authority":"consumer","scopes":["write"]}]`, 200)
+	if !reflect.DeepEqual(publisher, list(first, query+"&authority=client")) || a.review(first, id, 200) != before {
+		t.Fatal("other consumer changed publisher view")
+	}
+	a.decide(owner.ID, id, `[{"authority":"resource","scopes":["read"]}]`, 200)
+	row := list(second, query)["items"].([]any)[0].(map[string]any)
+	if len(row["decisions"].([]any)) != 1 || len(row["decisions"].([]any)[0].(map[string]any)["scopes"].([]any)) != 0 {
+		t.Fatal(row)
+	}
+	a.decide(second, id, `[{"authority":"consumer","scopes":["read"]}]`, 200)
+	a.decide(second, id, `[{"authority":"consumer","scopes":[]}]`, 200)
+	withdrawn := list(second, query)["items"].([]any)[0].(map[string]any)
+	if withdrawn["withdrawnScopes"].([]any)[0] != "read" {
+		t.Fatal(withdrawn)
+	}
+	a.review(second, id, 200)
+	if !reflect.DeepEqual(withdrawn, list(second, query)["items"].([]any)[0]) {
+		t.Fatal("review restored consent")
+	}
+	for _, bad := range []string{"?after=" + id, "?authority=other", "?authority=client&authority=resource", "?unknown=x"} {
+		a.manage("GET", appRoot+first+"/api-access"+bad, "", 400)
 	}
 }
 

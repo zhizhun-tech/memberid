@@ -13,6 +13,8 @@ provider callbacks for ordinary login, process setup and signing keys keep their
 
 Only platform administrators manage the installation's `privateLogoutDestinations` collection. List requires `list`. POST, PUT and DELETE require `create`, `update` and `delete` respectively, with recent authentication for Member writes. See [private logout destinations](management-api.md#private-logout-destinations).
 
+The [API access list](management-api.md#find-an-existing-api-relationship) also requires a signed-in administrator with organization application, Member and group list access. Each pair requires the same read permission as an individual review.
+
 [API approvals](management-api.md#api-access-decisions) require a signed-in administrator with `get` (review and Member preview) or `update` (save) on `O/apiAccess/{clientId}/{resourceId}` and `list` on both organization Members and groups. The server derives the allowed roles from the two registrations and the acting organization's sign-in policy. It checks the reviewed enrollment, approvals and selections, writes each decision, records losses of eligibility and audits the changes in one transaction.
 
 [API delegations](management-api.md#api-delegations) use `create`, `get` and `update` on `O/apiDelegations`. A Member administrator proposes for the consumer or acts for a participating organization. The service derives all roles from stored registrations.

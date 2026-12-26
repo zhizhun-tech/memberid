@@ -31,7 +31,7 @@ export default function Applications({ page, ...scope }: Options) {
       case "directory":
         return <DirectoryGrants {...scope} />
       case "approvals":
-        return <Approvals {...scope} />
+        return <Approvals key={scope.organizationId} {...scope} />
       case "delegations":
         return <Delegations {...scope} />
       case "services":

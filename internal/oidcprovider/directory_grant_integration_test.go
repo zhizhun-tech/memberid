@@ -46,6 +46,7 @@ func TestDirectoryGrantReview(t *testing.T) {
 	app := identity.Member{ID: client}
 	a.tokens[client] = a.applicationToken(secret, a.owner.OrganizationID, 200)
 	a.request(app, "GET", own, "", 403)
+	a.request(app, "GET", owner+"/api-access", "", 403)
 	a.request(app, "PUT", own, `{"expectedRevision":1,"memberAccess":"read","groupDirectoryRead":false,"enrollmentRead":true}`, 403)
 
 	a.request(a.consumer, "PUT", use+"/enablement", `{"enabled":true}`, 200)

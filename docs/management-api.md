@@ -1102,6 +1102,31 @@ application. API owners can still require administrators for specific
 permissions. Identity scopes, service access and application enrollment
 use their existing rules.
 
+### Find an existing API relationship
+
+In **应用接入 → API 资源 → API 授权**, search either display name or paste
+an exact application or API ID. GET `/api/v1/organizations/{organizationId}/api-access`
+accepts `q` (literal, case-insensitive name fragment or full ID), `authority`
+(`resource`, `client` or `consumer`) and `after`. Pass `nextAfter` unchanged
+with the same filters. Pages contain up to 20 visible pairs ordered by client
+then API ID. Use both IDs to distinguish duplicate names.
+
+* API owners see their explicit per-client lists, including a deliberate
+  empty list. Returning to defaults removes that basis for discovery.
+* Application owners see targeted offers they can review and current declarations.
+* Enrolled organizations see applicable declarations, their own approvals and
+  visible withdrawals. Losing enrollment removes this view. A declaration
+  or an open permission alone grants no consent.
+
+Filtering matches any applicable role and retains all of the acting
+organization's decisions on the pair. No other consumer's enrollment or
+decisions contribute rows or pagination. Paused registrations and recoverable
+APIs remain marked while reviewable. A reduced offer, removal or withdrawal
+can leave no visible relationship. Use operation history for past changes.
+Opening a row reads the [current review](#reviewing-one-api) before editing.
+Listing and opening never grant or restore access. Use exact IDs for a new
+pair, including a dynamic request under default offers.
+
 ### Application declarations
 
 GET `/api/v1/organizations/{organizationId}/api-access/{clientId}` for

@@ -122,6 +122,11 @@ func TestPortalAPIAccess(t *testing.T) {
 		offer := fmt.Sprintf(`{"expectedReview":%q,"decisions":[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]}]}`, review["review"])
 		call("PUT", owner+route, offer, 200)
 		permissions := "/api-access/" + id
+		inventory := "/api-access?q=Workspace&authority=resource"
+		summary := call("GET", owner+inventory, "", 200)["items"].([]any)[0].(map[string]any)
+		if summary["clientId"] != id || summary["resourceId"] != source || summary["applicationPaused"] != true || summary["resourceEnabled"] != false || len(summary["decisions"].([]any)) != 3 {
+			t.Fatal(summary)
+		}
 		row := call("GET", owner+permissions, "", 200)["items"].([]any)[0].(map[string]any)
 		if row["applicationPaused"] != true || row["enabled"] != false {
 			t.Fatal("missing suspension on permission list", row)
@@ -142,6 +147,7 @@ func TestPortalAPIAccess(t *testing.T) {
 			t.Fatal("changed another organization's policy")
 		}
 		call("GET", owner+permissions, "", 403)
+		call("GET", owner+inventory, "", 403)
 		call("GET", consumer+permissions, "", 404)
 		call("GET", resources, "", 403)
 		call("POST", verifiers, issue, 403)
@@ -201,6 +207,9 @@ func TestPortalAPIAccess(t *testing.T) {
 		}
 		call("PUT", consumer+delegation, `{"operation":"withdraw","expectedRevision":3}`, 200)
 		call("PUT", enrolled, `{"enabled":false}`, 200)
+		if len(call("GET", consumer+"/api-access?q="+id, "", 200)["items"].([]any)) != 0 {
+			t.Fatal("lost enrollment still listed")
+		}
 		call("PUT", enrolled, `{"enabled":true}`, 200)
 		call("PUT", access, accept, 409)
 	})
