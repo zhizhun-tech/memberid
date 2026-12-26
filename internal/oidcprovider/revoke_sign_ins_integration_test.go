@@ -95,6 +95,8 @@ func TestRevokeAllSignInsSharedBrowser(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	f.registerLogout(exampleClientID, true)
 	f.registerLogout(secondClientID, true)
+	now := time.Now().Add(-time.Minute).Truncate(time.Second)
+	f.service.now = func() time.Time { return now }
 	first := f.refreshTokens()
 	session, _ := f.grantTarget(first["refresh_token"].(string))
 	page, verifier := f.loginPage(secondClientID, "openid offline_access")
@@ -104,10 +106,6 @@ func TestRevokeAllSignInsSharedBrowser(t *testing.T) {
 	if mixed, _ := f.grantTarget(other["refresh_token"].(string)); mixed != session {
 		t.Fatal("expected shared sign-in")
 	}
-	// SMS verification uses wall time. Freeze the issuer only after sign-in
-	// so the account freshness check cannot see a future authentication.
-	now := time.Now().Truncate(time.Microsecond)
-	f.service.now = func() time.Time { return now }
 	inventory := f.signIns()
 	f.status(inventory, 200)
 	f.status(f.revokeAll(inventory), 200)
@@ -124,4 +122,5 @@ func TestRevokeAllSignInsSharedBrowser(t *testing.T) {
 	// succeed at the same issuer clock reading as the cutoff.
 	eventSQL(t, f, "UPDATE phone_challenges SET created_at=created_at-interval '2 minutes' WHERE consumed_at IS NOT NULL")
 	f.refreshTokens()
+	f.status(f.signIns(), 200)
 }

@@ -4,7 +4,6 @@ package oidcprovider
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"net/url"
@@ -350,18 +349,13 @@ func TestPhoneAccountDeliveryFailureAndCancellationCannotReviveChallenge(t *test
 		}
 		t.Run(name, func(t *testing.T) {
 			f, page := phoneAccountFixture(t)
-			key, _ := base64.StdEncoding.DecodeString(f.service.configuration.Secrets.PhoneCodeKey)
-			verifier, err := identity.NewPhoneVerifier(f.store, key, accountPhoneSender(func(ctx context.Context, phone, code string, minutes int) error {
+			f.configurePhone(accountPhoneSender(func(ctx context.Context, phone, code string, minutes int) error {
 				if cancel {
 					f.status(phoneAccountSubmit(f, page, "cancel", nil), 303)
 					return f.sender.Send(ctx, phone, code, minutes)
 				}
 				return errors.New("synthetic provider diagnostic must remain private")
 			}), identity.PhoneSendLimits{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			f.service.phone = verifier
 			result := phoneAccountSubmit(f, page, "send", url.Values{"phone": {linkPhoneNumber}})
 			if cancel {
 				f.status(result, 400)

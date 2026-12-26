@@ -10,11 +10,11 @@ import (
 
 func TestTokenDeadlineOnRenewal(t *testing.T) {
 	f := newConfiguredFixture(t, true)
-	start := time.Now().UTC().Truncate(time.Second)
+	// Keep the issuer behind wall time so a separate SMS clock cannot pass by chance.
+	start := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
 	var elapsed atomic.Int64
 	f.service.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
 	original := f.refreshTokens()
-	auth := f.signedClaims(original["id_token"].(string))["auth_time"]
 	check := func(tokens map[string]any, expiry time.Time) {
 		t.Helper()
 		now := f.service.now()
@@ -23,7 +23,7 @@ func TestTokenDeadlineOnRenewal(t *testing.T) {
 		}
 		for _, name := range []string{"access_token", "id_token"} {
 			claims := f.signedClaims(tokens[name].(string))
-			if claims["exp"] != float64(expiry.Unix()) || claims["iat"] != float64(now.Unix()) || claims["auth_time"] != auth {
+			if claims["exp"] != float64(expiry.Unix()) || claims["iat"] != float64(now.Unix()) || claims["auth_time"] != float64(start.Unix()) {
 				t.Fatalf("inconsistent expiry or original authentication in %s", name)
 			}
 			if name == "access_token" {

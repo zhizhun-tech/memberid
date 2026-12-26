@@ -3,7 +3,6 @@
 package oidcprovider
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -130,20 +129,12 @@ func TestWorkstationDirectoryMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := base64.StdEncoding.DecodeString(settings.Secrets.PhoneCodeKey)
+	service, err := New(settings, issuer, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sender := new(testSender)
-	phone, err := identity.NewPhoneVerifier(issuer, key, sender, settings.PhoneSendLimitsPerHour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	service, err := New(settings, issuer, phone, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &fixture{t: t, store: store, server: server, member: admin, service: service, sender: sender, browser: browserClient()}
+	f := &fixture{t: t, store: store, server: server, member: admin, service: service, sender: new(testSender), browser: browserClient()}
+	f.configurePhone(f.sender, settings.PhoneSendLimitsPerHour)
 	invoke, workstationID := signInWorkstation(t, f, management, false)
 	grants := func(exit int, action, id string, flags ...string) map[string]any {
 		t.Helper()
