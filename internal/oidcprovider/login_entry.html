@@ -14,7 +14,6 @@
 </div>
 {{end}}
 </div>
-{{if .RecentOrganizations}}<div id="recent-notice" role="status" hidden><span></span><button type="button" class="secondary" id="undo-recent">Undo</button></div>{{end}}
 <div id="credentials">
 {{if .OrganizationRequired}}
 {{if .RecentOrganizations}}
@@ -132,94 +131,20 @@ if (organization) {
   const choose = document.getElementById("choose-organization");
   const accounts = document.getElementById("choose-account");
   const add = entry.closest("details");
-  let first = recent || organization.form;
+  const first = recent || organization.form;
   let shortName = "";
-  const notice = document.getElementById("recent-notice");
-  const undo = document.getElementById("undo-recent");
-  let timeout;
-  function dismissUndo() {
-    if (!notice || notice.hidden) return;
-    clearTimeout(timeout);
-    if (document.activeElement === undo) focusEntry(first);
-    notice.hidden = true;
-    undo.onclick = null;
-  }
-  function focusEntry(form) {
-    form.querySelector("input:not([type=hidden]),button[name=organization]").focus();
-  }
   function show(form, focus = true) {
-    dismissUndo();
     for (const item of entry.querySelectorAll("#credentials form")) item.hidden = item !== form;
     if (full) full.hidden = form === password;
     choose.hidden = form === first;
     if (focus) {
       feedback.textContent = "";
-      focusEntry(form);
+      form.querySelector("input:not([type=hidden]),button[name=organization]").focus();
     }
   }
   if (recent) {
     another.hidden = false;
     another.onclick = () => show(organization.form);
-    window.addEventListener("pagehide", dismissUndo);
-    if (add) add.addEventListener("toggle", () => { if (!add.open) dismissUndo(); });
-    async function edit(key, value) {
-      const body = new URLSearchParams(new FormData(recent));
-      body.set(key, value);
-      const response = await fetch(recent.getAttribute("action"), {method: "POST", body, headers: {Accept: "application/json"}});
-      if (response.status === 409) throw new Error("Recent organizations changed or undo expired. Refresh the page.");
-      if (!response.ok || (key === "forget" && !response.headers.get("Content-Type")?.includes("application/json"))) {
-        throw new Error("Could not update recent organizations. Refresh the page and try again.");
-      }
-      return response;
-    }
-    recent.addEventListener("submit", async event => {
-      if (event.submitter?.name !== "forget") return;
-      event.preventDefault();
-      if (recent.ariaBusy === "true") return;
-      dismissUndo();
-      recent.ariaBusy = "true";
-      const button = event.submitter;
-      const list = recent.querySelector(".recent-list");
-      const rows = Array.from(list.children);
-      const all = button.value === "all";
-      try {
-        const response = await edit("forget", button.value);
-        const result = await response.json();
-        if (all) list.replaceChildren();
-        else button.closest(".recent-row").remove();
-        if (!list.childElementCount) {
-          first = organization.form;
-          organization.value = "";
-        }
-        if (recent.hidden || (add && !add.open)) return;
-        show(first, false);
-        feedback.textContent = "";
-        notice.querySelector("span").textContent = all ? "Recent organizations cleared." : "Organization removed.";
-        notice.hidden = false;
-        undo.focus();
-        timeout = setTimeout(dismissUndo, 8000);
-        undo.onclick = async () => {
-          if (recent.ariaBusy === "true") return;
-          recent.ariaBusy = "true";
-          try {
-            const restored = await edit("undo", result.undo);
-            if (restored.status !== 204) throw new Error("Refresh the page to check recent organizations.");
-            list.replaceChildren(...rows);
-            first = recent;
-            show(first);
-          } catch (error) {
-            dismissUndo();
-            feedback.textContent = error.message;
-          } finally {
-            recent.ariaBusy = "false";
-          }
-        };
-      } catch (error) {
-        feedback.textContent = error.message;
-      } finally {
-        recent.ariaBusy = "false";
-      }
-    });
   }
   if (full) full.onclick = () => show(password);
   function resetEntry(focus) {
@@ -250,6 +175,9 @@ if (organization) {
   });
   document.getElementById("entry-links").hidden = false;
   show(document.getElementById(entry.dataset.initial) || first, false);
+  if (location.hash === "#entry" && !feedback.textContent) {
+    window.addEventListener("pageshow", () => show(first), {once: true});
+  }
 }
 function prepareEntry(panel) {
   const group = entry.querySelector(".choices");

@@ -146,7 +146,7 @@ query budgets, and interpretation of the results.
 
 ## Sign-in acceptance
 
-Run the affected checks yourself. The PR selector includes login and account templates even when no Go test changed. The Firefox job exercises saved credentials, organization navigation and clearing and restoring shortcuts. For a focused run with the [PostgreSQL prerequisites](#postgresql-integration-tests), use the following command from the repository root.
+Run the affected checks yourself. The PR selector includes login and account templates even when no Go test changed. The Firefox job exercises saved credentials, organization navigation and removing individual or all recent organization shortcuts. For a focused run with the [PostgreSQL prerequisites](#postgresql-integration-tests), use the following command from the repository root.
 
 ```sh
 MEMBERID_TEST_SELECTION='{"internal/oidcprovider":["TestOIDCOrganizationChoiceBeforeAuthentication","TestRecentOrganizationsFollowCompletedSignIns","TestRecentOrganizationApplicationSignIn","TestSignInAndLinkingUseSeparateActions","TestLinkAnotherProviderAndSignIn","TestPortalSavedAccounts","TestPortalIdentitySwitch"]}' sh scripts/test-integration.sh

@@ -204,6 +204,23 @@ def exercise(browser, stage, issuer, accounts):
                 return /incorrect/i.test(document.querySelector('#login-feedback')?.textContent);
             """))
 
+    def forget(selector):
+        browser.command("POST", "/url", {"url": issuer + "/login"})
+        browser.click("details.add-account summary")
+        browser.click("#another-organization")
+        browser.click("#use-full-username")
+        browser.click("#choose-organization")
+        wait_for("one step back to recent organizations", lambda: browser.script("""
+            return document.activeElement.matches('#recent-organizations button[name=organization]') &&
+                   !document.querySelector('#password').value;
+        """))
+        browser.click(selector)
+        wait_for("manual entry with the account still signed in", lambda: browser.script("""
+            return location.hash === '#entry' && !document.querySelector('#recent-organizations') &&
+                   document.activeElement.matches('#organization') &&
+                   document.querySelector('#account-list .sign-in .active');
+        """))
+
     north, south, renamed = "casey@north", "casey@south", "renamed@north"
     if stage == "save":
         enter(north, "north", "password-save", scoped=True)
@@ -215,27 +232,11 @@ def exercise(browser, stage, issuer, accounts):
         enter(renamed, "north", "password-save")
         north = renamed
     select(north, [north, south], "north")
+    if stage == "save":
+        forget(".recent-row button[name=forget]")
     select(south, [north, south], "south")
     if stage == "save":
-        browser.command("POST", "/url", {"url": issuer + "/login"})
-        browser.click("details.add-account summary")
-        browser.click("#another-organization")
-        browser.click("#use-full-username")
-        browser.click("#choose-organization")
-        wait_for("one step back to recent organizations", lambda: browser.script("""
-            return document.activeElement.matches('#recent-organizations button[name=organization]') &&
-                   !document.querySelector('#password').value;
-        """))
-        browser.click("button[name=forget][value=all]")
-        wait_for("cleared organizations", lambda: browser.script("""
-            return !document.querySelector('#organization-form').hidden &&
-                   !document.querySelector('#recent-notice').hidden;
-        """))
-        browser.click("#undo-recent")
-        wait_for("restored organizations", lambda: browser.script("""
-            return document.activeElement.matches('#recent-organizations button[name=organization]') &&
-                   document.querySelector('#account-list .sign-in .active');
-        """))
+        forget("button[name=forget][value=all]")
 
 
 if __name__ == "__main__":

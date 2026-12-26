@@ -379,7 +379,7 @@ func (service *Service) selectLoginOrganization(ctx context.Context, request *au
 }
 
 func (service *Service) selectedLoginOrganization(w http.ResponseWriter, r *http.Request, request *authorizationRequest, policy loginPolicy) string {
-	if r.PostForm.Get("action") == "choose-organization" && (r.PostForm.Has("forget") || r.PostForm.Has("undo")) {
+	if r.PostForm.Get("action") == "choose-organization" && r.PostForm.Has("forget") {
 		service.editRecentOrganizations(w, r, request)
 		return ""
 	}
