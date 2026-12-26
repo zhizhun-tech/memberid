@@ -18,6 +18,23 @@ Check the Member, organization and login username, when set, before choosing **V
 
 If fresh authentication is required while linking, choose **Sign in again in a new tab**, verify the same Member, then return to the original tab and choose **Reopen account page**. MemberID checks the active Member and any registered return destination again. It never submits the earlier action automatically.
 
+## Change your password
+
+Under **Methods**, choose **Change password** for the active account. Enter
+your current password and a different new one. Use 15–128 Unicode characters.
+Spaces count, including at the beginning and end. You can paste a password,
+use a password manager or choose **Show passwords** to check both entries.
+
+The change is optional and available only after a [local password has been
+issued](administration.md#organization-scoped-passwords). You can sign in
+with another method. Your current password verifies this change even if you
+signed in more than five minutes ago. It does not refresh your sign-in for
+other operations. Password checks share the sign-in attempt limit.
+
+Use the new password next time. Existing sign-ins, application grants and
+their deadlines remain unchanged. Choose **Manage sign-ins** to review
+activity and end access on other devices.
+
 ## Sign out of one browser sign-in
 
 Open `/login` to review live sign-ins in this browser. Each row shows the Member and organization. When both names match another row, check the Member ID shown next to the name. Expand **Account details** to inspect IDs and sign out. If an account has several methods, open **Method details** for the one you want to end.

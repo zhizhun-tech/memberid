@@ -18,13 +18,14 @@ import (
 var pageFiles embed.FS
 
 var (
-	loginPage         = withSignInForms(pagefooter.Parse(pageFiles, "login.html"))
-	accountCenterPage = withSignInForms(accountTemplate("account_center.html"))
-	accountPage       = accountTemplate("account.html")
-	accountHomePage   = accountTemplate("account_home.html")
-	phoneAccountPage  = accountTemplate("account_phone.html")
-	signInsPage       = accountTemplate("account_sign_ins.html")
-	logoutPage        = accountTemplate("logout.html")
+	loginPage           = withSignInForms(pagefooter.Parse(pageFiles, "login.html"))
+	accountCenterPage   = withSignInForms(accountTemplate("account_center.html"))
+	accountPage         = accountTemplate("account.html")
+	accountHomePage     = accountTemplate("account_home.html")
+	accountPasswordPage = accountTemplate("account_password.html")
+	phoneAccountPage    = accountTemplate("account_phone.html")
+	signInsPage         = accountTemplate("account_sign_ins.html")
+	logoutPage          = accountTemplate("logout.html")
 )
 
 type accountNavigation struct {

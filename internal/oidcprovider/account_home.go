@@ -18,7 +18,11 @@ func (service *Service) accountHome(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPost:
-		fields = append(fields, "csrf", "username")
+		if r.URL.Path == "/account/password" {
+			fields = append(fields, "csrf", "currentPassword", "newPassword")
+		} else {
+			fields = append(fields, "csrf", "username")
+		}
 		if r.URL.RawQuery != "" {
 			http.Error(w, "Invalid account request", 400)
 			return
@@ -42,11 +46,20 @@ func (service *Service) accountHome(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This Member identity is not available to the current session.", 403)
 		return
 	}
-	if !service.freshAccountSession(session) {
-		service.renderAccountHome(w, r, member, identity.AccountLoginNameState{}, "", "", "", http.StatusUnauthorized)
+	principal := identity.AccountPrincipal(session.id, member.ID, session.verified.Factor.ID, binding)
+	if r.URL.Path == "/account/password" {
+		service.accountPassword(w, r, member, session, binding, principal)
 		return
 	}
-	principal := identity.AccountPrincipal(session.id, member.ID, session.verified.Factor.ID, binding)
+	if !service.freshAccountSession(session) {
+		name, err := service.store.AccountPasswordName(r.Context(), principal, member.OrganizationID)
+		if err != nil {
+			http.Error(w, "Account management temporarily unavailable", 503)
+			return
+		}
+		service.renderAccountHome(w, r, member, methodsPageData{VerifyAgain: true, CanChangePassword: name != ""}, "", http.StatusUnauthorized)
+		return
+	}
 	csrf := service.accountCSRF("account-login-name", r, session, member.ID, binding)
 	status, message := http.StatusOK, ""
 	if r.Method == http.MethodPost {
@@ -78,7 +91,8 @@ func (service *Service) accountHome(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Account management temporarily unavailable", 503)
 		return
 	}
-	service.renderAccountHome(w, r, member, loginName, session.verified.Factor.ID, csrf, message, status)
+	page := methodsPageData{AccountLoginNameState: loginName, CSRF: csrf, Message: message}
+	service.renderAccountHome(w, r, member, page, session.verified.Factor.ID, status)
 }
 
 func (service *Service) accountCSRF(purpose string, r *http.Request, session accountSession, memberID, binding string) string {
@@ -87,23 +101,21 @@ func (service *Service) accountCSRF(purpose string, r *http.Request, session acc
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-func (service *Service) renderAccountHome(w http.ResponseWriter, r *http.Request, member identity.Member, loginName identity.AccountLoginNameState, sourceFactor, csrf, message string, status int) {
+func (service *Service) renderAccountHome(w http.ResponseWriter, r *http.Request, member identity.Member, page methodsPageData, sourceFactor string, status int) {
 	org, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](member.OrganizationID))
 	if err != nil {
 		http.Error(w, "Account management temporarily unavailable", 503)
 		return
 	}
-	page := methodsPageData{
-		Footer: service.configuration.Footer.Items, AccountLoginNameState: loginName,
-		Navigation: methodsNavigation(member, org), Nonce: config.RandomSecret(), CSRF: csrf, Message: message,
-		VerifyAgain: status == http.StatusUnauthorized,
-	}
+	page.Footer = service.configuration.Footer.Items
+	page.Navigation = methodsNavigation(member, org)
+	page.Nonce = config.RandomSecret()
 	if !page.VerifyAgain {
 		if err := service.populateMethods(r, member, sourceFactor, &page); err != nil {
 			http.Error(w, "Account management temporarily unavailable", 503)
 			return
 		}
-		if message != "" {
+		if page.Message != "" {
 			page.Attempt = r.PostForm.Get("username")
 		}
 	}
@@ -119,10 +131,10 @@ type methodsPageData struct {
 	Footer     []config.FooterItem
 	Navigation accountNavigation
 	identity.AccountLoginNameState
-	Links                                   []methodLink
-	Methods                                 []linkedMethod
-	Nonce, CSRF, Message, Attempt, Password string
-	VerifyAgain, PasswordUsed               bool
+	Links                                        []methodLink
+	Methods                                      []linkedMethod
+	Nonce, CSRF, Message, Attempt, Password      string
+	VerifyAgain, PasswordUsed, CanChangePassword bool
 }
 
 type methodLink struct{ Label, URL string }
@@ -148,6 +160,8 @@ func (service *Service) populateMethods(r *http.Request, member identity.Member,
 			page.Password, page.PasswordUsed = "Set", used
 			if binding.Status != "active" {
 				page.Password = "Revoked"
+			} else {
+				page.CanChangePassword = true
 			}
 			continue
 		}

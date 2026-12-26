@@ -54,7 +54,9 @@ GRANT SELECT, INSERT, DELETE ON oidc_refresh_tokens TO :"identity_role";
 GRANT SELECT, INSERT ON oidc_grant_api_resources, dingtalk_events TO :"identity_role";
 GRANT SELECT, INSERT, UPDATE (value) ON saml_name_ids TO :"identity_role", :"management_role";
 GRANT SELECT, DELETE ON system_dingtalk_admissions TO :"identity_role";
-GRANT SELECT, UPDATE (authentication_factor_id) ON password_credentials TO :"identity_role";
+-- Identity verifies current passwords and replaces existing hashes on self-service changes.
+REVOKE UPDATE (authentication_factor_id) ON password_credentials FROM :"identity_role";
+GRANT SELECT, UPDATE (salt, digest, iterations) ON password_credentials TO :"identity_role";
 GRANT DELETE ON dingtalk_provisioning_guards TO :"identity_role";
 GRANT UPDATE (authorization_status, authorization_revision, last_revocation_revision,
     directory_revision, authorization_verified_at, updated_at) ON dingtalk_applications TO :"identity_role";

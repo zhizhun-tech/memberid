@@ -41,12 +41,18 @@ psql 'service=memberid_owner' -X -v ON_ERROR_STOP=1 \
   -f scripts/runtime-grants.sql
 ```
 
-The script grants access explicitly by object and operation. It adds privileges
-and does not revoke earlier grants. Review existing grants on upgrades and
+The script grants access explicitly by object and operation. It removes only
+the privileges named in its revocations. Review existing grants on upgrades and
 apply the matching grants after restore. The database backup omits role
 definitions and ACLs. The services check the schema version, reject owner
 or mixed credentials and check key role differences at startup. These checks
 cannot audit all PostgreSQL privileges or role memberships.
+
+Before enabling [self-service password changes](account-linking.md#change-your-password),
+reapply the matching grant script. Identity needs column updates on
+`password_credentials` for `salt`, `digest` and `iterations`. These replace its
+former column update privilege on `authentication_factor_id`. Identity cannot
+insert a password credential or change the factor it belongs to.
 
 Only Identity creates login sessions and issues tokens. Management can
 revoke grants, issue or reset passwords and administer roles. For Member

@@ -62,7 +62,7 @@ func TestManagementOperationMatrix(t *testing.T) {
 			{groupMemberResource, []string{targetOrganization, groupID, memberID}, base + "/groups/" + groupID + "/members/" + memberID, []string{"create", "delete"}, []string{"create", "delete"}, nil},
 			{memberResource, []string{targetOrganization, memberID}, base + "/members/" + memberID, []string{"get", "update", "status.update"}, []string{"get", "update", "status.update"}, []string{"get"}},
 			{memberLoginNameResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/loginName", []string{"create", "update"}, []string{"create", "update"}, []string{"create"}},
-			{memberPasswordResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/password", []string{"create", "update"}, nil, nil},
+			{memberPasswordResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/password", []string{"create", "update"}, nil, []string{"update"}},
 			{memberLifecycleResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/lifecycle", []string{"get", "update"}, []string{"get", "update"}, nil},
 			{memberEmailResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/email", []string{"get", "update"}, []string{"get", "update"}, nil},
 			{memberWorkProfileResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/work-profile", []string{"get", "update"}, []string{"get", "update"}, nil},
