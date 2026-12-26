@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/authevent"
@@ -105,13 +104,11 @@ func (service *Service) verifyPasswordLogin(w http.ResponseWriter, r *http.Reque
 	completed := *request
 	completed.SessionID = newID()
 	secret := config.RandomSecret()
-	var expires time.Time
 	var next browserInventory
 	var admission identity.MemberAdmission
 	err := service.store.VerifyPasswordAndApply(r.Context(), organizationID, username, password, func(tx pgx.Tx, verified identity.MemberAdmission) error {
 		admission = verified
-		var err error
-		expires, err = service.persistVerifiedSession(r.Context(), tx, &completed, verified.Verification, verified.MemberID, secret)
+		err := service.persistVerifiedSession(r.Context(), tx, &completed, verified.Verification, verified.MemberID, secret)
 		if err == nil {
 			next, err = service.verifiedInventory(r, tx, request, secret)
 		}
@@ -124,6 +121,6 @@ func (service *Service) verifyPasswordLogin(w http.ResponseWriter, r *http.Reque
 	event.Actor = authevent.Actor{Kind: "member", ID: admission.MemberID}
 	event.MemberID, event.OrganizationID, event.BindingID = admission.MemberID, admission.OrganizationID, admission.BindingID
 	event.FactorID, event.SessionID = admission.Factor.ID, completed.SessionID
-	service.rememberSignIn(w, secret, expires, next)
+	service.publishInventory(w, next)
 	return nil
 }

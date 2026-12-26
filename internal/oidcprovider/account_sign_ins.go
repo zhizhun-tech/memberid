@@ -317,7 +317,7 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 		}
 		view.EndedCurrent = target == session.id && grantID == ""
 		if view.EndedCurrent {
-			service.forgetSignIn(w, r, service.cookieValue(r, "session"))
+			service.forgetSignIn(w, r, service.selection(r).hash)
 			view.OtherMembers = nil
 		}
 		writeHTMLPage(w, signInsPage, view)

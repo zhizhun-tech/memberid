@@ -204,14 +204,8 @@ func TestAccountCallbackBrowserBindingCancellationAndConcurrency(t *testing.T) {
 	f, provider, _, page := accountFixture(t)
 	callbackPath := startAccount(f, page)
 	f.status(f.call(browserClient(), "GET", callbackPath, nil, nil), 400)
-	// Copying only the SSO cookie does not copy the browser-bound account transaction.
-	copied := browserClient()
-	issuer, _ := url.Parse(f.server.URL)
-	for _, cookie := range f.browser.Jar.Cookies(issuer) {
-		if cookie.Name == f.service.cookieName("session") {
-			copied.Jar.SetCookies(issuer, []*http.Cookie{cookie})
-		}
-	}
+	// Copying only the SSO cookies does not copy the browser-bound account transaction.
+	copied := f.copySignInCookies()
 	f.status(f.call(copied, "GET", callbackPath, nil, nil), 400)
 	reopened := f.call(f.browser, "GET", accountPath+"?"+url.Values{"memberId": {f.member.ID}, "client_id": {exampleClientID}, "returnUri": {accountReturn}}.Encode(), nil, nil)
 	f.status(reopened, 200)

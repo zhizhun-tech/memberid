@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/authevent"
-	"github.com/zhizhun-tech/memberid/internal/config"
 )
 
 func TestClientRevocationEvents(t *testing.T) {
@@ -198,19 +197,9 @@ func TestRepeatedSessionAndOperatorRevocationEvents(t *testing.T) {
 					}
 				}
 			} else {
-				issuer, _ := url.Parse(f.server.URL)
-				secret := ""
-				for _, cookie := range f.browser.Jar.Cookies(issuer) {
-					if cookie.Name == f.service.cookieName("session") {
-						secret = cookie.Value
-					}
-				}
-				var sessionID string
-				if err := f.store.Database().QueryRow(t.Context(), "SELECT id FROM authentication_sessions").Scan(&sessionID); err != nil {
-					t.Fatal(err)
-				}
+				session := f.checkInventory(f.inventoryRequest(f.browser), 1)[0]
 				for range 2 {
-					if err := f.service.storage.endSession(authevent.RequestContext(t.Context()), sessionID, config.SecretHash(secret)); err != nil {
+					if err := f.service.storage.endSession(authevent.RequestContext(t.Context()), session.id, session.hash); err != nil {
 						t.Fatal(err)
 					}
 				}

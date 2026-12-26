@@ -4,7 +4,6 @@ package oidcprovider
 
 import (
 	"encoding/base64"
-	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -219,13 +218,7 @@ func TestFeishuAccountRequestBoundaries(t *testing.T) {
 	f.status(f.call(browserClient(), "GET", feishuAccountPath+"?memberId="+f.member.ID, nil, nil), 401)
 	callback := startFeishuAccount(f, page, id)
 	f.status(f.call(browserClient(), "GET", callback, nil, nil), 400)
-	copied := browserClient()
-	issuer, _ := url.Parse(f.server.URL)
-	for _, cookie := range f.browser.Jar.Cookies(issuer) {
-		if cookie.Name == f.service.cookieName("session") {
-			copied.Jar.SetCookies(issuer, []*http.Cookie{cookie})
-		}
-	}
+	copied := f.copySignInCookies()
 	f.status(f.call(copied, "GET", callback, nil, nil), 400)
 	f.status(f.call(f.browser, "GET", strings.Replace(callback, "?", "?authCode=synthetic-code&", 1), nil, nil), 400)
 	snapshot := accountLoginSnapshot(t, f)

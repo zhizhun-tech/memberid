@@ -2,7 +2,6 @@ package oidcprovider
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/authevent"
@@ -15,12 +14,10 @@ func (request *authorizationRequest) phonePending() bool { return request.PhoneN
 func (service *Service) verifyPhoneLogin(w http.ResponseWriter, r *http.Request, request *authorizationRequest, code string) error {
 	id, secret := newID(), config.RandomSecret()
 	completed := *request
-	var expires time.Time
 	var next browserInventory
 	verified, err := service.phone.VerifyAndApply(r.Context(), request.ID, request.ChallengeID, code, func(tx pgx.Tx, verified identity.Verification) error {
 		completed.SessionID = id
-		var err error
-		expires, err = service.persistVerifiedSession(r.Context(), tx, &completed, verified, "", secret)
+		err := service.persistVerifiedSession(r.Context(), tx, &completed, verified, "", secret)
 		if err == nil {
 			next, err = service.verifiedInventory(r, tx, request, secret)
 		}
@@ -36,6 +33,6 @@ func (service *Service) verifyPhoneLogin(w http.ResponseWriter, r *http.Request,
 		return err
 	}
 	*request = completed
-	service.rememberSignIn(w, secret, expires, next)
+	service.publishInventory(w, next)
 	return nil
 }

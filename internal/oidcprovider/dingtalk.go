@@ -64,7 +64,6 @@ func (service *Service) startDingTalk(w http.ResponseWriter, r *http.Request, re
 
 func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Request, request *authorizationRequest, deadline time.Time, name string, event authevent.Event, admit func(context.Context, pgx.Tx) (identity.MemberAdmission, error)) {
 	id, secret := newID(), config.RandomSecret()
-	var expires time.Time
 	var next browserInventory
 	var admitted identity.MemberAdmission
 	completed := *request
@@ -102,7 +101,7 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 		if err != nil {
 			return err
 		}
-		expires = service.now().Add(service.browserSSOLifetime)
+		expires := service.now().Add(service.browserSSOLifetime)
 		if _, err := tx.Exec(r.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at,account_member_id) VALUES($1,$2,$3,$4,'infinity',$5)", identity.ParseRuntimeUUID(id), config.SecretHash(secret), session, expires, identity.OptionalKey[identity.Member](admitted.MemberID)); err != nil {
 			return err
 		}
@@ -132,6 +131,6 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 	if request.browserHeldSAML() {
 		service.cookie(w, "saml_"+r.Form.Get("state"), "", -time.Second)
 	}
-	service.rememberSignIn(w, secret, expires, next)
+	service.publishInventory(w, next)
 	http.Redirect(w, r, requestLoginURL(request), http.StatusSeeOther)
 }

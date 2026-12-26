@@ -43,6 +43,8 @@ func TestEndOneBrowserMember(t *testing.T) {
 	other := grant(secondClientID, f.otherMember.ID)
 	pending, proof := f.loginPage(exampleClientID, "openid")
 	code := f.complete(pending, f.member.ID)
+	f.switchPhoneMember("Second Team")
+	f.switchPhoneMember("Example Team")
 	review := f.reviewAccountLogout("Example Team")
 	if !strings.Contains(review.body, "Offline access continues") || strings.Contains(review.body, "Second Team") || strings.Contains(review.body, secondClientID) {
 		t.Fatal("incorrect scope in account review")
@@ -101,6 +103,8 @@ func TestEndAllBrowserAccounts(t *testing.T) {
 	s.status(s.userinfo(second["access_token"].(string)), 200)
 	s.status(s.logoutConfirmation(s.reviewAccountLogout("Second Team"), "confirm"), 302)
 	s.status(s.call(s.browser, "GET", "/account?memberId="+s.member.ID, nil, nil), 200)
+	list := s.openDirectLogin("/login")
+	s.status(s.submit(list.body, "choose-sign-in", s.accountChoice(list, "Example Team", "DingTalk verified")), 303)
 	all := s.reviewAccountLogout("")
 	if !strings.Contains(all.body, "All accounts in this browser") || !strings.Contains(all.body, "Example Team") {
 		t.Fatal("missing sign-out scope")
@@ -119,6 +123,7 @@ func TestEndRepeatedBrowserMethod(t *testing.T) {
 	another, _ := f.loginPage(exampleClientID, "openid")
 	f.verifyPhone(f.submit(another.body, "cancel", nil))
 	f.checkInventory(f.inventoryRequest(f.browser), 2)
+	f.switchPhoneMember("Second Team")
 	page := f.openDirectLogin("/login")
 	review := f.reviewSignOut(page, "Phone verified by SMS")
 	if !strings.Contains(review.body, "Sign out this method?") || !strings.Contains(review.body, "2 sign-ins") {

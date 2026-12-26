@@ -208,10 +208,8 @@ func (service *Service) completeLogout(w http.ResponseWriter, r *http.Request, s
 			return
 		}
 	}
-	if secret := service.browserProof(r).direct[sessionHash]; secret != "" {
-		service.forgetSignIn(w, r, secret)
-	} else if sessionHash != "" && sessionHash == service.selection(r).hash {
-		service.cookie(w, "session", "", -time.Second)
+	if sessionHash != "" {
+		service.forgetSignIn(w, r, sessionHash)
 	}
 	http.Redirect(w, r, redirectURI, http.StatusFound)
 }
