@@ -115,7 +115,7 @@ An API token cannot retrieve the profile.
 | Scope | MemberID disclosure |
 | --- | --- |
 | `openid` | Sign in with a stable Member ID as `sub` and the Member's organization ID as `org_id` in the ID Token. UserInfo identifies the same subject. A factor registration identifies the sign-in method instead and has no Member profile. |
-| `profile` | UserInfo can return the current Member display name as `name` and the stable Member ID as `preferred_username`. No avatar, birth date or additional directory fields are covered. |
+| `profile` | UserInfo returns the Member's display name as `name` and, when assigned, the current organization login name as [`preferred_username`](#member-usernames-through-userinfo). No avatar, birth date or additional directory fields are covered. |
 | `phone` | Only a phone sign-in supplies `phone_number` and `phone_number_verified=true`. Signing in by another method does not share a stored or upstream phone number. |
 | `email` | UserInfo can return the [managed organizational address](#managed-email-through-userinfo) as `email` with `email_verified=false`. |
 | [`groups`](#group-memberships-through-userinfo) | UserInfo returns only IDs of current memberships visible to this application. |
@@ -164,6 +164,29 @@ MemberID checks the selected organization and Member, registered client, recipie
 An informed decision for an eligible confidential client includes continued use while the Member is away, even if the request asks for online access only. This prior authorization supplies the conditions for reuse under [OpenID Connect Core §11](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess). An offline grant still requires `offline_access`. Old online approvals, public clients and ordinary registration alone cannot supply this authority. For registered APIs the [consuming organization](management-api.md#api-access-decisions) may independently approve continued use for eligible Members. A delegated actor and target require approval of their specific mapping.
 
 In **Account center → Access → Application permissions**, review or withdraw an individual approval after recent authentication. Ending a grant, revoking all sign-ins or signing out leaves approvals intact. Withdrawing one source retains permissions continuously covered by another applicable source. A gap permanently removes the permission from existing codes, issued access tokens and implicit renewal. A fresh approval can support a [new, explicit request](#request-a-later-approved-api-permission) using an otherwise valid Refresh Token. A token signed for a lost permission fails online validation, while offline verification may still accept it until expiry. Renewal can retain independently covered API scopes. Withdrawing a required identity permission or delegation ends dependent grants. The issuer records the Member, client, permission, recipient and withdrawal outcome.
+
+## Member usernames through UserInfo
+
+With `profile`, UserInfo reads the Member's [canonical login name](administration.md#organization-scoped-passwords)
+on each request. A Member who signs in by phone can have a username even
+without a password. If no active login name is assigned, UserInfo omits
+`preferred_username`. It never derives a fallback from another sign-in method,
+an email address or `sub`. ID Tokens and access tokens omit this claim.
+
+**Upgrade impact.** Earlier versions returned the Member ID in this field.
+Existing `profile` approvals now cover the actual username without another
+prompt, including names [assigned from directory data](management-api.md#initial-directory-usernames).
+Existing tokens and sessions remain valid. Assignment and rename take effect
+on the next UserInfo request, including with an already issued access token.
+
+Before upgrading, move any account lookup, permission check or revocation
+that relies on this field to the validated [issuer and subject](https://openid.net/specs/openid-connect-core-1_0.html#ClaimStability).
+Verify that UserInfo `sub` matches the ID Token. Treat `preferred_username`
+as optional display data. Two organizations can use the same name, and
+another Member can take a released name immediately. Keep these checks
+and account links if rolling back to a version that returns the UUID.
+The [Grafana configuration](#grafana-generic-oauth-acceptance) continues
+to use `sub` for login.
 
 ## Managed email through UserInfo
 
@@ -1304,7 +1327,7 @@ Follow [operator setup](operations.md) to initialize a new dedicated database an
 memberid-identity --directory .local/memberid --listen 127.0.0.1:8080
 ```
 
-Member clients can authenticate with an [organization-scoped password](administration.md#organization-scoped-passwords) and receive `amr=["pwd"]`. The username belongs to the password credential; subject and profile claims retain their existing Member semantics. The password form is part of the browser authorization flow. Token requests continue to use the documented Authorization Code and Refresh Token grants.
+Member clients can authenticate with an [organization-scoped password](administration.md#organization-scoped-passwords) and receive `amr=["pwd"]`. The [Member's username](#member-usernames-through-userinfo) is independent of password issuance. The password form is part of the browser authorization flow. Token requests continue to use the documented Authorization Code and Refresh Token grants.
 
 Phone, DingTalk, and Feishu can be enabled independently of password login. Omitting `--directory` starts health-only mode. Local signing and installation configuration is loaded at startup. Client policy and organization provider credentials use the current database registrations. The current schema is version 52. Startup refuses older schemas and preserves existing database contents.
 

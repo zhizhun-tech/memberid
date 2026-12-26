@@ -667,14 +667,6 @@ func (s *storage) SetUserinfoFromRequest(ctx context.Context, info *oidc.UserInf
 }
 func (s *storage) userinfo(ctx context.Context, info *oidc.UserInfo, g *grant, scopes []string) error {
 	info.Subject = g.GetSubject()
-	if g.MemberID != "" && slices.Contains(scopes, "profile") {
-		member, err := s.service.store.Member(ctx, identity.ParseKey[identity.Organization](g.OrganizationID), identity.ParseKey[identity.Member](g.MemberID))
-		if err != nil {
-			return err
-		}
-		info.Name = member.DisplayName
-		info.PreferredUsername = g.MemberID
-	}
 	if g.FactorType == "phone" && slices.Contains(scopes, "phone") {
 		factor, err := s.service.store.Factor(ctx, identity.ParseKey[identity.Factor](g.FactorID))
 		if err != nil {
@@ -690,12 +682,20 @@ func (s *storage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInfo,
 	if err != nil {
 		return err
 	}
-	if g.ExplicitResources && !slices.Contains(g.Audience, s.service.configuration.Issuer+"/oauth/userinfo") {
+	userinfo := s.service.configuration.Issuer + identity.UserInfoPath
+	forUserInfo := slices.Contains(g.Audience, userinfo)
+	if g.ExplicitResources && !forUserInfo {
 		return &oidc.Error{ErrorType: "invalid_token"}
 	}
-	userinfo := s.service.configuration.Issuer + identity.UserInfoPath
-	if g.MemberID != "" && g.Consent != nil && g.Consent.Recipients[identity.ManagedEmailConsent] == userinfo &&
-		slices.Contains(g.Scopes, "email") && slices.Contains(g.Audience, userinfo) {
+	if forUserInfo && g.MemberID != "" && slices.Contains(g.Scopes, "profile") {
+		info.Name, info.PreferredUsername, err = s.service.store.UserInfoProfile(ctx,
+			identity.ParseKey[identity.Organization](g.OrganizationID), identity.ParseKey[identity.Member](g.MemberID))
+		if err != nil {
+			return oidc.ErrServerError()
+		}
+	}
+	if forUserInfo && g.MemberID != "" && g.Consent != nil && g.Consent.Recipients[identity.ManagedEmailConsent] == userinfo &&
+		slices.Contains(g.Scopes, "email") {
 		address, err := s.service.store.UserInfoEmail(ctx, g.OrganizationID, g.ClientID, g.MemberID, userinfo, g.Consent.Since, g.Consent.Offline)
 		if err != nil {
 			return oidc.ErrServerError()
@@ -706,7 +706,7 @@ func (s *storage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInfo,
 			info.AppendClaims("email_verified", false)
 		}
 	}
-	if g.MemberID != "" && g.UserInfoGroups && slices.Contains(g.Scopes, "groups") && slices.Contains(g.Audience, s.service.configuration.Issuer+identity.UserInfoPath) {
+	if forUserInfo && g.MemberID != "" && g.UserInfoGroups && slices.Contains(g.Scopes, "groups") {
 		ids, err := s.service.store.VisibleGroupIDs(ctx, g.OrganizationID, g.ClientID, g.MemberID)
 		if err != nil {
 			if writer, ok := ctx.Value(userinfoStatusKey{}).(*userinfoWriter); ok {
