@@ -34,6 +34,22 @@ Other sign-ins, including ones on other devices, keep their original lifetimes. 
 
 ## My sign-ins
 
+**Recent activity** shows up to 20 entries at a time for the selected
+Member and organization. Use **Older activity** for earlier entries.
+The same five-minute authentication check applies. After switching accounts
+or signing in again, reopen **Sign-ins** to start a fresh page.
+
+Verification, OIDC grant issuance and SAML assertion issuance are separate
+steps. A rejection can follow a successful verification. An incorrect
+password identifies the account targeted, while the person who entered it
+remains unknown. Attempts without a reliable target, including ambiguous
+phone attempts, are omitted. Events can be delayed, missing or outside the
+[retention period](authentication-events.md#storage-and-retention).
+
+History remains visible after a session ends. It cannot confirm whether
+an app session exists. Use the sign-in controls above it to review or end
+access. If history is unavailable, these controls remain available.
+
 Open **Sign-ins** in the account center to view **My sign-ins** at `/account/sign-ins` with the active `+"`memberId`"+`. Each sign-in lists its own app grants and distinguishes online and offline access. The page marks the current sign-in and other sign-ins held in this browser. A signed-out or expired browser sign-in stays visible while one of its grants has a valid Refresh Token.
 
 The page and its action receipts identify the organization and Member by name and ID. A receipt says whether this browser stayed signed in. Other Members are named only when the caller holds the original live browser session, that session actually granted access for those Members, and their original bindings are still eligible. Remote sessions do not disclose other identities or applications.

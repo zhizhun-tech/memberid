@@ -90,6 +90,19 @@
 <button type="submit" class="secondary end" name="revokeAll" value="confirm">Confirm and revoke all sign-ins</button>
 <a href="/account/sign-ins?memberId={{.MemberID}}">Cancel</a>
 </form></details></div>
+<section class="panel" id="recent">
+<h2>Recent activity</h2>
+{{if .ActivityUnavailable}}<p role="status">Recent activity is temporarily unavailable.</p>
+{{else}}
+<small>Only retained events linked to this account appear here. Records can be delayed or missing. An attempt may have been made by someone else.</small>
+{{if .Activity.Items}}<ul class="access-list">
+{{range .Activity.Items}}<li><div><strong>{{.Operation}}</strong>{{if .Method}} · {{.Method}}{{end}}
+{{if .Application}} · <bdi>{{.Application}}</bdi>{{end}}<small>{{.When}}</small></div>
+<span>{{.Result}}</span></li>{{end}}
+</ul>{{else}}<p>No recent activity recorded.</p>{{end}}
+{{if .Activity.NextAfter}}<a href="/account/sign-ins?memberId={{.MemberID}}&amp;after={{.Activity.NextAfter}}#recent">Older activity</a>{{end}}
+{{end}}
+</section>
 {{end}}
 {{if .OtherMembers}}<aside class="panel"><h2>Other Members still signed in on this browser</h2>
 {{range .OtherMembers}}<div><bdi>{{.OrganizationName}}</bdi> · <bdi>{{.MemberName}}</bdi><details><summary>View IDs</summary><p>Member <code>{{.MemberID}}</code></p><p>Organization <code>{{.OrganizationID}}</code></p></details></div>{{end}}</aside>{{end}}

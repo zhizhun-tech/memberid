@@ -67,6 +67,10 @@ func (service *Service) passwordLogin(w http.ResponseWriter, r *http.Request, re
 	}
 	event := service.loginEvent(r.Context(), request)
 	err := service.verifyPasswordLogin(w, r, request, organizationID, username, r.PostForm.Get("password"), &event)
+	var mismatch *identity.PasswordMismatch
+	if errors.As(err, &mismatch) {
+		event.OrganizationID, event.MemberID = organizationID, mismatch.MemberID
+	}
 	service.recordVerification(r, event, "pwd", err)
 	if errors.Is(err, identity.ErrRateLimited) {
 		service.renderLogin(w, r, request, registered, "Too many sign-in attempts. Try again later.")

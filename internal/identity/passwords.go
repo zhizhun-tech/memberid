@@ -26,6 +26,13 @@ type passwordHash struct {
 	iterations   int
 }
 
+// PasswordMismatch identifies the credential's target for audit only. The
+// presenter remains unknown and receives the usual invalid-credential response.
+type PasswordMismatch struct{ MemberID string }
+
+func (*PasswordMismatch) Error() string { return ErrPasswordCredential.Error() }
+func (*PasswordMismatch) Unwrap() error { return ErrPasswordCredential }
+
 func randomPassword() (string, passwordHash, error) {
 	var secret [24]byte
 	hash := passwordHash{salt: make([]byte, 16), iterations: passwordIterations}
@@ -183,10 +190,16 @@ func (store *Store) VerifyPasswordAndApply(ctx context.Context, organizationID, 
 		return err
 	}
 	hash := passwordHash{salt: make([]byte, 16), digest: make([]byte, 32), iterations: passwordIterations}
-	var factorID string
-	err := store.pool.QueryRow(ctx, `SELECT f.id,c.salt,c.digest,c.iterations FROM password_credentials c
+	var factorID, target string
+	// Resolve the target in the same snapshot as the credential. A later
+	// lookup could name a different Member after a rename.
+	err := store.pool.QueryRow(ctx, `SELECT f.id,c.salt,c.digest,c.iterations,
+		coalesce((SELECT min(b.member_id::text) FROM member_auth_factor_bindings b
+		 WHERE b.authentication_factor_id=f.id AND b.organization_id=f.organization_id
+		 AND b.factor_type='password' HAVING count(*)=1),'')
+		FROM password_credentials c
 		JOIN authentication_factors f ON f.id=c.authentication_factor_id
-		WHERE f.type='password' AND f.organization_id=$1 AND f.subject=$2`, org, username).Scan(ScanKey[Factor](&factorID), &hash.salt, &hash.digest, &hash.iterations)
+		WHERE f.type='password' AND f.organization_id=$1 AND f.subject=$2`, org, username).Scan(ScanKey[Factor](&factorID), &hash.salt, &hash.digest, &hash.iterations, &target)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -195,6 +208,9 @@ func (store *Store) VerifyPasswordAndApply(ctx context.Context, organizationID, 
 		return err
 	}
 	if subtle.ConstantTimeCompare(actual, hash.digest) != 1 || factorID == "" {
+		if target != "" {
+			return &PasswordMismatch{MemberID: target}
+		}
 		return ErrPasswordCredential
 	}
 	return pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
