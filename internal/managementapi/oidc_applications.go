@@ -1,7 +1,6 @@
 package managementapi
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
@@ -129,22 +128,5 @@ func (s *operations) oidcRegistrations(prefix string, installation *config.Loade
 		s.routes.HandleFunc("POST "+path, create)
 		s.routes.HandleFunc("PATCH "+item, update)
 		s.routes.HandleFunc("POST "+item+"/rotate-secret", rotate)
-	}
-}
-
-func (s *operations) sharingHandler(param string, set func(context.Context, identity.Principal, string, string, bool) error) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var input struct {
-			Enabled *bool `json:"enabled"`
-		}
-		if !management.DecodeRequest(w, r, &input) {
-			return
-		}
-		if input.Enabled == nil {
-			Respond(w, nil, identity.ErrInvalid)
-			return
-		}
-		err := set(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue(param), *input.Enabled)
-		Respond(w, map[string]bool{"enabled": *input.Enabled}, err)
 	}
 }
