@@ -84,6 +84,18 @@ this first catalog. Existing expiry and revocation semantics remain unchanged.
 
 ## Identity and correlation
 
+For an incorrect local password, capture the affected Member and organization
+from the unique password binding in the credential lookup snapshot. Leave
+the actor, session and factor evidence unset. Unknown usernames produce the
+same public rejection without a Member target. Never resolve the submitted
+name later or transfer old attempts when a name changes hands.
+
+[Recent activity](account-linking.md#my-sign-ins) uses only events resolved
+to the active Member and organization. It includes login verification and
+session-based OIDC and SAML issuance. Omit application names on unverified
+attempts, internal reasons, identifiers and raw event data. Only administrators
+with the appropriate permissions can use the management event interfaces.
+
 Authentication can precede Member selection. A failed phone attempt must not be
 attributed to a Member simply because its submitted number matches a binding.
 Keep the verified actor separate from the affected target and from the requested

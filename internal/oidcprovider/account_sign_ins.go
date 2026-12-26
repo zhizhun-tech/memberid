@@ -2,6 +2,7 @@ package oidcprovider
 
 import (
 	"cmp"
+	"crypto/hmac"
 	"errors"
 	"maps"
 	"net/http"
@@ -37,6 +38,8 @@ type signInsView struct {
 	CSRF, Nonce, Login, Result string
 	EndedCurrent, RevokedAll   bool
 	Sessions                   []memberSignIn
+	Activity                   identity.Page[identity.AccountActivity]
+	ActivityUnavailable        bool
 	OtherMembers               []identity.AccountSessionMember
 	Applications               []applicationApprovals
 	Continuing                 []identity.ContinuingReview
@@ -146,6 +149,8 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		if r.URL.Path == permissionsPath {
 			fields = append(fields, "policyId")
+		} else {
+			fields = append(fields, "after")
 		}
 	case http.MethodPost:
 		if decision {
@@ -222,7 +227,32 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		} else {
+			// Bind the continuation to this browser, Member and sign-in.
+			cursorTag := func(cursor string) string {
+				return service.accountCSRF("activity/"+cursor, r, session, member.ID, binding)
+			}
+			var after string
+			if r.Form.Has("after") {
+				cursor, tag, _ := strings.Cut(r.Form.Get("after"), ".")
+				if len(r.Form["after"]) != 1 || cursor == "" || !hmac.Equal([]byte(tag), []byte(cursorTag(cursor))) {
+					http.Error(w, "Invalid activity page", 400)
+					return
+				}
+				after = cursor
+			}
 			view.Sessions, err = service.memberSignIns(r, member, session.id)
+			if err == nil {
+				since := service.now().Add(-service.configuration.AuthenticationEventRetention())
+				history, readErr := service.store.RecentActivity(r.Context(), principal, org.ID, since, after)
+				if readErr != nil {
+					view.ActivityUnavailable = true
+				} else {
+					if cursor := history.NextAfter; cursor != "" {
+						history.NextAfter = cursor + "." + cursorTag(cursor)
+					}
+					view.Activity = history
+				}
+			}
 		}
 		if err != nil {
 			http.Error(w, "Sign-ins temporarily unavailable", 503)
