@@ -97,7 +97,7 @@ func TestOfflineRefreshAcrossReplicas(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	service, err := New(f.service.configuration, store, f.service.phone, nil, nil, nil)
+	service, err := New(f.service.configuration, store, f.service.phone, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

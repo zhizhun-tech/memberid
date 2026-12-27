@@ -193,7 +193,7 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 	issuer := httptest.NewUnstartedServer(nil)
 	cfg := *f.service.configuration
 	cfg.Issuer = "https://" + issuer.Listener.Addr().String()
-	provider, err := New(&cfg, f.service.store, f.service.phone, nil, nil, nil)
+	provider, err := New(&cfg, f.service.store, f.service.phone, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

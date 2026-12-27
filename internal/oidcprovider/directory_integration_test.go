@@ -5,7 +5,6 @@ package oidcprovider
 import (
 	"errors"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -26,7 +25,7 @@ func directoryLogin(t *testing.T, f *fixture) (string, string, string) {
 	return f.complete(page, memberID), verifier, memberID
 }
 
-func TestDirectoryOutageRetryAndReplayRevocation(t *testing.T) {
+func TestDirectoryLocalIssuanceAndReplayRevocation(t *testing.T) {
 	for _, kind := range []string{"code", "refresh"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newConfiguredFixture(t, true)
@@ -40,6 +39,11 @@ func TestDirectoryOutageRetryAndReplayRevocation(t *testing.T) {
 				request = func() reply { return f.refresh(exampleClientID, secret, "") }
 			}
 			provider.directoryError = errors.New("private directory diagnostic")
+			t.Cleanup(func() {
+				if provider.directoryCalls.Load() != 0 {
+					t.Error("issuance contacted DingTalk")
+				}
+			})
 			// Fresh authoritative evidence tolerates an outage without losing replay protection.
 			recovered := request()
 			if strings.Contains(recovered.body, "private directory diagnostic") {
@@ -71,7 +75,7 @@ func TestDirectoryOutageRetryAndReplayRevocation(t *testing.T) {
 	}
 }
 
-func TestLinkedPhoneDirectoryFallbackAndDefinitiveDenial(t *testing.T) {
+func TestLinkedPhoneUsesStoredEmployment(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	provider, apps := enableDingTalk(t, f, true)
 	app, err := apps.Inspect(t.Context(), f.member.OrganizationID)
@@ -104,12 +108,13 @@ func TestLinkedPhoneDirectoryFallbackAndDefinitiveDenial(t *testing.T) {
 	response := f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(response, 200)
 	tokens = jsonObject(t, response)
-	if f.signedClaims(tokens["id_token"].(string))["auth_time"] != original["auth_time"] || provider.directoryCalls.Load() != 2 {
-		t.Fatal("directory refresh reset authentication or skipped verification")
+	if f.signedClaims(tokens["id_token"].(string))["auth_time"] != original["auth_time"] || provider.directoryCalls.Load() != 0 {
+		t.Fatal("refresh changed authentication time or queried DingTalk")
 	}
-	provider.directoryError = dingtalk.ErrIdentityConflict
-	f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
-	provider.directoryError = dingtalk.ErrAuthorizationDenied
+	provider.authorizationError = dingtalk.ErrAuthorizationDenied
+	if _, err := apps.SynchronizeAuthorization(t.Context(), app.OrganizationID); err != nil {
+		t.Fatal(err)
+	}
 	response = f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(response, 200)
 	tokens = jsonObject(t, response)
@@ -117,16 +122,22 @@ func TestLinkedPhoneDirectoryFallbackAndDefinitiveDenial(t *testing.T) {
 	if err != nil || current.AuthorizationStatus != "revoked" {
 		t.Fatal("definitive current authorization denial was not retained", err)
 	}
-	// A stored application denial prevents further directory calls for the phone grant.
+	// A known application denial affects that method. The independent phone
+	// grant still requires current employment on the assigned authority.
 	calls := provider.directoryCalls.Load()
-	provider.directoryError = nil
+	provider.authorizationError = nil
 	response = f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(response, 200)
 	tokens = jsonObject(t, response)
 	f.status(f.userinfo(tokens["access_token"].(string)), 200)
-	if provider.directoryCalls.Load() != calls {
-		t.Fatal("phone grant depended on the revoked application")
+	if calls != 0 || provider.directoryCalls.Load() != 0 {
+		t.Fatal("unexpected upstream lookup")
 	}
+	if _, err := f.store.Database().Exec(t.Context(), "UPDATE member_auth_factor_bindings SET employment_confirmed_at=now()-interval '72 hours' WHERE provider_id=$1", app.ProviderID); err != nil {
+		t.Fatal(err)
+	}
+	f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
+	f.status(f.userinfo(tokens["access_token"].(string)), 401)
 }
 
 func TestDirectoryChecksPreserveIndependentGrants(t *testing.T) {
@@ -135,118 +146,175 @@ func TestDirectoryChecksPreserveIndependentGrants(t *testing.T) {
 	seedOIDCClient(t, f.store, config.Client{ID: attendanceClientID, SecretSHA256: config.SecretHash(f.secret),
 		RedirectURIs: []string{callback}, SubjectKind: "member", OrganizationID: f.member.OrganizationID, Refresh: true}, false)
 	code, verifier, member := directoryLogin(t, f)
-	provider.directoryBefore = func() {
-		if _, err := apps.SynchronizeAuthorization(t.Context(), f.member.OrganizationID); err != nil {
-			t.Error(err)
-		}
+	if _, err := apps.SynchronizeAuthorization(t.Context(), f.member.OrganizationID); err != nil {
+		t.Fatal(err)
 	}
 	first := f.exchange(exampleClientID, code, verifier)
 	f.status(first, 200)
 	renewed := f.refresh(exampleClientID, jsonObject(t, first)["refresh_token"].(string), "")
 	f.status(renewed, 200)
-	provider.directoryBefore = nil
 	page, proof := f.loginPage(attendanceClientID, "openid offline_access")
 	second := f.exchange(attendanceClientID, f.complete(page, member), proof)
 	f.status(second, 200)
 	other := jsonObject(t, second)["refresh_token"].(string)
 
-	// The second client finishes its own refresh during the first lookup.
+	// Both grants refresh independently of a provider outage.
+	provider.directoryError = dingtalk.ErrUnavailable
 	nested := make(chan reply, 1)
-	provider.directoryBefore = func() {
-		provider.directoryBefore = nil
-		nested <- f.refresh(attendanceClientID, other, "")
-	}
+	go func() { nested <- f.refresh(attendanceClientID, other, "") }()
 	outer := f.refresh(exampleClientID, jsonObject(t, renewed)["refresh_token"].(string), "")
-	f.status(outer, 200)
-	select {
-	case inner := <-nested:
-		f.status(inner, 200)
-		for _, result := range []reply{inner, outer} {
-			info := f.userinfo(jsonObject(t, result)["access_token"].(string))
-			f.status(info, 200)
-			if jsonObject(t, info)["sub"] != member {
-				t.Fatal("refresh changed the Member")
-			}
+	for _, result := range []reply{outer, <-nested} {
+		f.status(result, 200)
+		info := f.userinfo(jsonObject(t, result)["access_token"].(string))
+		f.status(info, 200)
+		if jsonObject(t, info)["sub"] != member {
+			t.Fatal("refresh changed the Member")
 		}
-	default:
-		t.Fatal("refresh skipped the directory lookup")
+	}
+	if provider.directoryCalls.Load() != 0 {
+		t.Fatal("unexpected upstream lookup")
 	}
 }
 
-func TestDirectoryObservationRejectsConcurrentInvalidation(t *testing.T) {
-	for _, kind := range []string{"organization lifecycle", "manual block cycle", "external departure cycle", "credential rotation", "reauthorization", "binding revocation"} {
+// Wait at the start of the issuance transaction. OIDC locks its client
+// first. Leave sessions free for departure processing to retire them.
+func duringIssuance(t *testing.T, f *fixture, protocol string, issue func() reply, change func()) reply {
+	t.Helper()
+	tx, err := f.store.Database().Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(t.Context())
+	query := "SELECT client_id FROM oidc_clients FOR UPDATE"
+	if protocol == "saml" {
+		query = "SELECT id FROM authentication_sessions FOR UPDATE"
+	}
+	if _, err := tx.Exec(t.Context(), query); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan reply, 1)
+	go func() { done <- issue() }()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting bool
+		if err := tx.QueryRow(t.Context(), "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1::int=ANY(pg_blocking_pids(pid)))", tx.Conn().PgConn().PID()).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("issuance did not reach transaction lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	change()
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return <-done
+}
+
+func TestDirectoryLocalEligibilityDuringRefresh(t *testing.T) {
+	for _, kind := range []string{"organization", "manual block", "departure", "credential rotation", "same authorization", "authorization denied", "binding revocation"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newConfiguredFixture(t, true)
 			provider, apps := enableDingTalk(t, f, false)
-			code, verifier, memberID := directoryLogin(t, f)
+			org := f.member.OrganizationID
+			code, verifier, member := directoryLogin(t, f)
 			first := f.exchange(exampleClientID, code, verifier)
 			f.status(first, 200)
 			secret := jsonObject(t, first)["refresh_token"].(string)
-			started, release := make(chan struct{}), make(chan struct{})
-			var once sync.Once
-			defer once.Do(func() { close(release) })
-			provider.directoryBefore = func() { close(started); <-release }
-			result := make(chan reply, 1)
-			go func() { result <- f.refresh(exampleClientID, secret, "") }()
-			select {
-			case <-started:
-			case <-time.After(10 * time.Second):
-				t.Fatal("directory request did not start")
+			ctx := t.Context()
+			response := duringIssuance(t, f, "oidc", func() reply { return f.refresh(exampleClientID, secret, "") }, func() {
+				var err error
+				switch kind {
+				case "organization":
+					status := "disabled"
+					_, err = f.store.UpdateOrganization(ctx, identity.OperatorPrincipal(), org, identity.OrganizationChange{Status: &status})
+				case "manual block":
+					blocked := true
+					_, err = f.store.UpdateMember(ctx, identity.OperatorPrincipal(), org, member, identity.MemberChange{ManualBlocked: &blocked})
+				case "departure":
+					provider.directoryError = dingtalk.ErrNotMember
+					_, err = f.directory.Reconcile(ctx, org)
+				case "credential rotation":
+					_, err = apps.Configure(ctx, identity.OperatorPrincipal(), org, identity.DingTalkApplicationInput{CorpID: "example-corp", ClientID: "example-client", ClientSecret: config.RandomSecret(), ExpectedRevision: 1})
+				case "same authorization", "authorization denied":
+					if kind == "authorization denied" {
+						provider.authorizationError = dingtalk.ErrAuthorizationDenied
+					}
+					_, err = apps.SynchronizeAuthorization(ctx, org)
+				case "binding revocation":
+					if _, err = f.store.Database().Exec(ctx, "UPDATE members SET authority_binding_id=NULL,authority_kind='local',eligibility_revision=eligibility_revision+1 WHERE id=$1", member); err != nil {
+						t.Fatal(err)
+					}
+					bindings, readErr := f.store.Bindings(ctx, org, member)
+					if readErr != nil || len(bindings) != 1 {
+						t.Fatal(readErr)
+					}
+					err = f.store.RevokeBinding(ctx, identity.OperatorPrincipal(), org, member, bindings[0].FactorID)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
+			want := int64(0)
+			if kind == "departure" {
+				want = 1
 			}
-			switch kind {
-			case "organization lifecycle":
-				for _, status := range []string{"disabled", "enabled"} {
-					if _, err := f.store.UpdateOrganization(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, identity.OrganizationChange{Status: &status}); err != nil {
-						t.Fatal(err)
-					}
-				}
-			case "manual block cycle":
-				for _, blocked := range []bool{true, false} {
-					if _, err := f.store.UpdateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, memberID, identity.MemberChange{ManualBlocked: &blocked}); err != nil {
-						t.Fatal(err)
-					}
-				}
-			case "external departure cycle":
-				for _, departed := range []bool{true, false} {
-					if _, err := f.store.SetExternalDeparture(t.Context(), f.member.OrganizationID, memberID, departed); err != nil {
-						t.Fatal(err)
-					}
-				}
-			case "credential rotation":
-				if _, err := apps.Configure(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, identity.DingTalkApplicationInput{CorpID: "example-corp", ClientID: "example-client", ClientSecret: config.RandomSecret(), ExpectedRevision: 1}); err != nil {
-					t.Fatal(err)
-				}
-			case "reauthorization":
-				provider.authorizationError = dingtalk.ErrAuthorizationDenied
-				if _, err := apps.SynchronizeAuthorization(t.Context(), f.member.OrganizationID); err != nil {
-					t.Fatal(err)
-				}
-				provider.authorizationError = nil
-				if _, err := apps.SynchronizeAuthorization(t.Context(), f.member.OrganizationID); err != nil {
-					t.Fatal(err)
-				}
-			case "binding revocation":
-				if _, err := f.store.Database().Exec(t.Context(), "UPDATE members SET authority_binding_id=NULL,authority_kind='local', eligibility_revision=eligibility_revision+1 WHERE id=$1", memberID); err != nil {
-					t.Fatal(err)
-				}
-				bindings, err := f.store.Bindings(t.Context(), f.member.OrganizationID, memberID)
-				if err != nil || len(bindings) != 1 {
-					t.Fatal(err)
-				}
-				if err := f.store.RevokeBinding(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, memberID, bindings[0].FactorID); err != nil {
-					t.Fatal(err)
-				}
+			if provider.directoryCalls.Load() != want {
+				t.Fatal("unexpected directory call")
 			}
-			once.Do(func() { close(release) })
-			response := <-result
+			if kind == "credential rotation" || kind == "same authorization" {
+				f.status(response, 200)
+				return
+			}
 			f.status(response, 400)
 			if jsonObject(t, response)["error"] != "invalid_grant" {
-				t.Fatal("stale observation issued tokens")
+				t.Fatal("invalid eligibility outcome")
 			}
-			var unchanged bool
-			if err := f.store.Database().QueryRow(t.Context(), "SELECT count(*)=1 AND bool_and(secret_hash=$1) FROM oidc_refresh_tokens", config.SecretHash(secret)).Scan(&unchanged); err != nil || !unchanged {
-				t.Fatal("rejected observation changed credentials", err)
+			var rotated bool
+			if err := f.store.Database().QueryRow(ctx, "SELECT EXISTS(SELECT FROM oidc_refresh_tokens WHERE secret_hash<>$1)", config.SecretHash(secret)).Scan(&rotated); err != nil || rotated {
+				t.Fatal("rejected refresh issued another credential", err)
 			}
 		})
+	}
+}
+
+func TestDirectoryMissedDepartureAtIssuance(t *testing.T) {
+	f := newConfiguredFixture(t, true)
+	provider, _ := enableDingTalk(t, f, false)
+	org := f.member.OrganizationID
+	code, verifier, member := directoryLogin(t, f)
+	read := func() time.Time {
+		var at time.Time
+		if err := f.store.Database().QueryRow(t.Context(), "SELECT employment_confirmed_at FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type='dingtalk'", member).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	at := read()
+	provider.directoryError = dingtalk.ErrNotMember
+	first := f.exchange(exampleClientID, code, verifier)
+	f.status(first, 200)
+	renewal := f.refresh(exampleClientID, jsonObject(t, first)["refresh_token"].(string), "")
+	f.status(renewal, 200)
+	tokens := jsonObject(t, renewal)
+	page, v := f.loginPage(exampleClientID, "openid offline_access")
+	pending := f.complete(page, member)
+	if !at.Equal(read()) || provider.directoryCalls.Load() != 0 {
+		t.Fatal("SSO or issuance renewed evidence")
+	}
+	response := duringIssuance(t, f, "oidc", func() reply { return f.exchange(exampleClientID, pending, v) }, func() {
+		if result, err := f.directory.Reconcile(t.Context(), org); err != nil || result.Departed != 1 {
+			t.Fatal(result, err)
+		}
+	})
+	f.status(response, 400)
+	f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
+	f.status(f.userinfo(tokens["access_token"].(string)), 401)
+	if provider.directoryCalls.Load() != 1 {
+		t.Fatal("issuance contacted the directory")
 	}
 }

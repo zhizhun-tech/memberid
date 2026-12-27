@@ -1,6 +1,6 @@
 # DingTalk authentication
 
-An enabled MemberID organization may configure multiple DingTalk applications without SMS, Members, or OIDC clients. Use the [organization identity provider directory](admin-portal.md#identity-providers) to add another application or edit an existing one. Interactive DingTalk login and verified Member admission are implemented. Explicit application-authorization synchronization, current employee-directory checks at token issuance, and periodic directory reconciliation are available. Outbound provider streams now persist membership event receipts and apply confirmed departures before acknowledging delivery.
+An enabled MemberID organization may configure multiple DingTalk applications without SMS, Members, or OIDC clients. Use the [organization identity provider directory](admin-portal.md#identity-providers) to add another application or edit an existing one. Interactive DingTalk login and verified Member admission are implemented. Explicit application-authorization synchronization, local employment checks at token issuance, and periodic directory reconciliation are available. Outbound provider streams now persist membership event receipts and apply confirmed departures before acknowledging delivery.
 
 ## Configure and inspect
 
@@ -136,25 +136,26 @@ Application checks also run as part of periodic reconciliation below. Provider s
 
 ## Current directory verification at token issuance
 
-The following checks remain in effect. The [accepted design for issuance](directory-synchronization.md#directory-checks-at-issuance) depends on successful background synchronization tests and a separate implementation.
+Code redemption, Refresh Token use, SSO reuse and SAML assertion issuance
+check [current MemberID state](directory-synchronization.md#directory-checks-at-issuance)
+without calling DingTalk. The issuance transaction checks eligibility
+even when the interactive sign-in adapter is disabled. A credential
+rotation or repeated confirmation that preserves eligibility leaves
+independent grants intact under [INV-003](invariants.md#inv-003).
 
-Authorization-code redemption and Refresh Token rotation recheck current membership for DingTalk-authenticated grants and for phone or password grants when DingTalk manages the Member. The [shared issuance path](directory-synchronization.md#what-a-request-checks) skips this lookup for Feishu authentication. A linked secondary DingTalk account cannot control a different method. The check obtains a fresh corporation application token and resolves the stored `unionId` without another browser authorization code. Both provider identifiers must still match the stored identity. A changed employee identifier requires a fresh verified login. Refresh cannot silently rebind the Member or update provider profile attributes.
+| Stored state | Effect on issuance |
+| --- | --- |
+| Directory unavailable or an inconclusive lookup | Keep the last evidence. Enforce the [72-hour limit](member-lifecycle.md#time-and-detection) on the authoritative binding. |
+| DingTalk application authorization revoked | Deny this method. Independent methods still require current employment if DingTalk is authoritative. |
+| Departure from a secondary binding | Deny the affected method and dependent grants. |
+| Authoritative departure or administrative suspension | Deny all methods for the Member. |
 
-| Current observation | Phone-authenticated grant | DingTalk-authenticated grant |
-| --- | --- | --- |
-| Matching internal employee | Eligible, subject to all other checks | Eligible, subject to all other checks |
-| Timeout, unknown failure, or unavailable directory visibility | Require current employment evidence if authoritative | Tolerate only for an authority with confirmation less than 72 hours old |
-| Unreadable local provider credentials | Retain otherwise valid local eligibility | Return `server_error`; issue no tokens |
-| Explicit external contact or conflicting identity | Return `invalid_grant` | Return `invalid_grant` |
-| Confirmed application-authorization denial | Record revocation and retain otherwise valid local eligibility | Record revocation and return `invalid_grant` |
-
-Phone Members without an active DingTalk binding, including an explicit prebinding that has not yet admitted an external identity, do not require a directory lookup. Factor-only phone registration is also independent. A known revoked application is skipped for phone-based issuance. Disabling interactive DingTalk login does not disable these checks for existing linked Members.
-
-Provider I/O has a total 15-second deadline and occurs before the token transaction. The OIDC or SAML issuance transaction rechecks the organization lifecycle, Member eligibility, application configuration and last revocation, binding, factor and provider identifiers. Repeated confirmation of active authorization or the same employment preserves issuance under [INV-003](invariants.md#inv-003). Revocation followed by recovery, disable/re-enable and block/unblock cycles still invalidate earlier observations. After upstream application revocation, phone-based issuance still requires current evidence for any external authority. Directory verification does not create an authentication credential, reset `auth_time`, or extend the original absolute grant deadline.
-
-An unavailable lookup that blocks issuance leaves a first-use code unconsumed and creates no new RT. Code replay still revokes the issued grant during an outage. A valid RT can be reused when current directory evidence allows it. UserInfo, introspection, and management eligibility use stored facts rather than calling the provider for every read. Previously issued offline JWTs remain usable until their expiry.
-
-Automated tests cover phone fallback, definitive denial, directory-only transport, bounded observation lifetime, code replay revocation and repeated eligible refresh during outages, and concurrent changes to organization, Member, binding, application credentials, and authorization observations. These tests simulate DingTalk; they are not live provider acceptance.
+Fresh external sign-in and linking still require verified provider
+responses. Refresh cannot rebind an identity, advance the employment
+timestamp, reset `auth_time` or extend an absolute deadline. The
+[missed-event example](directory-synchronization.md#access-after-departure)
+shows when an offline token can outlive detection. Watch [worker
+coverage](directory-synchronization.md#operations-and-capacity) after upgrading.
 
 ## Periodic reconciliation
 
@@ -212,4 +213,4 @@ Per-Member provider timestamps order membership events; older events cannot over
 
 These fresh checks reuse the regular reconciliation path. Unknown failures leave stored evidence untouched and are retried on a later notification, reconnect, explicit command, or periodic pass. Restart and lost in-memory notifications are covered by the complete startup and periodic passes; there is no separate durable job queue to drain. Unsupported event types are acknowledged and ignored. Unknown employee identifiers never provision identities or match Members by contact information.
 
-Tests exercise actual local TLS/WebSocket framing with a simulated provider, disposable PostgreSQL receipts, concurrent delivery, conflicting replays, timestamp ordering, identity isolation, stale admissions and token observations, credential rotation, lifecycle changes, reconnect, and leader handoff. This is not live DingTalk provider acceptance. GitLab and other relying-party acceptance remain separate checks.
+Tests exercise actual local TLS/WebSocket framing with a simulated provider, disposable PostgreSQL receipts, concurrent delivery, conflicting replays, timestamp ordering, identity isolation, stale admissions and concurrent issuance, credential rotation, lifecycle changes, reconnect, and leader handoff. This is not live DingTalk provider acceptance. GitLab and other relying-party acceptance remain separate checks.

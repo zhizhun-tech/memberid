@@ -30,7 +30,6 @@ type Service struct {
 	phone         *identity.PhoneVerifier
 	dingtalk      *identity.DingTalkVerifier
 	feishu        *identity.FeishuApplications
-	directory     *identity.DingTalkDirectory
 	protocol      *op.Provider
 	storage       *storage
 	now           func() time.Time
@@ -44,8 +43,8 @@ type Service struct {
 
 type browserKey struct{}
 
-func New(configuration *config.Loaded, store *identity.Store, phone *identity.PhoneVerifier, dingtalk *identity.DingTalkVerifier, directory *identity.DingTalkDirectory, feishu *identity.FeishuApplications) (*Service, error) {
-	if configuration == nil || store == nil || dingtalk != nil && directory == nil || configuration.SigningKey == nil || len(configuration.PublicKeys) == 0 {
+func New(configuration *config.Loaded, store *identity.Store, phone *identity.PhoneVerifier, dingtalk *identity.DingTalkVerifier, feishu *identity.FeishuApplications) (*Service, error) {
+	if configuration == nil || store == nil || configuration.SigningKey == nil || len(configuration.PublicKeys) == 0 {
 		return nil, errors.New("OIDC requires a configured store and signing keys")
 	}
 	if err := configuration.Installation.Validate(); err != nil {
@@ -56,7 +55,7 @@ func New(configuration *config.Loaded, store *identity.Store, phone *identity.Ph
 	}
 	service := &Service{
 		loginMinutes:  configuration.LoginTimeoutMinutes.WithDefaults(),
-		configuration: configuration, store: store, phone: phone, dingtalk: dingtalk, feishu: feishu, directory: directory,
+		configuration: configuration, store: store, phone: phone, dingtalk: dingtalk, feishu: feishu,
 		now: time.Now, passwordWork: make(chan struct{}, 4),
 		browserSSOLifetime: 90 * 24 * time.Hour,
 	}

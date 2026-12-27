@@ -928,12 +928,12 @@ func TestSAMLCompletionBoundaries(t *testing.T) {
 }
 
 func TestSAMLExpiryDuringCompletion(t *testing.T) {
-	for _, delay := range []string{"directory", "row lock"} {
+	for _, delay := range []string{"before submission", "row lock"} {
 		for _, expiry := range []string{"request", "session", "absolute session"} {
 			t.Run(delay+"/"+expiry, func(t *testing.T) {
 				f := newConfiguredFixture(t, true)
 				sp := enableSAML(t, f)
-				provider, _ := enableDingTalk(t, f, false)
+				enableDingTalk(t, f, false)
 				_, _, memberID := directoryLogin(t, f)
 				page := samlPage(t, f, sp)
 				var elapsed atomic.Int64
@@ -956,8 +956,8 @@ func TestSAMLExpiryDuringCompletion(t *testing.T) {
 				complete := func() reply {
 					return f.submit(page.body, "continue", url.Values{"member": {memberID}, "consent": {"yes"}})
 				}
-				if delay == "directory" {
-					provider.directoryBefore = advance
+				if delay == "before submission" {
+					advance()
 					result = complete()
 				} else {
 					tx, err := f.store.Database().Begin(t.Context())

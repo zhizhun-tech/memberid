@@ -108,7 +108,7 @@ func newDirectoryReader(t *testing.T, a *applicationAPI) directoryReader {
 	server := httptest.NewUnstartedServer(nil)
 	cfg := *a.service.configuration
 	cfg.Issuer = "https://" + server.Listener.Addr().String()
-	provider, err := New(&cfg, a.service.store, nil, nil, nil, nil)
+	provider, err := New(&cfg, a.service.store, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

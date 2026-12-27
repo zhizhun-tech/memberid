@@ -45,6 +45,7 @@ func (s *testSender) Send(_ context.Context, _, code string, _ int) error {
 func (s *testSender) latest() string { s.mu.Lock(); defer s.mu.Unlock(); return s.code }
 
 type fixture struct {
+	directory           *identity.DingTalkDirectory
 	consoleID           string
 	portalClientID      string
 	managementAPI       *httptest.Server
@@ -172,7 +173,7 @@ func newServiceFixture(t *testing.T, refreshEnabled bool, initialize func(contex
 			t.Log("CREATEROLE unavailable, running the original protocol checks with the fixture owner")
 		}
 	}
-	service, err := New(configuration, issuerStore, nil, nil, nil, nil)
+	service, err := New(configuration, issuerStore, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -669,7 +670,7 @@ func (f *fixture) restartWithSigningKeyRollover() jose.JSONWebKeySet {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replacement, err := New(&configuration, f.store, f.service.phone, nil, nil, nil)
+	replacement, err := New(&configuration, f.store, f.service.phone, nil, nil)
 	if err != nil {
 		listener.Close()
 		t.Fatal(err)

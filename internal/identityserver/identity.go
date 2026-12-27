@@ -104,7 +104,7 @@ func Open(ctx context.Context, installation string) (http.Handler, func(), error
 			return nil, nil, err
 		}
 	}
-	provider, err := oidcprovider.New(loaded, store, phone, dingTalkVerifier, directoryVerifier, feishuApps)
+	provider, err := oidcprovider.New(loaded, store, phone, dingTalkVerifier, feishuApps)
 	if err != nil {
 		store.Close()
 		return nil, nil, err

@@ -241,7 +241,7 @@ func TestContinuingReplicasAndRotation(t *testing.T) {
 		return c.continuingRequest(policy, f.member.ID, f.target.ResourceURI, "read", "backend", map[string]any{"jti": jti})
 	}
 	old := f.redeemContinuing(request(f.host, newID()), "")
-	other, err := New(f.service.configuration, f.store, f.service.phone, nil, nil, nil)
+	other, err := New(f.service.configuration, f.store, f.service.phone, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

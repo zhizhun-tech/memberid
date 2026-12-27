@@ -34,7 +34,7 @@ func TestFirefoxPasswordManager(t *testing.T) {
 	settings := *f.service.configuration
 	settings.Issuer = fmt.Sprintf("https://passwords.localhost:%d", listener.Addr().(*net.TCPAddr).Port)
 	settings.IssuerValidation.AllowLoopbackHTTP = false
-	handler, err := New(&settings, f.store, nil, nil, nil, nil)
+	handler, err := New(&settings, f.store, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -207,7 +207,7 @@ func TestAPIScopeSelectionCorrection(t *testing.T) {
 	old, refresh := f.selectToken(issue(), r.ResourceURI, "", read+" "+write)
 	for _, observation := range []error{dingtalk.ErrNotMember, nil} {
 		provider.directoryError = observation
-		if _, err := f.service.directory.Reconcile(ctx, org); err != nil {
+		if _, err := f.directory.Reconcile(ctx, org); err != nil {
 			t.Fatal(err)
 		}
 	}

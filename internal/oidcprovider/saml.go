@@ -105,11 +105,6 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 	}
 	r = samlprovider.WithNonce(r)
 	authenticated := status == ""
-	var observation *identity.DingTalkDirectoryObservation
-	var observationErr error
-	if status == "" {
-		observation, observationErr = service.storage.observeDirectory(r.Context(), &request.grant)
-	}
 	use := browserUse{w: w, r: r}
 	var body []byte
 	var acs string
@@ -170,14 +165,6 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 			if err := checkAuthentication(r.Context(), tx, request, request.Verification.Factor); err != nil {
 				return err
 			}
-			if observationErr != nil {
-				return observationErr
-			}
-			if observation != nil {
-				if err := observation.Validate(r.Context(), tx); err != nil {
-					return err
-				}
-			}
 			binding, err := identity.LockSAMLMemberEvidence(r.Context(), tx, request.OrganizationID, request.MemberID, request.FactorID)
 			if err != nil {
 				return err
@@ -223,7 +210,7 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 				}
 			}
 		}
-		// External observations and row-lock waits must not freeze the validity
+		// Row-lock waits must not freeze the validity
 		// window. Recheck locked state against the signing time, including errors.
 		now = service.now()
 		if !requestExpiry.After(now) || authenticated && !auth.ExpiresAt.After(now) {
@@ -253,13 +240,11 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 		} else {
 			event := samlEventContext(r, request)
 			event.Type = "saml.assertion.issue"
-			// Keep identity denials distinct from provider/backend failures. Use
+			// Keep identity denials distinct from backend failures. Use
 			// the shared commit classifier without translating through OIDC errors.
 			event = operationResult(event, err, commitReady)
 			if errors.Is(err, identity.ErrConflict) {
 				event.Outcome, event.ReasonCode = "rejected", "ineligible"
-			} else if errors.Is(err, identity.ErrProviderUnavailable) {
-				event.ReasonCode = "providerUnavailable"
 			}
 			service.events.Offer(event)
 		}

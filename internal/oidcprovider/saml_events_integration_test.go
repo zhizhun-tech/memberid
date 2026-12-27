@@ -40,7 +40,7 @@ func TestSAMLIssuanceEventBoundaries(t *testing.T) {
 				s.ding.directoryError = errors.New("private provider diagnostic")
 			}
 			result := s.completeSAML(page)
-			succeeded := mode == "success" || mode == "audit failed"
+			succeeded := mode == "success" || mode == "audit failed" || mode == "provider unavailable"
 			if strings.Contains(result.body, "SAMLResponse") != succeeded {
 				t.Fatal("unexpected assertion delivery", result.status)
 			}
@@ -68,7 +68,9 @@ func TestSAMLIssuanceEventBoundaries(t *testing.T) {
 				outcome, reason = "rejected", "ineligible"
 			}
 			if mode == "provider unavailable" {
-				reason = "providerUnavailable"
+				if s.ding.directoryCalls.Load() != 0 {
+					t.Fatal("SAML contacted unavailable directory")
+				}
 			}
 			if event.Type != "saml.assertion.issue" || event.Outcome != outcome || event.ReasonCode != reason {
 				t.Fatal("incorrect issuance outcome", event.Type, event.Outcome, event.ReasonCode)
@@ -76,7 +78,11 @@ func TestSAMLIssuanceEventBoundaries(t *testing.T) {
 			if event.OrganizationID != s.member.OrganizationID || event.MemberID != s.member.ID || event.FactorID != s.factors[method] || event.SessionID == "" || event.ClientID != s.sp.ID || event.InteractionID == "" || event.RequestID == "" || event.GrantID != "" {
 				t.Fatal("missing or invented SAML context")
 			}
-			if succeeded && (event.Actor != (authevent.Actor{Kind: "member", ID: s.member.ID}) || event.Method != "sms" || event.BindingID == "") {
+			wantMethod := "sms"
+			if method == "dingtalk" {
+				wantMethod = "dingtalk"
+			}
+			if succeeded && (event.Actor != (authevent.Actor{Kind: "member", ID: s.member.ID}) || event.Method != wantMethod || event.BindingID == "") {
 				t.Fatal("missing established authentication context")
 			}
 			assertEventRedaction(t, events, s.password, hidden(t, page.body, "csrf"), "private database diagnostic", "private provider diagnostic", "https://untrusted.example.test/not-a-redirect")

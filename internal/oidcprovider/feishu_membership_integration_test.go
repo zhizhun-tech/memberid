@@ -527,40 +527,12 @@ func TestFeishuDepartureDuringFinalIssuance(t *testing.T) {
 					issue = func() reply { return f.refresh(exampleClientID, token, "") }
 				}
 			}
-			tx, err := f.store.Database().Begin(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer tx.Rollback(t.Context())
-			// Hold the session row so issuance passes its initial reads and then
-			// waits at the final transaction while reconciliation commits.
-			if _, err := tx.Exec(t.Context(), "SELECT id FROM authentication_sessions FOR UPDATE"); err != nil {
-				t.Fatal(err)
-			}
-			done := make(chan reply, 1)
-			go func() { done <- issue() }()
-			deadline := time.Now().Add(10 * time.Second)
-			for {
-				var waiting bool
-				if err := f.store.Database().QueryRow(t.Context(), "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock')").Scan(&waiting); err != nil {
+			result := duringIssuance(t, f, protocol, issue, func() {
+				provider.membershipDeparted.Store(true)
+				if _, err := f.service.feishu.ReconcileMemberships(t.Context()); err != nil {
 					t.Fatal(err)
 				}
-				if waiting {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("issuance did not reach the session transaction")
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
-			provider.membershipDeparted.Store(true)
-			if _, err := f.service.feishu.ReconcileMemberships(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			if err := tx.Commit(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			result := <-done
+			})
 			if protocol == "saml" {
 				if strings.Contains(result.body, "SAMLResponse") {
 					t.Fatal("in-flight SAML issuance bypassed departure")

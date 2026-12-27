@@ -1132,14 +1132,14 @@ Member is a platform or organization administrator. Applications authorize their
 own business operations. The MemberID management service checks management
 authority [on the server](authorization-boundaries.md).
 
-Current organization, Member, factor, and binding eligibility is checked during code issuance/redemption, refresh, and online UserInfo/introspection. Code redemption and refresh can also perform [current DingTalk verification](dingtalk.md#current-directory-verification-at-token-issuance) for DingTalk authentication or for phone and password authentication when DingTalk manages the Member. See [directory checks by operation](directory-synchronization.md#what-a-request-checks) for Feishu and other paths. An authorization code is bound to its client, redirect URI, PKCE verifier, and browser transaction. It expires at the earlier of the browser deadline and the [code deadline](../internal/oidcprovider/storage.go#L241-L243) (ten minutes after issuance by default). It may be redeemed once. A detected valid code replay revokes the resulting grant, including concurrent duplicate redemption. A failed client or PKCE check does not consume another client's legitimate code.
+Current organization, Member, factor, and binding eligibility is checked during code issuance/redemption, refresh, and online UserInfo/introspection. Code redemption and refresh check [stored directory eligibility](directory-synchronization.md#what-a-request-checks) in the issuance transaction. Neither contacts DingTalk or Feishu or renews employment evidence. An authorization code is bound to its client, redirect URI, PKCE verifier, and browser transaction. It expires at the earlier of the browser deadline and the [code deadline](../internal/oidcprovider/storage.go#L241-L243) (ten minutes after issuance by default). It may be redeemed once. A detected valid code replay revokes the resulting grant, including concurrent duplicate redemption. A failed client or PKCE check does not consume another client's legitimate code.
 
 ## Lifetimes, revocation, and logout
 
 See [access after departure](directory-synchronization.md#access-after-departure)
 for how detection delay and the remaining lifetime of an offline JWT can
-add up. The [accepted change to directory checks](directory-synchronization.md#directory-checks-at-issuance)
-awaits verification of background synchronization and separate implementation.
+add up. A committed restriction applies to the next affected online check.
+Renewal retains the original authentication time.
 
 [Authorization transactions](../internal/oidcprovider/storage.go#L144) expire after 30 minutes by default. See [login timeouts](login-timeouts.md) for per-installation settings and the optional `memberid_cli_login_timeout_minutes` discovery field. The issuer applies the following ceilings to newly issued tokens. The recipient and access path determine the limit. There are no client, organization or scope overrides.
 

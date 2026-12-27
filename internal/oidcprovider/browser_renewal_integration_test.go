@@ -88,7 +88,7 @@ func TestRollingBrowserSignIn(t *testing.T) {
 		t.Fatal("unrelated grant changed", err)
 	}
 	requireAuthorizationError(t, f.silentSignIn("openid", url.Values{"max_age": {"3600"}}), "login_required")
-	replica, err := New(f.service.configuration, f.store, f.service.phone, nil, nil, nil)
+	replica, err := New(f.service.configuration, f.store, f.service.phone, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -55,10 +55,11 @@ func TestDirectoryEventsPersistBeforeSuccessAndPreserveBlocks(t *testing.T) {
 	if err := restarted.acceptDirectoryEvent(t.Context(), app, event); !errors.Is(err, ErrConflict) {
 		t.Fatal("conflicting event ID accepted", err)
 	}
-	if _, err := directory.Observe(t.Context(), app.OrganizationID, member.ID, "phone"); !errors.Is(err, ErrIneligible) {
-		t.Fatal("phone login ignored departure", err)
+	snap, err := readDirectorySnapshot(t.Context(), store.pool, app.OrganizationID, member.ID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := directory.Observe(t.Context(), app.OrganizationID, member.ID, "dingtalk"); !errors.Is(err, ErrIneligible) {
+	if e, err := store.Eligibility(t.Context(), app.OrganizationID, member.ID, snap.factorID, "dingtalk"); err != nil || e.Eligible {
 		t.Fatal("DingTalk login ignored departure", err)
 	}
 }
@@ -161,7 +162,7 @@ func TestDirectoryEventInvalidInputAndStaleConnectionRollback(t *testing.T) {
 }
 
 func TestDirectoryEventsFenceInFlightChecksAndAdmissions(t *testing.T) {
-	for _, kind := range []string{"reconcile", "observation", "login", "first admission"} {
+	for _, kind := range []string{"reconcile", "phone", "login", "first admission"} {
 		t.Run(kind, func(t *testing.T) {
 			store, _, directory, verifier, app, member := reconciliationFixture(t)
 			event := directoryEvent(app, "leave", "user_leave_org", time.Now().UnixMilli())
@@ -181,14 +182,14 @@ func TestDirectoryEventsFenceInFlightChecksAndAdmissions(t *testing.T) {
 				if !errors.Is(err, ErrSynchronizationIncomplete) || result.Conflicts != 1 {
 					t.Fatal("lookup overwrote departure", err)
 				}
-			case "observation":
-				observed, err := directory.Observe(t.Context(), app.OrganizationID, member.ID, "phone")
-				if err != nil {
+			case "phone":
+				phone := boundPhone(t, store, app.OrganizationID, member.ID, "+12025550103")
+				if _, err := MemberEvidence(t.Context(), store.pool, phone.ID, member.ID, app.OrganizationID); err != nil {
 					t.Fatal(err)
 				}
 				leave()
-				if err := observed.Validate(t.Context(), store.pool); !errors.Is(err, ErrIneligible) {
-					t.Fatal("observation survived departure", err)
+				if _, err := MemberEvidence(t.Context(), store.pool, phone.ID, member.ID, app.OrganizationID); err == nil {
+					t.Fatal("phone access survived authoritative departure")
 				}
 			case "login", "first admission":
 				if kind == "first admission" {
@@ -258,7 +259,7 @@ func TestDirectoryEventsDoNotProvisionOrCrossBindings(t *testing.T) {
 
 func TestDirectoryDepartureWaitsForIssuanceTransaction(t *testing.T) {
 	store, _, directory, _, app, member := reconciliationFixture(t)
-	observation, err := directory.Observe(t.Context(), app.OrganizationID, member.ID, "phone")
+	snap, err := readDirectorySnapshot(t.Context(), store.pool, app.OrganizationID, member.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +268,7 @@ func TestDirectoryDepartureWaitsForIssuanceTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer transaction.Rollback(context.Background())
-	if err := observation.Validate(t.Context(), transaction); err != nil {
+	if _, err := LockSAMLMemberEvidence(t.Context(), transaction, app.OrganizationID, member.ID, snap.factorID); err != nil {
 		t.Fatal(err)
 	}
 	// A deadline proves that acceptance cannot acknowledge a departure while an
@@ -284,7 +285,7 @@ func TestDirectoryDepartureWaitsForIssuanceTransaction(t *testing.T) {
 	if err := directory.acceptDirectoryEvent(t.Context(), app, event); err != nil {
 		t.Fatal("event failed after issuance completed", err)
 	}
-	if err := observation.Validate(t.Context(), store.pool); !errors.Is(err, ErrIneligible) {
+	if _, err := MemberEvidence(t.Context(), store.pool, snap.factorID, member.ID, app.OrganizationID); err == nil {
 		t.Fatal("subsequent issuance ignored departure", err)
 	}
 }
