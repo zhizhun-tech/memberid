@@ -15,6 +15,10 @@ import (
 // acceptDirectoryEvent runs only for a configured outbound provider stream. It
 // commits both the replay receipt and a departure before the stream acknowledges.
 func (directory *DingTalkDirectory) acceptDirectoryEvent(ctx context.Context, stream DingTalkApplication, event dingtalk.DirectoryEvent) error {
+	return directory.commitDirectoryEvent(ctx, stream, event, nil)
+}
+
+func (directory *DingTalkDirectory) commitDirectoryEvent(ctx context.Context, stream DingTalkApplication, event dingtalk.DirectoryEvent, changed *[]string) error {
 	if !validText(event.ID, 512) || event.CorpID != stream.CorpID || event.BornTime <= 0 || event.BornTime > directory.now().Add(5*time.Minute).UnixMilli() || len(event.UserIDs) == 0 || len(event.UserIDs) > 1000 {
 		return ErrInvalid
 	}
@@ -102,6 +106,9 @@ func (directory *DingTalkDirectory) acceptDirectoryEvent(ctx context.Context, st
 		bindings, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil {
 			return err
+		}
+		if changed != nil && !departed {
+			*changed = bindings
 		}
 		for _, binding := range bindings {
 			if departed {

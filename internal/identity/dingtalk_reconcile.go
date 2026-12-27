@@ -28,78 +28,149 @@ func (directory *DingTalkDirectory) Reconcile(ctx context.Context, organizationI
 }
 
 func (directory *DingTalkDirectory) ReconcileSource(ctx context.Context, organizationID, providerID string) (DingTalkReconciliation, error) {
-	return directory.reconcileSource(ctx, organizationID, providerID, nil)
+	scan := dingTalkScan{organization: organizationID, provider: providerID}
+	for directory.nextPage(ctx, &scan) {
+	}
+	return scan.result, scan.err
 }
 
-func (directory *DingTalkDirectory) reconcileSource(ctx context.Context, organizationID, providerID string, members *SynchronizationReport) (DingTalkReconciliation, error) {
-	var result DingTalkReconciliation
-	app, err := directory.applications.SynchronizeSource(ctx, organizationID, providerID)
-	if err != nil {
-		return result, err
-	}
-	result.Application = app
-	if !app.Enabled || app.AuthorizationStatus == "revoked" {
-		return result, nil
-	}
-	credentials, err := directory.applications.loadSource(ctx, organizationID, app.ProviderID)
-	if err != nil {
-		return result, err
-	}
-	if credentials.Revision != app.Revision || credentials.AuthorizationRevision != app.AuthorizationRevision {
-		return result, ErrConflict
-	}
-	after := ""
-	for {
-		rows, err := directory.applications.store.pool.Query(ctx, `SELECT i.member_id FROM dingtalk_identities i
- JOIN member_auth_factor_bindings b ON b.member_id=i.member_id AND b.factor_type='dingtalk' AND b.status='active'
- WHERE i.provider_id=$1 AND i.member_id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid) ORDER BY i.member_id LIMIT 100`, app.ProviderID, OptionalKey[Member](after))
+// One cursor per source. A nil target list covers an unknown gap or a
+// periodic scan. A Stream change carries only affected bindings.
+type dingTalkScan struct {
+	organization, provider, after string
+	targets                       []string
+	start                         string
+	wrapped                       bool
+	stream                        bool
+	result                        DingTalkReconciliation
+	report                        SynchronizationReport
+	err                           error
+}
+
+func (directory *DingTalkDirectory) nextPage(ctx context.Context, scan *dingTalkScan) bool {
+	more, err := directory.dingTalkPage(ctx, scan)
+	scan.err = err
+	if directory.background != nil && !scan.stream && (scan.after != "" || scan.wrapped) && !more {
+		// Rotate after a failed lookup so an unavailable employee cannot
+		// keep later bindings out of every periodic pass.
+		source := directory.background.source(scan.provider)
 		if err != nil {
-			return result, err
+			source.resume = scan.after
+		} else {
+			source.resume = ""
 		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[MemberID])
-		if err != nil {
-			return result, err
+	}
+	if err != nil {
+		return false
+	}
+	if !more && (scan.result.Unavailable > 0 || scan.result.Conflicts > 0) {
+		scan.err = ErrSynchronizationIncomplete
+	}
+	return more
+}
+
+func (directory *DingTalkDirectory) dingTalkPage(ctx context.Context, scan *dingTalkScan) (bool, error) {
+	result := &scan.result
+	if scan.after == "" && !scan.stream && !scan.wrapped {
+		err := directory.background.check(ctx, scan.provider, func(call context.Context) error {
+			app, err := directory.applications.SynchronizeSource(call, scan.organization, scan.provider)
+			result.Application = app
+			return err
+		})
+		if err != nil || !result.Application.Enabled || result.Application.AuthorizationStatus == "revoked" {
+			return false, err
 		}
-		if len(ids) == 0 {
-			break
+		scan.provider = result.Application.ProviderID
+		if directory.background != nil {
+			scan.start = directory.background.source(scan.provider).resume
+			scan.after = scan.start
 		}
-		for _, key := range ids {
-			id := key.String()
+	}
+	credentials, ids, err := directory.readPage(ctx, scan)
+	if err != nil {
+		return false, err
+	}
+	app := result.Application
+	for _, key := range ids {
+		id := key.String()
+		var departed bool
+		err := directory.background.check(ctx, app.ProviderID, func(call context.Context) error {
 			result.Checked++
-			departed, err := directory.reconcileMember(ctx, credentials, id)
-			switch {
-			case ctx.Err() != nil:
-				return result, ctx.Err()
-			case errors.Is(err, dingtalk.ErrAuthorizationDenied):
-				current, inspectErr := directory.applications.InspectSource(ctx, organizationID, app.ProviderID)
-				if inspectErr != nil {
-					return result, inspectErr
-				}
-				result.Application = current
-				if current.AuthorizationStatus != "revoked" {
-					return result, ErrConflict
-				}
-				return result, nil
-			case errors.Is(err, ErrProviderUnavailable):
-				members.record(err, "upstream_unavailable")
-				result.Unavailable++
-			case errors.Is(err, ErrConflict) || errors.Is(err, ErrIneligible):
-				members.record(err, "stale_state")
-				result.Conflicts++
-			case err != nil:
-				return result, err
-			case departed:
-				result.Departed++
-			default:
-				result.Present++
+			var checkErr error
+			departed, checkErr = directory.reconcileMember(call, credentials, id)
+			return checkErr
+		})
+		switch {
+		case ctx.Err() != nil:
+			return false, ctx.Err()
+		case errors.Is(err, dingtalk.ErrAuthorizationDenied):
+			current, inspectErr := directory.applications.InspectSource(ctx, scan.organization, app.ProviderID)
+			if inspectErr != nil {
+				return false, inspectErr
 			}
-			after = id
+			result.Application = current
+			if current.AuthorizationStatus != "revoked" {
+				return false, ErrConflict
+			}
+			return false, nil
+		case errors.Is(err, ErrProviderUnavailable):
+			scan.report.record(err, "upstream_unavailable")
+			result.Unavailable++
+		case errors.Is(err, ErrConflict) || errors.Is(err, ErrIneligible):
+			scan.report.record(err, "stale_state")
+			result.Conflicts++
+		case err != nil:
+			return false, err
+		case departed:
+			result.Departed++
+		default:
+			result.Present++
 		}
+		scan.after = id
 	}
-	if result.Unavailable > 0 || result.Conflicts > 0 {
-		return result, ErrSynchronizationIncomplete
+	if len(ids) < sourcePageSize && scan.start != "" && !scan.wrapped {
+		scan.wrapped = true
+		scan.after = ""
+		return true, nil
 	}
-	return result, nil
+	return len(ids) == sourcePageSize, nil
+}
+
+// Bound page reads across simultaneous reconnects. Release the slot
+// before waiting for provider quota or starting a membership check.
+func (directory *DingTalkDirectory) readPage(ctx context.Context, scan *dingTalkScan) (DingTalkCredentials, []MemberID, error) {
+	if err := directory.background.acquire(ctx); err != nil {
+		return DingTalkCredentials{}, nil, err
+	}
+	defer directory.background.release()
+	result := &scan.result
+	credentials, err := directory.applications.loadSource(ctx, scan.organization, scan.provider)
+	if err != nil {
+		return DingTalkCredentials{}, nil, err
+	}
+	if scan.stream && scan.after == "" {
+		result.Application = credentials.DingTalkApplication
+	}
+	app := result.Application
+	if !credentials.Enabled || credentials.AuthorizationStatus != "active" || credentials.Revision != app.Revision || credentials.lastRevocationRevision != app.lastRevocationRevision || (!scan.stream && credentials.AuthorizationRevision != app.AuthorizationRevision) {
+		return DingTalkCredentials{}, nil, ErrConflict
+	}
+	var upper string
+	if scan.wrapped {
+		upper = scan.start
+	}
+
+	rows, err := directory.applications.store.pool.Query(ctx, `SELECT i.member_id FROM dingtalk_identities i
+ JOIN member_auth_factor_bindings b ON b.member_id=i.member_id AND b.provider_id=i.provider_id AND b.factor_type='dingtalk' AND b.status='active'
+ WHERE i.provider_id=$1 AND i.member_id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid)
+ AND ($5::uuid IS NULL OR i.member_id<=$5)
+ AND ($3::text[] IS NULL OR b.id=ANY($3::text[]::uuid[]))
+ ORDER BY i.member_id LIMIT $4`, app.ProviderID, OptionalKey[Member](scan.after), scan.targets, sourcePageSize, OptionalKey[Member](upper))
+	if err != nil {
+		return DingTalkCredentials{}, nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[MemberID])
+	return credentials, ids, err
 }
 
 func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app DingTalkCredentials, memberID string) (bool, error) {

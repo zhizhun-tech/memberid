@@ -174,52 +174,105 @@ func (apps *FeishuApplications) ReconcileMemberships(ctx context.Context) (Feish
 
 func (apps *FeishuApplications) reconcileMemberships(ctx context.Context, report *SynchronizationReport) (FeishuReconciliation, error) {
 	var result FeishuReconciliation
-	rows, err := apps.store.pool.Query(ctx, `SELECT b.id::text
+	// Order by the oldest attempt within each source. Take one binding
+	// per source before a second from any source. The persisted attempt
+	// timestamp breaks ties across batches and survives ownership changes.
+	rows, err := apps.store.pool.Query(ctx, `SELECT b.provider_id::text,b.id::text
  FROM member_auth_factor_bindings b
  JOIN authentication_factors f ON f.id=b.authentication_factor_id AND f.type='feishu' AND f.status='active'
  JOIN organizations o ON o.id=b.organization_id AND o.status='enabled'
  JOIN feishu_applications a ON a.organization_id=o.id AND a.provider_id=f.provider_id AND a.enabled AND a.authorization_status='active'
  LEFT JOIN feishu_memberships fm ON fm.binding_id=b.id
  WHERE b.factor_type='feishu' AND b.status='active'
- ORDER BY fm.attempted_at NULLS FIRST,b.id LIMIT $1`, FeishuMembershipBatchSize)
+ ORDER BY coalesce(b.provider_id=ANY($2::text[]::uuid[]),false),
+ row_number() OVER(PARTITION BY b.provider_id ORDER BY fm.attempted_at NULLS FIRST,b.id),
+ fm.attempted_at NULLS FIRST,b.id LIMIT $1`, FeishuMembershipBatchSize, apps.background.deferredSources())
 	if err != nil {
 		return result, err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
+	type source struct {
+		provider string
+		ids      []string
+		result   SynchronizationReport
+	}
+	var sources []source
+	byProvider := make(map[string]int)
+	for rows.Next() {
+		var provider, id string
+		if err := rows.Scan(&provider, &id); err != nil {
+			rows.Close()
+			return result, err
+		}
+		i, exists := byProvider[provider]
+		if !exists {
+			i = len(sources)
+			sources = append(sources, source{provider: provider})
+			byProvider[provider] = i
+		}
+		sources[i].ids = append(sources[i].ids, id)
+	}
+	if err := rows.Err(); err != nil {
 		return result, err
 	}
-	for _, id := range ids {
-		if ctx.Err() != nil {
-			return result, ctx.Err()
+	runSourcePages(ctx, apps.background, sources, func(s *source) bool {
+		for range min(len(s.ids), sourcePageSize) {
+			if ctx.Err() != nil {
+				return false
+			}
+			id := s.ids[0]
+			s.ids = s.ids[1:]
+			outcome := &s.result
+			var snapshot feishuMembershipSnapshot
+			var departed bool
+			err := apps.background.check(ctx, s.provider, func(call context.Context) error {
+				outcome.Checked++
+				var checkErr error
+				snapshot, checkErr = readFeishuMembership(call, apps.store.pool, id, false)
+				if checkErr != nil {
+					return checkErr
+				}
+				if snapshot.providerID != s.provider {
+					return ErrConflict
+				}
+				snapshot, departed, checkErr = apps.observeMembership(call, snapshot)
+				return checkErr
+			})
+			outcome.record(err, "database")
+			switch {
+			case ctx.Err() != nil:
+				return false
+			case errors.Is(err, errSourceDeferred):
+				return false
+			case errors.Is(err, feishu.ErrPermissionDenied):
+				outcome.PermissionDenied++
+			case errors.Is(err, feishu.ErrMembershipUnknown):
+				outcome.Unknown++
+			case errors.Is(err, ErrConflict), errors.Is(err, ErrIneligible), errors.Is(err, ErrNotFound):
+				outcome.Conflicts++
+			case err != nil:
+				outcome.Unavailable++
+			case departed:
+				outcome.Departed++
+			case snapshot.waiting != "":
+				outcome.Pending++
+			default:
+				outcome.Present++
+			}
 		}
-		result.Checked++
-		snapshot, err := readFeishuMembership(ctx, apps.store.pool, id, false)
-		departed := false
-		if err == nil {
-			snapshot, departed, err = apps.observeMembership(ctx, snapshot)
-		}
-		report.record(err, "database")
-		switch {
-		case ctx.Err() != nil:
-			return result, ctx.Err()
-		case errors.Is(err, feishu.ErrPermissionDenied):
-			result.PermissionDenied++
-		case errors.Is(err, feishu.ErrMembershipUnknown):
-			result.Unknown++
-		case errors.Is(err, ErrConflict), errors.Is(err, ErrIneligible), errors.Is(err, ErrNotFound):
-			result.Conflicts++
-		case err != nil:
-			result.Unavailable++
-		case departed:
-			result.Departed++
-		case snapshot.waiting != "":
-			result.Pending++
-		default:
-			result.Present++
-		}
+		return len(s.ids) > 0
+	})
+	if ctx.Err() != nil {
+		return result, ctx.Err()
 	}
-	if result.Unavailable+result.PermissionDenied+result.Unknown+result.Conflicts > 0 {
+	var totals SynchronizationReport
+	for i := range sources {
+		totals.add(sources[i].result)
+	}
+	if report != nil {
+		report.add(totals)
+	}
+	result = totals.MembershipCounts
+	if len(totals.Failures) > 0 {
 		return result, ErrFeishuReconciliationIncomplete
 	}
 	return result, nil
@@ -231,7 +284,31 @@ func (apps *FeishuApplications) RunSynchronization(ctx context.Context, report f
 	if apps == nil {
 		return
 	}
-	for {
+	timing := synchronizationTiming{FeishuMembershipInterval, 10 * time.Second, 5 * time.Second}
+	apps.runSynchronization(ctx, timing, report)
+}
+
+func (apps *FeishuApplications) runSynchronization(ctx context.Context, timing synchronizationTiming, report func(SynchronizationReport)) {
+	for ctx.Err() == nil {
+		err := ownDirectory(ctx, apps.store, feishuSynchronizationLock, timing.heartbeat, func(work context.Context) {
+			worker := *apps
+			worker.background = newDirectoryBudget()
+			defer worker.background.progress.monitor(work, worker.store, "feishu")()
+			worker.runBatches(work, timing.interval, report)
+		})
+		if err != nil {
+			failure := SynchronizationReport{Provider: "feishu", Stage: "coordination"}
+			failure.record(err, "database")
+			failure.send(ctx, report)
+		}
+		if !waitSynchronization(ctx, timing.retry) {
+			return
+		}
+	}
+}
+
+func (apps *FeishuApplications) runBatches(ctx context.Context, interval time.Duration, report func(SynchronizationReport)) {
+	for ctx.Err() == nil {
 		applications := SynchronizationReport{Provider: "feishu", Stage: "application"}
 		if err := apps.checkApplications(ctx, &applications); err != nil {
 			if !errors.Is(err, ErrProviderUnavailable) {
@@ -248,16 +325,15 @@ func (apps *FeishuApplications) RunSynchronization(ctx context.Context, report f
 			members.record(err, "database")
 		}
 		members.MembershipCounts = result
+		if len(applications.Failures) == 0 && len(members.Failures) == 0 && ctx.Err() == nil {
+			apps.background.progress.completed.Store(time.Now().Unix())
+		}
 		members.send(ctx, report)
 		if ctx.Err() != nil {
 			return
 		}
-		timer := time.NewTimer(FeishuMembershipInterval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
+		if !waitSynchronization(ctx, interval) {
 			return
-		case <-timer.C:
 		}
 	}
 }

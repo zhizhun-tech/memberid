@@ -2,7 +2,10 @@ package identity
 
 import (
 	"context"
+	"maps"
 	"math/rand/v2"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
@@ -53,6 +56,9 @@ func (directory *DingTalkDirectory) superviseStreams(ctx context.Context, timing
 			stopAll()
 			reportDingTalkFailure(ctx, report, "stream_inventory", err, "database")
 		} else {
+			if directory.background != nil {
+				directory.background.progress.wanted.Store(int64(len(applications)))
+			}
 			wanted := make(map[string]DingTalkApplication, len(applications))
 			for _, app := range applications {
 				wanted[app.ProviderID] = app
@@ -107,15 +113,68 @@ func (directory *DingTalkDirectory) streamApplications(ctx context.Context) ([]D
 	return applications, rows.Err()
 }
 
+// Detach a batch before doing I/O. A change that arrives during a check
+// records another request, even for the same binding. A reconnect or an
+// overflowing burst needs one paginated recovery of this source.
+type streamRequests struct {
+	progress *directoryProgress
+	mu       sync.Mutex
+	ready    chan struct{}
+	full     bool
+	bindings map[string]struct{}
+}
+
+func (r *streamRequests) request(bindings []string, gap bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.progress != nil && !r.full && len(r.bindings) == 0 && (gap || len(bindings) > 0) {
+		r.progress.pending.Add(1)
+	}
+	if gap {
+		r.full = true
+		r.bindings = nil
+	}
+	if !r.full {
+		if len(bindings) == 0 {
+			return
+		}
+		if r.bindings == nil {
+			r.bindings = make(map[string]struct{})
+		}
+		for _, binding := range bindings {
+			r.bindings[binding] = struct{}{}
+			if len(r.bindings) > 1000 {
+				r.full = true
+				r.bindings = nil
+				break
+			}
+		}
+	}
+	select {
+	case r.ready <- struct{}{}:
+	default:
+	}
+}
+
+func (r *streamRequests) take() ([]string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	full, bindings := r.full, r.bindings
+	if r.progress != nil && (full || len(bindings) > 0) {
+		r.progress.pending.Add(-1)
+	}
+	r.full = false
+	r.bindings = nil
+	return slices.Collect(maps.Keys(bindings)), full
+}
+
 func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, provider dingTalkStreamProvider, app DingTalkApplication, retry time.Duration, report func(SynchronizationReport)) {
 	work, cancel := context.WithCancel(ctx)
 	defer cancel()
-	refresh := make(chan struct{}, 1)
-	notify := func() {
-		select {
-		case refresh <- struct{}{}:
-		default:
-		}
+	pending := streamRequests{ready: make(chan struct{}, 1)}
+	if directory.background != nil {
+		pending.progress = &directory.background.progress
+		defer pending.take()
 	}
 	finished := make(chan struct{})
 	go func() {
@@ -123,7 +182,11 @@ func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, pr
 		var backoff time.Duration
 		for work.Err() == nil {
 			var connectedFor time.Duration
+			if directory.background.acquire(work) != nil {
+				return
+			}
 			credentials, err := directory.applications.loadSource(work, app.OrganizationID, app.ProviderID)
+			directory.background.release()
 			if err == nil && (credentials.Revision != app.Revision || credentials.ProviderID != app.ProviderID || !credentials.Enabled || credentials.AuthorizationStatus != "active") {
 				return
 			}
@@ -133,21 +196,26 @@ func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, pr
 				stage := "stream_open"
 				var started time.Time
 				connected := func() {
+					if directory.background != nil && started.IsZero() {
+						directory.background.progress.connected.Add(1)
+					}
 					started = time.Now()
 					stage = "stream_session"
-					notify()
+					pending.request(nil, true)
 				}
 				err = provider.Stream(work, credentials.ClientID, credentials.Secret, connected, func(ctx context.Context, event dingtalk.DirectoryEvent) error {
-					if err := directory.acceptDirectoryEvent(ctx, app, event); err != nil {
+					var changed []string
+					if err := directory.commitDirectoryEvent(ctx, app, event, &changed); err != nil {
 						reportDingTalkFailure(work, report, "stream_event", err, "database")
 						return err
 					}
-					if event.Type != "user_leave_org" {
-						notify()
-					}
+					pending.request(changed, false)
 					return nil
 				})
 				if !started.IsZero() {
+					if directory.background != nil {
+						directory.background.progress.connected.Add(-1)
+					}
 					connectedFor = time.Since(started)
 				}
 				if err != nil {
@@ -167,11 +235,16 @@ func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, pr
 			return
 		case <-finished:
 			return
-		case <-refresh:
-			// Coalesce notifications. Fresh reads, not event profiles, can restore access.
-			// A restart or lost notification is covered by the regular complete pass.
+		case <-pending.ready:
+			targets, full := pending.take()
+			if !full && len(targets) == 0 {
+				continue
+			}
+			scan := dingTalkScan{organization: app.OrganizationID, provider: app.ProviderID, targets: targets, stream: true}
+			for directory.nextPage(work, &scan) {
+			}
 			var pass dingTalkPass
-			pass.check(work, directory, app.OrganizationID, app.ProviderID)
+			pass.record(&scan)
 			pass.send(work, report, "stream_")
 			if !waitSynchronization(work, retry) {
 				return
