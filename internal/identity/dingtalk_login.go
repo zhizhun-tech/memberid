@@ -17,15 +17,20 @@ type DingTalkLoginProvider interface {
 
 // DingTalkLoginContext binds an attempt to current policy revisions; it is not authentication evidence.
 type DingTalkLoginContext struct {
-	OrganizationID        string `json:"organizationId"`
-	ProviderID            string `json:"providerId"`
-	ApplicationRevision   int64  `json:"applicationRevision"`
-	AuthorizationRevision int64  `json:"authorizationRevision"`
-	OrganizationRevision  int64  `json:"organizationRevision"`
+	OrganizationID         string `json:"organizationId"`
+	ProviderID             string `json:"providerId"`
+	ApplicationRevision    int64  `json:"applicationRevision"`
+	AuthorizationRevision  int64  `json:"authorizationRevision"`
+	LastRevocationRevision int64  `json:"lastRevocationRevision"`
+	OrganizationRevision   int64  `json:"organizationRevision"`
 }
 
 func (app DingTalkApplication) LoginContext() DingTalkLoginContext {
-	return DingTalkLoginContext{app.OrganizationID, app.ProviderID, app.Revision, app.AuthorizationRevision, app.organizationRevision}
+	return DingTalkLoginContext{
+		OrganizationID: app.OrganizationID, ProviderID: app.ProviderID, ApplicationRevision: app.Revision,
+		AuthorizationRevision: app.AuthorizationRevision, LastRevocationRevision: app.lastRevocationRevision,
+		OrganizationRevision: app.organizationRevision,
+	}
 }
 
 type DingTalkVerifier struct {
@@ -82,8 +87,11 @@ func (verifier *DingTalkVerifier) Verify(ctx context.Context, login DingTalkLogi
 	if err != nil {
 		return DingTalkLoginProof{}, err
 	}
-	if app.Revision != login.ApplicationRevision || app.AuthorizationRevision != login.AuthorizationRevision {
-		return DingTalkLoginProof{}, ErrConflict
+	// Older attempts lack the revocation revision. An exact observation match
+	// still proves continuity even if the source had been revoked before login.
+	if app.Revision != login.ApplicationRevision ||
+		(app.lastRevocationRevision != login.LastRevocationRevision && app.AuthorizationRevision != login.AuthorizationRevision) {
+		return DingTalkLoginProof{}, ErrStaleVerification
 	}
 	organization, err := verifier.applications.store.Organization(ctx, ParseKey[Organization](login.OrganizationID))
 	if err != nil {
@@ -173,15 +181,14 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 	if current.Revision != app.Revision || current.lastRevocationRevision != app.lastRevocationRevision ||
 		!current.Enabled || current.AuthorizationStatus != "active" || current.ProviderID != app.ProviderID ||
 		current.CorpID != app.CorpID || current.ClientID != app.ClientID {
-		return resolvedEmployee{}, ErrConflict
+		return resolvedEmployee{}, ErrStaleVerification
 	}
 	if directoryOnly {
 		if err := check.validate(ctx, tx, app.ProviderID); err != nil {
 			return resolvedEmployee{}, err
 		}
-	} else if current.AuthorizationRevision != app.AuthorizationRevision || current.directoryRevision != app.directoryRevision {
-		// Login proofs still require both exact observations.
-		return resolvedEmployee{}, ErrConflict
+	} else if current.directoryRevision != app.directoryRevision {
+		return resolvedEmployee{}, ErrStaleVerification
 	}
 	rows, err := tx.Query(ctx, "SELECT member_id,union_id,external_member_id FROM dingtalk_identities WHERE provider_id=$1 AND (union_id=$2 OR external_member_id=$3) FOR UPDATE", app.ProviderID, employee.UnionID, employee.UserID)
 	if err != nil {

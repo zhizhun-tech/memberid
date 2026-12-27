@@ -95,6 +95,8 @@ func callbackError(event *authevent.Event, stage string, err error) {
 	switch {
 	case errors.Is(err, identity.ErrVerificationCommitUnconfirmed):
 		event.CallbackStage, event.CallbackReason = "commit", "commitUnconfirmed"
+	case errors.Is(err, identity.ErrStaleVerification):
+		event.CallbackStage, event.CallbackReason = "attempt", "stateChanged"
 	case errors.Is(err, identity.ErrIneligible), errors.Is(err, identity.ErrConflict), errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrMemberCreationDisabled):
 		event.CallbackStage, event.CallbackReason = "eligibility", "ineligible"
 	case errors.Is(err, identity.ErrProviderUnavailable):

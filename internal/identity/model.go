@@ -12,6 +12,7 @@ import (
 var (
 	ErrNotFound               = errors.New("identity record not found")
 	ErrConflict               = errors.New("identity binding or identifier conflict")
+	ErrStaleVerification      = fmt.Errorf("verification state changed: %w", ErrConflict)
 	ErrIneligible             = errors.New("identity is not eligible")
 	ErrMemberCreationDisabled = fmt.Errorf("%w: automatic Member creation disabled", ErrIneligible)
 	ErrSchemaRequired         = errors.New("initialize an empty MemberID database first")
