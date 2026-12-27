@@ -202,7 +202,7 @@ type FeishuProof struct {
 	profile              feishu.Profile
 	username             string
 	authenticatedAt      time.Time
-	membership           *feishuMembershipSnapshot
+	membership           *feishuMembershipEligibility
 	membershipVerifiedAt time.Time
 }
 
@@ -267,13 +267,17 @@ func (apps *FeishuApplications) Verify(ctx context.Context, login FeishuLoginCon
 		return FeishuProof{}, err
 	}
 	snapshot, departed, err := apps.observeMembership(ctx, snapshot)
-	if err != nil {
+	switch {
+	case errors.Is(err, ErrConflict), errors.Is(err, ErrNotFound):
+		return FeishuProof{}, ErrStaleVerification
+	case errors.Is(err, ErrIneligible):
+		return FeishuProof{}, ErrIneligible
+	case err != nil:
 		return FeishuProof{}, ErrProviderUnavailable
-	}
-	if departed || snapshot.waiting != "" {
+	case departed || snapshot.waiting != "":
 		return FeishuProof{}, ErrIneligible
 	}
-	proof.membership = &snapshot
+	proof.membership = &snapshot.feishuMembershipEligibility
 	proof.membershipVerifiedAt = time.Now().UTC()
 	return proof, nil
 }
@@ -457,8 +461,8 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 		if err != nil {
 			return MemberAdmission{}, err
 		}
-		if current != *proof.membership {
-			return MemberAdmission{}, ErrConflict
+		if current.feishuMembershipEligibility != *proof.membership {
+			return MemberAdmission{}, ErrStaleVerification
 		}
 		if _, err := MemberEvidence(ctx, tx, factor.ID, binding.MemberID, org.ID); err != nil {
 			return MemberAdmission{}, linkEligibilityError(err)
