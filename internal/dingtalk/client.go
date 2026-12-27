@@ -72,6 +72,7 @@ func (client *Client) request(ctx context.Context, method, address string, body 
 		return info, ErrTransport
 	}
 	defer response.Body.Close()
+	directory.ObserveRetry(ctx, response)
 	info.status = response.StatusCode
 	requestData := string(data)
 	data, err = io.ReadAll(io.LimitReader(response.Body, (64<<10)+1))

@@ -448,15 +448,14 @@ func TestFeishuSynchronizationWarningsAndRecovery(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(run()), "\n")
 	if len(lines) != 2 || !strings.Contains(lines[0], `"provider":"feishu"`) ||
 		!strings.Contains(lines[0], `"stage":"application"`) || !strings.Contains(lines[0], `"rate_limited":1`) ||
-		!strings.Contains(lines[1], `"stage":"membership"`) || !strings.Contains(lines[1], `"permission_denied":1`) ||
-		!strings.Contains(lines[1], `"checked":1`) {
+		!strings.Contains(lines[1], `"stage":"membership"`) || !strings.Contains(lines[1], `"backoff":1`) ||
+		!strings.Contains(lines[1], `"checked":0`) {
 		t.Fatal(lines)
 	}
-	provider.membershipError = nil
-	if log := run(); strings.Count(log, "\n") != 1 || !strings.Contains(log, `"stage":"application"`) {
+	upstream.checkErr = nil
+	if log := run(); strings.Count(log, "\n") != 1 || !strings.Contains(log, `"permission_denied":1`) || !strings.Contains(log, `"checked":1`) {
 		t.Fatal(log)
 	}
-	upstream.checkErr = nil
 	provider.membershipError = errors.New("private network location")
 	if log := run(); strings.Count(log, "\n") != 1 || !strings.Contains(log, `"upstream_unavailable":1`) {
 		t.Fatal(log)

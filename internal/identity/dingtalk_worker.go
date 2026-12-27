@@ -32,50 +32,25 @@ func (directory *DingTalkDirectory) runSynchronization(ctx context.Context, timi
 }
 
 func (directory *DingTalkDirectory) synchronizeAsLeader(ctx context.Context, timing synchronizationTiming, report func(SynchronizationReport)) error {
-	connect, cancel := context.WithTimeout(ctx, 5*time.Second)
-	connection, err := pgx.ConnectConfig(connect, directory.applications.store.pool.Config().ConnConfig.Copy())
-	cancel()
-	if err != nil {
-		return err
-	}
-	defer func() {
-		closeContext, stop := context.WithTimeout(context.Background(), 5*time.Second)
-		defer stop()
-		_ = connection.Close(closeContext)
-	}()
-	var acquired bool
-	lock, stop := context.WithTimeout(ctx, 5*time.Second)
-	err = connection.QueryRow(lock, "SELECT pg_try_advisory_lock($1)", dingtalkSynchronizationLock).Scan(&acquired)
-	stop()
-	if err != nil || !acquired {
-		return err
-	}
-	work, finish := context.WithCancel(ctx)
-	heartbeatDone := make(chan struct{})
-	go func() {
-		defer close(heartbeatDone)
-		for waitSynchronization(work, timing.heartbeat) {
-			ping, stop := context.WithTimeout(work, 5*time.Second)
-			_, err := connection.Exec(ping, "SELECT 1")
-			stop()
-			if err != nil {
-				finish()
-				return
+	return ownDirectory(ctx, directory.applications.store, dingtalkSynchronizationLock, timing.heartbeat, func(work context.Context) {
+		work, finish := context.WithCancel(work)
+		worker := *directory
+		worker.background = newDirectoryBudget()
+		defer worker.background.progress.monitor(work, worker.applications.store, "dingtalk")()
+		streamsDone := make(chan struct{})
+		go func() { defer close(streamsDone); worker.superviseStreams(work, timing, report) }()
+		defer func() { finish(); <-streamsDone }()
+		for work.Err() == nil {
+			if err := worker.reconcileAll(work, report); err == nil {
+				worker.background.progress.completed.Store(time.Now().Unix())
+			} else if !errors.Is(err, ErrSynchronizationIncomplete) {
+				reportDingTalkFailure(work, report, "application_inventory", err, "database")
+			}
+			if !waitSynchronization(work, timing.interval) {
+				break
 			}
 		}
-	}()
-	streamsDone := make(chan struct{})
-	go func() { defer close(streamsDone); directory.superviseStreams(work, timing, report) }()
-	defer func() { finish(); <-heartbeatDone; <-streamsDone }()
-	for work.Err() == nil {
-		if err := directory.reconcileAll(work, report); err != nil && !errors.Is(err, ErrSynchronizationIncomplete) {
-			reportDingTalkFailure(work, report, "application_inventory", err, "database")
-		}
-		if !waitSynchronization(work, timing.interval) {
-			break
-		}
-	}
-	return work.Err()
+	})
 }
 
 func reportDingTalkFailure(ctx context.Context, report func(SynchronizationReport), stage string, err error, fallback string) {
@@ -87,13 +62,16 @@ func reportDingTalkFailure(ctx context.Context, report func(SynchronizationRepor
 // Accumulate across organizations without retaining any source or Member data.
 type dingTalkPass struct{ applications, members SynchronizationReport }
 
-func (pass *dingTalkPass) check(ctx context.Context, directory *DingTalkDirectory, organizationID, providerID string) error {
-	pass.applications.Checked++
-	result, err := directory.reconcileSource(ctx, organizationID, providerID, &pass.members)
+func (pass *dingTalkPass) record(scan *dingTalkScan) {
+	result, err := scan.result, scan.err
+	if !scan.stream {
+		pass.applications.Checked++
+	}
 	if err != nil && result.Application.ProviderID == "" {
 		pass.applications.record(err, "database")
-		return err
+		return
 	}
+	pass.members.add(scan.report)
 	pass.members.Checked += result.Checked
 	pass.members.Present += result.Present
 	pass.members.Departed += result.Departed
@@ -102,7 +80,6 @@ func (pass *dingTalkPass) check(ctx context.Context, directory *DingTalkDirector
 	if !errors.Is(err, ErrSynchronizationIncomplete) {
 		pass.members.record(err, "database")
 	}
-	return err
 }
 
 func (pass *dingTalkPass) send(ctx context.Context, report func(SynchronizationReport), prefix string) {
@@ -120,7 +97,7 @@ func (directory *DingTalkDirectory) reconcileAll(ctx context.Context, report fun
 	var pass dingTalkPass
 	defer pass.send(ctx, report, "")
 	after := "00000000-0000-0000-0000-000000000000"
-	incomplete := false
+	var scans []dingTalkScan
 	for {
 		rows, err := directory.applications.store.pool.Query(ctx, `SELECT a.organization_id,a.provider_id FROM dingtalk_applications a
  JOIN organizations o ON o.id=a.organization_id AND o.status='enabled'
@@ -140,14 +117,18 @@ func (directory *DingTalkDirectory) reconcileAll(ctx context.Context, report fun
 			break
 		}
 		for _, app := range applications {
-			if err := pass.check(ctx, directory, app.OrganizationID.String(), app.ProviderID.String()); err != nil {
-				incomplete = true
-			}
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			after = app.ProviderID.String()
+			scans = append(scans, dingTalkScan{organization: app.OrganizationID.String(), provider: app.ProviderID.String()})
 		}
+		after = applications[len(applications)-1].ProviderID.String()
+	}
+	runSourcePages(ctx, directory.background, scans, func(scan *dingTalkScan) bool { return directory.nextPage(ctx, scan) })
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	incomplete := false
+	for i := range scans {
+		pass.record(&scans[i])
+		incomplete = incomplete || scans[i].err != nil
 	}
 	if incomplete {
 		return ErrSynchronizationIncomplete

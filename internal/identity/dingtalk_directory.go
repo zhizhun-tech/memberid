@@ -15,6 +15,7 @@ type DingTalkDirectoryProvider interface {
 }
 
 type DingTalkDirectory struct {
+	background   *directoryBudget
 	applications *DingTalkApplications
 	provider     DingTalkDirectoryProvider
 	now          func() time.Time
@@ -24,7 +25,7 @@ func NewDingTalkDirectory(applications *DingTalkApplications, provider DingTalkD
 	if applications == nil || provider == nil {
 		return nil, ErrInvalid
 	}
-	return &DingTalkDirectory{applications, provider, time.Now}, nil
+	return &DingTalkDirectory{applications: applications, provider: provider, now: time.Now}, nil
 }
 
 type directorySnapshot struct {

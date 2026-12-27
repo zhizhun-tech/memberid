@@ -28,7 +28,7 @@ recall a token validated offline.
 
 ### Measuring the one-hour target
 
-**Accepted, pending validation** in [#516](https://github.com/zhizhun-tech/memberid/issues/516).
+**Implemented and [tested with synthetic directories](#synthetic-recovery-results)** in [#516](https://github.com/zhizhun-tech/memberid/issues/516).
 Count DingTalk and Feishu separately, summing eligible bindings across
 organizations and sources for each provider. The target applies when
 the configured directory has the permissions and visibility to return a
@@ -117,7 +117,7 @@ Three factors affect when a consumer stops accepting access.
 
 ## Current behavior
 
-**Implemented** in [source revision `993d32e`](https://github.com/zhizhun-tech/memberid/tree/993d32e213ef74ef373965f93f0a355b638f92ef).
+**Implemented.**
 The following describes the implementation and its regression tests.
 Capacity, release, deployment and live provider acceptance require
 separate evidence.
@@ -147,8 +147,8 @@ adapter is enabled.
 
 | Trigger | DingTalk | Feishu |
 | --- | --- | --- |
-| Startup and periodic work | One [elected worker](../internal/identity/dingtalk_worker.go) starts a pass on taking ownership. It visits enabled sources in enabled organizations, then waits **15 minutes** after the pass finishes. | Each enabled instance starts a [batch](../internal/identity/feishu_membership.go) at startup and waits **1 minute** after each batch finishes. There is no equivalent election in this loop. |
-| Scope of one pass or batch | For each source, [check authorization](../internal/identity/dingtalk_reconcile.go), then visit admitted identities with active bindings if authorized. A page of 100 is one part of the scan. | Check all enabled applications in enabled organizations, then visit **at most 100 bindings total** across eligible sources. Never-attempted bindings come first, followed by the oldest attempts. Attempt times persist across restarts. |
+| Startup and periodic work | One [elected worker](../internal/identity/dingtalk_worker.go) starts a pass on taking ownership. It visits enabled sources in enabled organizations, then waits **15 minutes** after the pass finishes. | One independently elected worker starts a [batch](../internal/identity/feishu_membership.go) on taking ownership and waits **1 minute** after each batch finishes. |
+| Scope of one pass or batch | For each source, [check authorization](../internal/identity/dingtalk_reconcile.go), then visit admitted identities with active bindings if authorized. Each page covers up to ten bindings. | Check all enabled applications in enabled organizations, then visit **at most 100 bindings total** across eligible sources. Within each source, untried bindings precede the oldest attempts. Attempt times persist across restarts. |
 | Directory changes | An outbound [Stream connection](dingtalk.md#directory-event-streams) per enabled, authorized source receives additions, changes and departures. Periodic passes continue. | Polling only. The interactive sign-in callback does not receive directory events. |
 | Manual checks | The [Operator CLI](../internal/operatorcli/dingtalk.go) runs `dingtalk sync` for application authorization or `dingtalk reconcile` for authorization and membership on the selected source. | The periodic worker checks authorization and membership. There is no corresponding Feishu operator command. |
 | Sign-in or linking | Verify the DingTalk identity and corporate membership before admission. | Verify the configured tenant, application-scoped identity and employment before admission. |
@@ -172,11 +172,12 @@ replica.
 1. **Whenever the stream connects or reconnects**, the worker requests a
    fresh check of that source. A disconnect alone establishes neither
    application revocation nor employee departure.
-2. **Adding or changing an employee** triggers a check of the whole
-   source when MemberID accepts `user_add_org` or `user_modify_org`.
-   One employee's change can therefore cause checks for other employees.
-   Notifications coalesce in memory, with a ten-second wait after each
-   event-triggered pass. The event alone cannot create or reactivate a Member.
+2. **Adding or changing an employee** requests a check of the matching
+   bindings only. Repeated requests merge in memory. A change received
+   during a lookup schedules another check. Reconnects and bursts exceeding
+   1,000 distinct pending bindings request one paginated source scan.
+   The worker waits ten seconds after each event-triggered pass.
+   The event alone cannot create or reactivate a Member.
 3. **On departure** (`user_leave_org`), MemberID commits the
    [receipt and applicable departure](../internal/identity/dingtalk_events.go)
    together before acknowledging success. A matching departure does not
@@ -248,19 +249,17 @@ why a request failed.
 
 ## Implementation and verification plan
 
-**Accepted, pending implementation.** Reuse the Identity service and
-PostgreSQL. Verify periodic recovery with the current transports first.
+The Identity service and PostgreSQL coordinate the current workers.
 
 1. [Reconciliation and recovery, #516](https://github.com/zhizhun-tech/memberid/issues/516).
-   Elect one background owner per provider, target known changes, combine
-   duplicate requests and recover unknown gaps in bounded batches. Keep
-   periodic coverage and preserve the current cadence for small installations.
+   **Implemented.** See [operating limits](#operations-and-capacity) and
+   [synthetic recovery results](#synthetic-recovery-results).
 2. [DingTalk delivery, #513](https://github.com/zhizhun-tech/memberid/issues/513).
-   Provide one installation-wide choice of persistent connections or
+   **Accepted, pending implementation.** Provide one installation-wide choice of persistent connections or
    HTTPS webhooks. Keep Stream as the upgrade default. Persist follow-up
    checks for additions and changes before acknowledging delivery.
 3. [Feishu delivery, #515](https://github.com/zhizhun-tech/memberid/issues/515).
-   Keep existing sources on polling until explicitly enabled for events.
+   **Accepted, pending implementation.** Keep existing sources on polling until explicitly enabled for events.
    Use WebSocket or HTTPS according to the same installation setting.
    Investigate ambiguous departures and request a fresh check.
 
@@ -271,24 +270,111 @@ polling delay separate.
 
 ### Operations and capacity
 
-Under #516, use existing logs and monitoring to show operators when
-synchronization falls behind. For each provider, report the last successful
-reconciliation, backlog, failure reasons and receiver health where enabled.
-Count eligible bindings whose last successful check was over one hour ago
-and those never successfully checked separately. Show the shortest time
-remaining before an authoritative confirmation reaches 72 hours, and flag
-expired confirmations separately. Distinguish attempts from successful checks. Keep
-Member details, credentials and raw payloads out of diagnostics.
+**Implemented.** Each provider elects one owner per database through a
+dedicated PostgreSQL session. Allow up to two extra owner connections
+plus transient election attempts. Use session affinity. Heartbeats run
+every five seconds with a five-second timeout. A lost session cancels
+the work. Contenders retry after ten seconds. A new owner starts
+immediately, with fresh in-memory limits. Revision checks still apply
+to every write. During a rolling upgrade, older Feishu workers do not
+participate in the election. Complete the rollout before relying on it.
 
-Benchmark **100, 1,000 and 10,000 active bindings** per provider with
-isolated synthetic data. Use 100 for comparison, 1,000 for the initial
-acceptance test and 10,000 to explore capacity. Record tenant distribution,
-provider latency and quotas, request counts, pass duration, detection
-delay, backlog, evidence age, throttling, recovery time and interactive
-sign-in latency. Include bursts, a stalled tenant and owner failover.
-Use measurements to guide tuning. Report simulated results separately
-from live provider checks. No production capacity guarantee follows
-from these test sizes.
+Each provider allows four concurrent background checks, one at a time
+per source, with at least 100 ms between starts on that source. Workers
+return a source to the queue after ten bindings. DingTalk resumes after
+an interrupted lookup and wraps to earlier bindings on the next pass.
+Feishu prefers ready sources and interleaves their oldest attempts when
+selecting 100 bindings. Skew between sources can increase the number
+of batches. Interactive sign-in and confirmed departures bypass the scan
+queue. A logical check may involve multiple HTTP requests. Budget for
+those requests, interactive traffic and Stream connections when checking
+application and tenant quotas.
+
+Transient failures defer the source. Delays start at three seconds and
+double to one minute, with up to 20% downward jitter. A valid HTTP
+`Retry-After` on a 429 or 503 sets a longer minimum when applicable.
+A retry needs another trigger after the delay. Fix directory visibility,
+permissions or quota, then let the next scheduled check run. For DingTalk
+an operator can also [reconcile one source](dingtalk.md#periodic-reconciliation)
+once quota is available. Check the next progress report for recovery.
+
+Each owner logs `Directory synchronization progress` every minute, even
+during a long pass. Inspect both providers independently.
+
+- `lastSuccessfulCycle` is the latest complete DingTalk pass or successful
+  Feishu batch under this owner. It is absent until the first success.
+  Investigate missing reports or `Directory coverage unavailable`.
+- `eligible` counts active bindings on available sources, excluding known
+  departures. `backlog` sums `overOneHour` and `neverChecked`.
+  `oldestCheckSeconds` measures the oldest successful check among these
+  bindings. A failed attempt cannot advance it. A recent batch timestamp
+  alone cannot establish coverage.
+- `earliestExpirySeconds` measures time left on the shortest current
+  authoritative confirmation, or null if none. Investigate
+  `expiredAuthorities` and `unconfirmedAuthorities` separately. Check
+  [failure reasons](feishu.md#scheduling-and-recovery) including `backoff`
+  for deferred checks.
+- Compare DingTalk `streamsConnected` with `streamsExpected` and inspect
+  `pendingStreamSources` for sources with queued work. See
+  [Stream diagnostics](dingtalk.md#directory-event-streams).
+
+Keep employment and profile decisions independent. A matching employment
+lookup can also supply optional department data. Missing profile fields
+establish nothing about employment. A profile write alone cannot renew
+evidence. [Email](https://github.com/zhizhun-tech/memberid/issues/325) and
+[display name](https://github.com/zhizhun-tech/memberid/issues/508) retain
+separate 24-hour refresh plans. Share a response only for the same source,
+tenant and binding when permissions, fields and refresh times all match.
+Evaluate and persist each result separately.
+
+### Synthetic recovery results
+
+Run [TestDirectoryRecoveryCapacity](../internal/identity/directory_capacity_integration_test.go)
+with `MEMBERID_TEST_PATTERN='^TestDirectoryRecoveryCapacity## Open questions
+
+**Proposed for discussion.** How should a delayed DingTalk leave event
+be distinguished from a second departure after a verified return?
+Identify the evidence needed to order these changes and when an
+administrator must investigate.`,
+`GOFLAGS=-v` and `MEMBERID_DIRECTORY_BINDINGS` set to each size below
+using [the disposable PostgreSQL suite](../CONTRIBUTING.md#postgresql-integration-tests).
+Two organizations had equal groups and one source each. After a positive
+pass, the stub exposed four departures immediately, one authoritative and
+one secondary per source. There were no events, added network delays or
+throttles. Each recovery checked every binding once. No case was missed,
+two Members were blocked, and the other two lost only the affected method.
+
+| Provider | Bindings | Batches | Authorization checks | Work | Modeled sweep | Last restriction by | Oldest check | Max sign-in proof |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DingTalk | 100 | 1 | 2 | 0.22 s | 15m 11s | 15m 11s | 1 s | 7.6 ms |
+| Feishu | 100 | 1 | 2 | 0.20 s | 1m 11s | 1m 11s | 1 s | 9.4 ms |
+| DingTalk | 1,000 | 1 | 2 | 1.16 s | 16m 42s | 16m 29s | 2 s | 6.0 ms |
+| Feishu | 1,000 | 10 | 20 | 1.25 s | 11m 44s | 11m 44s | 2 s | 9.7 ms |
+| DingTalk | 10,000 | 1 | 2 | 15.66 s | 31m 56s | 25m 53s | 16 s | 17.6 ms |
+| Feishu | 10,000 | 100 | 200 | 21.12 s | 117m 22s | 117m 22s | 22 s | 9.4 ms |
+
+Work, oldest evidence age and concurrent sign-in verification are wall
+times from one local run. Probes included source selection and simulated
+provider verification through proof creation. They excluded browser and
+session creation. The test accelerated sleeps. The two modeled columns
+charge all scheduled waits plus 100 ms per logical background operation,
+even when sources run in parallel. The last restriction is bounded by
+the first database read observing all four commits, including the full
+wait budget. Times round up. Backlog after each accelerated run was zero.
+
+At 100 bindings both providers still wait once per sweep as before.
+All eight 1,000-binding cases met the one-hour target in this simulation.
+Feishu at 10,000 exceeds it from the waits alone. Larger or uneven
+installations, network latency and provider quotas need separate
+measurement. These figures establish no live deployment guarantee.
+
+Separate [recovery tests](../internal/identity/directory_worker_integration_test.go)
+exercise a coordination disconnect, restart, duplicates during a blocked
+lookup and an immediate departure. With a simulated 73-hour gap and three
+throttled batches, the healthy source continued checking all three
+bindings. The affected four recovered in one batch after the delay cleared
+(50 ms of local work). Burst tests combine 1,000 duplicate requests and
+100 reconnects. Repeat transport acceptance in #513 and #515.
 
 ## Open questions
 

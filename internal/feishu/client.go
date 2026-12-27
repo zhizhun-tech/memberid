@@ -205,6 +205,7 @@ func (client *Client) request(ctx context.Context, method, endpoint, contentType
 		return transportFailure
 	}
 	defer res.Body.Close()
+	directory.ObserveRetry(ctx, res)
 	if res.StatusCode == http.StatusTooManyRequests {
 		return res.StatusCode
 	}

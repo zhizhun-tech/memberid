@@ -18,9 +18,10 @@ type FeishuProvider interface {
 }
 
 type FeishuApplications struct {
-	store    *Store
-	cipher   cipher.AEAD
-	provider FeishuProvider
+	background *directoryBudget
+	store      *Store
+	cipher     cipher.AEAD
+	provider   FeishuProvider
 }
 
 func NewFeishuApplications(store *Store, key []byte, provider FeishuProvider) (*FeishuApplications, error) {
@@ -31,7 +32,7 @@ func NewFeishuApplications(store *Store, key []byte, provider FeishuProvider) (*
 	if err != nil {
 		return nil, err
 	}
-	return &FeishuApplications{store, encrypted, provider}, nil
+	return &FeishuApplications{store: store, cipher: encrypted, provider: provider}, nil
 }
 
 type feishuApplication struct {
@@ -325,33 +326,47 @@ func (apps *FeishuApplications) checkApplications(ctx context.Context, report *S
 	if err != nil {
 		return err
 	}
-	type source struct {
+	type registration struct {
 		OrganizationID OrganizationID
 		ProviderID     ProviderID
 		Lifecycle      int64
 	}
-	sources, err := pgx.CollectRows(rows, pgx.RowToStructByPos[source])
+	sources, err := pgx.CollectRows(rows, pgx.RowToStructByPos[registration])
 	if err != nil {
 		return err
 	}
+	type job struct {
+		registration
+		err error
+	}
+	jobs := make([]job, len(sources))
+	for i, s := range sources {
+		jobs[i].registration = s
+	}
+	runSourcePages(ctx, apps.background, jobs, func(source *job) bool {
+		source.err = apps.background.check(ctx, source.ProviderID.String(), func(ctx context.Context) error {
+			app, err := apps.lookup(ctx, apps.store.pool, source.OrganizationID.String(), source.ProviderID.String())
+			if err != nil || !app.Enabled {
+				return err
+			}
+			secret, err := apps.secret(app)
+			if err != nil {
+				return err
+			}
+			return apps.checkAuthorization(ctx, app, secret, source.Lifecycle)
+		})
+		return false
+	})
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	var failure error
-	for _, source := range sources {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
+	for _, source := range jobs {
 		if report != nil {
 			report.Checked++
 		}
-		app, err := apps.lookup(ctx, apps.store.pool, source.OrganizationID.String(), source.ProviderID.String())
-		if err == nil && app.Enabled {
-			var secret string
-			secret, err = apps.secret(app)
-			if err == nil {
-				err = apps.checkAuthorization(ctx, app, secret, source.Lifecycle)
-			}
-		}
-		if err != nil {
-			report.record(err, "database")
+		if source.err != nil {
+			report.record(source.err, "database")
 			failure = ErrProviderUnavailable
 		}
 	}

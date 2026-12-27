@@ -76,6 +76,8 @@ func unavailableProvider(err error) error {
 func synchronizationReason(err error, fallback string) string {
 	var failure providerFailure
 	switch {
+	case errors.Is(err, errSourceDeferred):
+		return "backoff"
 	case errors.As(err, &failure):
 		return failure.reason
 	case errors.Is(err, ErrProviderConfiguration):
