@@ -129,6 +129,51 @@ func TestDirectoryPhoneWithoutVerifiedExternalIdentity(t *testing.T) {
 	}
 }
 
+func TestDirectoryKeepsNewerDepartmentEvidence(t *testing.T) {
+	store, apps, directory, _, app, member := reconciliationFixture(t)
+	ctx := t.Context()
+	slow, err := NewDingTalkDirectory(apps, directoryDingTalkFunc(func(context.Context, string, string, string, string) (dingtalk.Member, error) {
+		if _, err := directory.Observe(ctx, app.OrganizationID, member.ID, "dingtalk"); err != nil {
+			t.Fatal(err)
+		}
+		return dingtalk.Member{UnionID: "example-union", UserID: "example-employee", DepartmentIDs: []string{"older"}}, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := slow.Observe(ctx, app.OrganizationID, member.ID, "dingtalk"); err != nil {
+		t.Fatal(err)
+	}
+	var departments string
+	if err := store.pool.QueryRow(ctx, "SELECT department_ids::text FROM dingtalk_identities WHERE member_id=$1", member.ID).Scan(&departments); err != nil || departments != "[]" {
+		t.Fatal("late confirmation overwrote newer department evidence", departments, err)
+	}
+}
+
+func TestDirectoryObservationAcrossRechecks(t *testing.T) {
+	store, apps, directory, _, app, member := reconciliationFixture(t)
+	ctx := t.Context()
+	observed, err := directory.Observe(ctx, app.OrganizationID, member.ID, "phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := directory.Reconcile(ctx, app.OrganizationID); err != nil || result.Present != 1 {
+		t.Fatal("reconciliation failed", err)
+	}
+	if err := observed.Validate(ctx, store.pool); err != nil {
+		t.Fatal("unchanged eligibility interrupted phone login", err)
+	}
+	for _, denial := range []error{dingtalk.ErrAuthorizationDenied, nil} {
+		apps.checker = checkDingTalkFunc(func(context.Context, string, string, string) error { return denial })
+		if _, err := apps.SynchronizeAuthorization(ctx, app.OrganizationID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := observed.Validate(ctx, store.pool); !errors.Is(err, ErrConflict) {
+		t.Fatal("observation survived revocation and recovery", err)
+	}
+}
+
 func TestDirectoryObservationExpiryAndLocalCredentialFailure(t *testing.T) {
 	store, apps, verifier, app := verifierFixture(t)
 	verified, err := admitLogin(t.Context(), verifier, verifiedLogin(t, verifier, app))

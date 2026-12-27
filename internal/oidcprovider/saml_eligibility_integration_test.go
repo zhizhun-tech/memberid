@@ -366,6 +366,28 @@ func TestSAMLIndependentAuthenticationSources(t *testing.T) {
 	}
 }
 
+func TestSAMLUnchangedDirectoryChecks(t *testing.T) {
+	s := newSAMLIdentityFixture(t)
+	apps, err := identity.NewDingTalkApplications(s.store, providerKey(t, s.fixture), s.ding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := s.authenticate("dingtalk")
+	s.ding.directoryBefore = func() {
+		s.ding.directoryBefore = nil
+		if _, err := apps.SynchronizeAuthorization(t.Context(), s.member.OrganizationID); err != nil {
+			t.Error(err)
+		}
+		if _, err := s.service.directory.Observe(t.Context(), s.member.OrganizationID, s.member.ID, "dingtalk"); err != nil {
+			t.Error(err)
+		}
+	}
+	verifySAMLResponse(t, s.fixture, s.sp, s.completeSAML(page))
+	if s.ding.directoryCalls.Load() != 2 {
+		t.Fatal("expected both membership checks")
+	}
+}
+
 func TestSAMLDirectoryFailurePolicy(t *testing.T) {
 	for _, mode := range []string{"unavailable", "not a member", "authorization revoked"} {
 		t.Run(mode, func(t *testing.T) {

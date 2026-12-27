@@ -161,8 +161,15 @@ func (directory *DingTalkDirectory) persistObservation(ctx context.Context, app 
 		if err != nil {
 			return err
 		}
-		if current != snapshot || !observedAt.Add(time.Minute).After(directory.now()) {
+		if current.directoryEligibility != snapshot.directoryEligibility || !observedAt.Add(time.Minute).After(directory.now()) {
 			return ErrConflict
+		}
+		if departed && current != snapshot {
+			return ErrConflict
+		}
+		if current.employmentRevision != snapshot.employmentRevision {
+			// A concurrent check already confirmed presence. Keep its newer evidence.
+			return nil
 		}
 		if err := recordEmployment(ctx, tx, snapshot.bindingID, observedAt, departed, false); err != nil {
 			return err
