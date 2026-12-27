@@ -162,6 +162,132 @@ func TestFeishuMembershipUnknownAndSourceFailuresAreDistinct(t *testing.T) {
 	}
 }
 
+func TestFeishuMembershipChecksPreserveLogin(t *testing.T) {
+	for _, when := range []string{"no recheck", "application", "before lookup", "during lookup"} {
+		t.Run(when, func(t *testing.T) {
+			f, provider, id := admittedFeishuFixture(t)
+			ctx := t.Context()
+			binding := func() (string, int64) {
+				t.Helper()
+				var key string
+				var revision int64
+				if err := f.store.Database().QueryRow(ctx, "SELECT id::text,employment_revision FROM member_auth_factor_bindings WHERE provider_id=$1 AND status='active'", id).Scan(&key, &revision); err != nil {
+					t.Fatal(err)
+				}
+				return key, revision
+			}
+			original, revision := binding()
+			callback, verifier := feishuLoginCallback(t, f, id)
+			recheck := func() {
+				provider.membershipBefore = nil
+				if counts, err := f.service.feishu.ReconcileMemberships(ctx); err != nil || counts.Present != 1 {
+					t.Error("expected one present employee", counts, err)
+				}
+			}
+			switch when {
+			case "application":
+				if err := f.service.feishu.CheckApplications(ctx); err != nil {
+					t.Fatal(err)
+				}
+			case "before lookup":
+				recheck()
+			case "during lookup":
+				provider.membershipBefore = recheck
+			}
+			response := f.call(f.browser, "GET", callback, nil, nil)
+			if response.status != 303 {
+				t.Fatal("unchanged employment interrupted login", response.status)
+			}
+			page := f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
+			token := f.exchange(exampleClientID, f.complete(page, f.member.ID), verifier)
+			f.status(token, 200)
+			if f.signedClaims(jsonObject(t, token)["id_token"].(string))["sub"] != f.member.ID {
+				t.Fatal("unexpected Member")
+			}
+			current, latest := binding()
+			if current != original || when == "during lookup" && (provider.membershipCalls.Load() != 2 || latest != revision+1) {
+				t.Fatal("binding changed or late result overwrote newer evidence")
+			}
+			calls := provider.calls.Load()
+			if replay := f.call(f.browser, "GET", callback, nil, nil); replay.status == 303 || provider.calls.Load() != calls {
+				t.Fatal("consumed callback was reused")
+			}
+		})
+	}
+}
+
+func TestFeishuRecheckBeforeAdmission(t *testing.T) {
+	f, _, id := admittedFeishuFixture(t)
+	ctx := t.Context()
+	apps := f.service.feishu
+	_, login, err := apps.LoginSource(ctx, f.member.OrganizationID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof, err := apps.Verify(ctx, login, f.server.URL+feishuCallbackPath, "synthetic-code", config.RandomSecret())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts, err := apps.ReconcileMemberships(ctx); err != nil || counts.Present != 1 {
+		t.Fatal(counts, err)
+	}
+	var admission identity.MemberAdmission
+	err = pgx.BeginFunc(ctx, f.store.Database(), func(tx pgx.Tx) error {
+		var err error
+		admission, err = apps.Admit(ctx, tx, proof)
+		return err
+	})
+	if err != nil || admission.MemberID != f.member.ID {
+		t.Fatal("unchanged employment interrupted admission", err)
+	}
+}
+
+func TestFeishuMembershipCallbackFailures(t *testing.T) {
+	for _, test := range []struct{ change, diagnosis string }{
+		{"departure and rehire", "attempt/stateChanged"},
+		{"organization disabled", "attempt/stateChanged"},
+		{"outage", "provider/providerUnavailable"},
+	} {
+		t.Run(test.change, func(t *testing.T) {
+			f, provider, id := admittedFeishuFixture(t)
+			callback, _ := feishuLoginCallback(t, f, id)
+			switch test.change {
+			case "outage":
+				provider.membershipError = feishu.ErrUnavailable
+			case "organization disabled":
+				provider.membershipBefore = func() {
+					if _, err := f.store.Database().Exec(t.Context(), "UPDATE organizations SET status='disabled',lifecycle_revision=lifecycle_revision+1 WHERE id=$1", f.member.OrganizationID); err != nil {
+						t.Error(err)
+					}
+				}
+			case "departure and rehire":
+				provider.membershipBefore = func() {
+					provider.membershipBefore = nil
+					for _, departed := range []bool{true, false} {
+						provider.membershipDeparted.Store(departed)
+						if _, err := f.service.feishu.ReconcileMemberships(t.Context()); err != nil {
+							t.Error(err)
+						}
+					}
+				}
+			}
+			recorder := enableAuthenticationEvents(t, f)
+			response := f.call(f.browser, "GET", callback, nil, nil)
+			recorder.Close(time.Second)
+			events := authenticationEvents(t, f)
+			if response.status != 200 || response.header.Get("Set-Cookie") != "" || len(events) != 1 {
+				t.Fatal("expected one failed callback without a session")
+			}
+			if got := events[0].CallbackStage + "/" + events[0].CallbackReason; got != test.diagnosis {
+				t.Fatal("unexpected membership diagnosis", got)
+			}
+			if test.change == "departure and rehire" {
+				assertFeishuDeparture(t, f, false)
+			}
+		})
+	}
+}
+
 func TestFeishuMembershipStaleObservationsCannotOverridePolicy(t *testing.T) {
 	for _, kind := range []string{"member", "organization", "provider", "authorization", "binding", "factor", "other observation"} {
 		t.Run(kind, func(t *testing.T) {

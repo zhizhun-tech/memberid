@@ -13,12 +13,17 @@ const FeishuMembershipBatchSize = 100
 const FeishuMembershipInterval = time.Minute
 
 type feishuMembershipSnapshot struct {
-	organizationID, providerID, memberID, bindingID, bindingStatus                                    string
-	factorID, factorStatus, openID, tenantKey, clientID                                               string
-	employmentRevision, organizationRevision, memberRevision, providerRevision, authorizationRevision int64
-	enabled                                                                                           bool
-	authorizationStatus                                                                               string
-	waiting                                                                                           string
+	feishuMembershipEligibility
+	employmentRevision int64
+}
+
+type feishuMembershipEligibility struct {
+	organizationID, providerID, memberID, bindingID, bindingStatus                string
+	factorID, factorStatus, openID, tenantKey, clientID                           string
+	organizationRevision, memberRevision, providerRevision, authorizationRevision int64
+	enabled                                                                       bool
+	authorizationStatus                                                           string
+	waiting                                                                       string
 }
 
 func readFeishuMembership(ctx context.Context, db queryer, bindingID string, lock bool) (feishuMembershipSnapshot, error) {
@@ -117,8 +122,16 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 		if err != nil {
 			return err
 		}
-		if current != snapshot || !observedAt.Add(time.Minute).After(time.Now()) {
+		if current.feishuMembershipEligibility != snapshot.feishuMembershipEligibility || !observedAt.Add(time.Minute).After(time.Now()) {
 			return ErrConflict
+		}
+		if current.employmentRevision != snapshot.employmentRevision {
+			if departed || snapshot.waiting != "" {
+				return ErrConflict
+			}
+			// Another check confirmed the same employment. Preserve its newer evidence.
+			snapshot = current
+			return nil
 		}
 		if waiting != "" && !departed {
 			if _, err := tx.Exec(ctx, "UPDATE feishu_memberships SET waiting=$2,checked_at=$3 WHERE binding_id=$1", snapshot.bindingID, waiting, observedAt); err != nil {
