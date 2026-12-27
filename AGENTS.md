@@ -26,6 +26,10 @@ Identity and management build as [separate Go executables](docs/service-boundari
 - Record approved changes in the decision and affected guides in the same PR. Explain the reason, scope and consequences. Link to the owning specification and remaining work. Keep examples generic and consumer configuration private.
 - Use **Proposed** for discussion, **Accepted** for an agreed design awaiting implementation, **Implemented** for behavior backed by code and tests, and **Superseded** with a link to the replacement. Record release, deployment and live verification separately.
 
+## Design principles
+
+- **Prefer simple designs.** Among designs that meet product and security requirements and preserve the [project invariants](docs/invariants.md), prefer the one that is simplest to implement, understand, verify and maintain. Add complexity only when it solves a concrete problem and the benefits justify the cost.
+
 ## Project invariants
 
 - **Before starting any design, development or code review task, read [docs/invariants.md](docs/invariants.md) in full.** Check that the proposed changes preserve every applicable invariant. If a change would violate one, stop the conflicting work, explain the conflict and obtain an explicit human decision before proceeding.
