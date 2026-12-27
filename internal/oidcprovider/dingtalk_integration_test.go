@@ -319,8 +319,33 @@ func TestConcurrentDingTalkCallbackConsumesStateOnce(t *testing.T) {
 	}
 }
 
+func TestDingTalkCallbackAfterReauthorization(t *testing.T) {
+	f := newFixture(t)
+	provider, apps := enableDingTalk(t, f, true)
+	org := f.member.OrganizationID
+	_, _, callback := beginDingTalk(t, f, exampleClientID, "openid", org)
+	for _, denial := range []error{dingtalk.ErrAuthorizationDenied, nil} {
+		provider.authorizationError = denial
+		if _, err := apps.SynchronizeAuthorization(t.Context(), org); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recorder := enableAuthenticationEvents(t, f)
+	result := f.call(f.browser, "GET", callback, nil, nil)
+	recorder.Close(time.Second)
+	events := authenticationEvents(t, f)
+	if provider.calls.Load() != 0 || len(events) != 1 || events[0].CallbackReason != "stateChanged" || result.header.Get("Set-Cookie") != "" {
+		t.Fatal("old callback survived reauthorization or lost the reason for rejection")
+	}
+	_, _, fresh := beginDingTalk(t, f, exampleClientID, "openid", org)
+	if _, err := apps.SynchronizeAuthorization(t.Context(), org); err != nil {
+		t.Fatal(err)
+	}
+	f.status(f.call(f.browser, "GET", fresh, nil, nil), 303)
+}
+
 func TestDingTalkCallbackRejectsInvalidationDuringProviderIO(t *testing.T) {
-	for _, kind := range []string{"cancel", "rotate", "disable", "reenable", "authorization"} {
+	for _, kind := range []string{"cancel", "rotate", "disable", "reenable", "reauthorize"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newFixture(t)
 			provider, apps := enableDingTalk(t, f, true)
@@ -339,7 +364,12 @@ func TestDingTalkCallbackRejectsInvalidationDuringProviderIO(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-			case "authorization":
+			case "reauthorize":
+				provider.authorizationError = dingtalk.ErrAuthorizationDenied
+				if _, err := apps.SynchronizeAuthorization(t.Context(), f.member.OrganizationID); err != nil {
+					t.Fatal(err)
+				}
+				provider.authorizationError = nil
 				if _, err := apps.SynchronizeAuthorization(t.Context(), f.member.OrganizationID); err != nil {
 					t.Fatal(err)
 				}

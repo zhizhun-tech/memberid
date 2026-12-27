@@ -416,7 +416,7 @@ func TestReassignedSlugPasswordLogin(t *testing.T) {
 
 func TestProviderLoginNames(t *testing.T) {
 	f := newFixture(t)
-	enableDingTalk(t, f, true)
+	_, apps := enableDingTalk(t, f, true)
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
 	third, err := f.store.CreateOrganization(ctx, operator, "Callback team")
 	if err != nil {
@@ -440,6 +440,9 @@ func TestProviderLoginNames(t *testing.T) {
 			t.Fatal("unexpected DingTalk redirect", err)
 		}
 		callback := "/auth/dingtalk/callback?" + url.Values{"state": {upstream.Query().Get("state")}, "authCode": {"synthetic-code"}}.Encode()
+		if _, err := apps.SynchronizeAuthorization(ctx, id); err != nil {
+			t.Fatal(err)
+		}
 		back := f.call(f.browser, "GET", callback, nil, nil)
 		f.status(back, http.StatusSeeOther)
 		page = f.call(f.browser, "GET", back.header.Get("Location"), nil, nil)

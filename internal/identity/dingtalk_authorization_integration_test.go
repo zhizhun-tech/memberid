@@ -191,6 +191,32 @@ func TestDingTalkLoginRecordsOnlyCurrentAuthorizationDenial(t *testing.T) {
 	}
 }
 
+func TestDingTalkPendingLoginFromBeforeUpgrade(t *testing.T) {
+	_, apps, verifier, app := verifierFixture(t)
+	ctx := t.Context()
+	reauthorize := func() {
+		t.Helper()
+		for _, status := range []string{"revoked", "active"} {
+			current, err := apps.recordAuthorization(ctx, app, app.organizationRevision, status)
+			if err != nil {
+				t.Fatal(err)
+			}
+			current.organizationRevision = app.organizationRevision
+			app = current
+		}
+	}
+	reauthorize()
+	legacy := app.LoginContext()
+	legacy.LastRevocationRevision = 0 // Absent in older requests.
+	if _, err := verifier.Verify(ctx, legacy, "synthetic-code"); err != nil {
+		t.Fatal("pre-upgrade attempt rejected without a change", err)
+	}
+	reauthorize()
+	if _, err := verifier.Verify(ctx, legacy, "synthetic-code"); !errors.Is(err, ErrStaleVerification) {
+		t.Fatal("pre-upgrade attempt survived revocation", err)
+	}
+}
+
 func TestDingTalkLoginProofDoesNotSurviveOrganizationDisablement(t *testing.T) {
 	store, _, verifier, app := verifierFixture(t)
 	proof := verifiedLogin(t, verifier, app)

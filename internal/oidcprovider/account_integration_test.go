@@ -109,7 +109,12 @@ func TestSignInAndLinkingUseSeparateActions(t *testing.T) {
 }
 
 func TestAccountLinkPreservesMemberSessionAndOIDCSubject(t *testing.T) {
-	f, provider, _, page := accountFixture(t)
+	f, provider, apps, page := accountFixture(t)
+	recheck := func() {
+		if _, err := apps.SynchronizeAuthorization(t.Context(), f.member.OrganizationID); err != nil {
+			t.Error(err)
+		}
+	}
 	assertAccountFormAction(t, page, "https://login.dingtalk.com")
 	login, verifier := f.loginPage(exampleClientID, "openid offline_access")
 	tokens := f.exchange(exampleClientID, f.complete(login, f.member.ID), verifier)
@@ -124,6 +129,8 @@ func TestAccountLinkPreservesMemberSessionAndOIDCSubject(t *testing.T) {
 		t.Fatal(err)
 	}
 	callbackPath := startAccount(f, page) + "&code=synthetic-code"
+	recheck()
+	provider.before = recheck
 	result := f.call(f.browser, "GET", callbackPath, nil, nil)
 	f.status(result, 200)
 	assertAccountFormAction(t, result, "https://login.dingtalk.com")
@@ -153,6 +160,7 @@ func TestAccountLinkPreservesMemberSessionAndOIDCSubject(t *testing.T) {
 	// A fresh standard DingTalk login resolves to the same independently selected Member.
 	f.browser = browserClient()
 	_, verifier, loginCallback := beginDingTalk(t, f, exampleClientID, "openid offline_access", f.member.OrganizationID)
+	recheck()
 	response := f.call(f.browser, "GET", loginCallback, nil, nil)
 	f.status(response, 303)
 	login = f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
