@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
+	"github.com/zhizhun-tech/memberid/internal/directory"
 	"github.com/zhizhun-tech/memberid/internal/feishu"
 )
 
@@ -99,8 +100,7 @@ func TestDirectoryResumeAfterThrottling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir.background = newDirectoryBudget()
-	dir.background.spacing = 0
+	dir.background = newDirectoryBudget(dingTalkPolicy)
 	for _, want := range []int{1, 23} {
 		calls = 0
 		if err := dir.reconcileAll(ctx, nil); !errors.Is(err, ErrSynchronizationIncomplete) || calls != want {
@@ -130,7 +130,7 @@ func TestDirectoryStreamTargetsAndConcurrentDeparture(t *testing.T) {
 	defer cancel()
 	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var calls atomic.Int64
-	dir.background = newDirectoryBudget()
+	dir.background = newDirectoryBudget(dingTalkPolicy)
 	dir.provider = directoryDingTalkFunc(func(ctx context.Context, _, _, _, id string) (dingtalk.Member, error) {
 		if id != "example-union" {
 			t.Error("unrelated employee queried")
@@ -186,6 +186,42 @@ func TestDirectoryStreamTargetsAndConcurrentDeparture(t *testing.T) {
 	}
 }
 
+type throttledFeishu struct{ sampleDirectory }
+
+func (p *throttledFeishu) Membership(_ context.Context, client, _, _ string, _ *directory.Username) (bool, error) {
+	if client == "cli_held" {
+		p.lookups.Add(1)
+		return false, feishu.ErrRateLimited
+	}
+	return false, nil
+}
+
+func TestDirectoryFeishuMidBatchThrottle(t *testing.T) {
+	ctx := t.Context()
+	store, _, org, key := applicationFixture(t)
+	p := &throttledFeishu{}
+	apps, err := NewFeishuApplications(store, key, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := sampleFeishuSource(t, apps, org, "cli_held")
+	sampleBindings(t, store, org.ID, held.ID, "feishu", 200)
+	other, _ := organizationAndMember(t, store)
+	healthy := sampleFeishuSource(t, apps, other, "cli_ready")
+	sampleBindings(t, store, other.ID, healthy.ID, "feishu", 100)
+	apps.background = newDirectoryBudget(feishuPolicy)
+	// All of the oldest 100 belong to a source that passes the credential
+	// check but is throttled on its first membership lookup.
+	if err := apps.CheckApplications(ctx); err != nil {
+		t.Fatal(err)
+	}
+	report := SynchronizationReport{}
+	result, err := apps.reconcileMemberships(ctx, &report)
+	if !errors.Is(err, ErrFeishuReconciliationIncomplete) || result.Checked != 100 || result.Present != 99 || p.lookups.Load() != 1 || report.Failures["rate_limited"] != 1 {
+		t.Fatal("lost healthy work or exceeded budget", result, report, err)
+	}
+}
+
 func TestDirectoryLagAndRecovery(t *testing.T) {
 	ctx := t.Context()
 	store, _, org, key := applicationFixture(t)
@@ -205,8 +241,7 @@ func TestDirectoryLagAndRecovery(t *testing.T) {
 	if _, err := store.pool.Exec(ctx, `UPDATE feishu_memberships fm SET checked_at=b.employment_confirmed_at FROM member_auth_factor_bindings b WHERE b.id=fm.binding_id AND b.provider_id=$1`, held.ID); err != nil {
 		t.Fatal(err)
 	}
-	apps.background = newDirectoryBudget()
-	apps.background.spacing = 0
+	apps.background = newDirectoryBudget(feishuPolicy)
 	p.onCheck = func(ctx context.Context, client string) error {
 		if client == "cli_held" {
 			return feishu.ErrRateLimited

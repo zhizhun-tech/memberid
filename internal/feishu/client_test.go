@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/directory"
 )
@@ -19,6 +21,29 @@ func (fn transportFunc) RoundTrip(r *http.Request) (*http.Response, error) { ret
 
 func response(status int, payload string) *http.Response {
 	return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(payload))}
+}
+
+func TestBackgroundMembershipThrottle(t *testing.T) {
+	for _, status := range []int{429, 400} {
+		synctest.Test(t, func(t *testing.T) {
+			client := New()
+			client.http.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.String() == applicationTokenURL {
+					return response(200, `{"code":0,"access_token":"example-token","expires_in":3600,"token_type":"Bearer"}`), nil
+				}
+				res := response(status, `{"code":99991400}`)
+				res.Header.Set("Retry-After", "30")
+				res.Header.Set("x-ogw-ratelimit-reset", "45")
+				return res, nil
+			})
+			budget := &directory.RequestBudget{Spacing: 80 * time.Millisecond}
+			start := time.Now()
+			_, err := client.Membership(directory.WithRequestBudget(t.Context(), budget), "cli_example", "example-secret", "ou_example", nil)
+			if !errors.Is(err, ErrRateLimited) || time.Since(start) != budget.Spacing || budget.RetryUntil.Sub(time.Now()) != 45*time.Second {
+				t.Fatal(status, err, time.Since(start), budget.RetryUntil)
+			}
+		})
+	}
 }
 
 func TestFeishuExchangeAndUserInfo(t *testing.T) {

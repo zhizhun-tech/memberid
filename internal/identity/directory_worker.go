@@ -56,7 +56,18 @@ func ownDirectory(ctx context.Context, store *Store, key int64, heartbeat time.D
 // stream receipt or departure waits behind a scan.
 const directoryConcurrency = 4
 const sourcePageSize = 10
-const sourceSpacing = 100 * time.Millisecond
+
+// Pauses control scan cadence. Spacing applies to individual outbound
+// requests, including token acquisition. See docs/directory-synchronization.md.
+type directoryPolicy struct {
+	pause          time.Duration
+	requestSpacing time.Duration
+}
+
+var (
+	dingTalkPolicy = directoryPolicy{pause: 15 * time.Minute, requestSpacing: 100 * time.Millisecond}
+	feishuPolicy   = directoryPolicy{pause: time.Minute, requestSpacing: 80 * time.Millisecond}
+)
 
 type directoryBudget struct {
 	progress directoryProgress
@@ -67,14 +78,15 @@ type directoryBudget struct {
 }
 
 type sourceBudget struct {
-	slot          chan struct{}
-	next, blocked time.Time
-	backoff       time.Duration
-	resume        string // Owned only by the periodic DingTalk loop.
+	slot     chan struct{}
+	requests directory.RequestBudget
+	blocked  time.Time
+	backoff  time.Duration
+	resume   string // Owned only by the periodic DingTalk loop.
 }
 
-func newDirectoryBudget() *directoryBudget {
-	return &directoryBudget{spacing: sourceSpacing, slots: make(chan struct{}, directoryConcurrency), sources: make(map[string]*sourceBudget)}
+func newDirectoryBudget(policy directoryPolicy) *directoryBudget {
+	return &directoryBudget{spacing: policy.requestSpacing, slots: make(chan struct{}, directoryConcurrency), sources: make(map[string]*sourceBudget)}
 }
 
 func (b *directoryBudget) source(id string) *sourceBudget {
@@ -82,7 +94,7 @@ func (b *directoryBudget) source(id string) *sourceBudget {
 	defer b.mu.Unlock()
 	s := b.sources[id]
 	if s == nil {
-		s = &sourceBudget{slot: make(chan struct{}, 1)}
+		s = &sourceBudget{slot: make(chan struct{}, 1), requests: directory.RequestBudget{Spacing: b.spacing}}
 		b.sources[id] = s
 	}
 	return s
@@ -146,9 +158,6 @@ func (b *directoryBudget) check(ctx context.Context, id string, fn func(context.
 	if time.Now().Before(s.blocked) {
 		return errSourceDeferred
 	}
-	if delay := time.Until(s.next); delay > 0 && !waitSynchronization(ctx, delay) {
-		return ctx.Err()
-	}
 	if err := b.acquire(ctx); err != nil {
 		return err
 	}
@@ -156,15 +165,13 @@ func (b *directoryBudget) check(ctx context.Context, id string, fn func(context.
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	s.next = time.Now().Add(b.spacing)
-	var until time.Time
-	err := fn(directory.TrackRetry(ctx, &until))
+	err := fn(directory.WithRequestBudget(ctx, &s.requests))
 	switch synchronizationReason(err, "") {
 	case "rate_limited", "transport", "timeout", "upstream_unavailable":
 		s.backoff = streamBackoff(s.backoff, 0)
 		s.blocked = time.Now().Add(streamJitter(s.backoff))
-		if s.blocked.Before(until) {
-			s.blocked = until
+		if s.blocked.Before(s.requests.RetryUntil) {
+			s.blocked = s.requests.RetryUntil
 		}
 	default:
 		if err == nil {

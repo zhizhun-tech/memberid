@@ -66,6 +66,10 @@ func (client *Client) request(ctx context.Context, method, address string, body 
 	if token != "" {
 		request.Header.Set("x-acs-dingtalk-access-token", token)
 	}
+	if err := directory.WaitRequest(ctx); err != nil {
+		info.timeout = errors.Is(err, context.DeadlineExceeded)
+		return info, ErrTransport
+	}
 	response, err := client.http.Do(request)
 	if err != nil {
 		info.timeout = errors.Is(err, context.DeadlineExceeded)

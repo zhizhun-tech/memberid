@@ -200,6 +200,9 @@ func (client *Client) request(ctx context.Context, method, endpoint, contentType
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	if directory.WaitRequest(ctx) != nil {
+		return transportFailure
+	}
 	res, err := client.http.Do(req)
 	if err != nil {
 		return transportFailure
@@ -207,6 +210,7 @@ func (client *Client) request(ctx context.Context, method, endpoint, contentType
 	defer res.Body.Close()
 	directory.ObserveRetry(ctx, res)
 	if res.StatusCode == http.StatusTooManyRequests {
+		directory.ObserveRetryAfter(ctx, res.Header.Get("x-ogw-ratelimit-reset"))
 		return res.StatusCode
 	}
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusBadRequest && res.StatusCode != http.StatusForbidden && res.StatusCode != http.StatusNotFound {
@@ -214,7 +218,21 @@ func (client *Client) request(ctx context.Context, method, endpoint, contentType
 	}
 	const limit = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err != nil || len(data) > limit || json.Unmarshal(data, result) != nil {
+	if err != nil || len(data) > limit {
+		return 0
+	}
+	// Older Feishu APIs report throttling as HTTP 400 with this code.
+	if res.StatusCode == http.StatusBadRequest {
+		var failure struct {
+			Code int `json:"code"`
+		}
+		if json.Unmarshal(data, &failure) == nil && failure.Code == 99991400 {
+			directory.ObserveRetryAfter(ctx, res.Header.Get("Retry-After"))
+			directory.ObserveRetryAfter(ctx, res.Header.Get("x-ogw-ratelimit-reset"))
+			return http.StatusTooManyRequests
+		}
+	}
+	if json.Unmarshal(data, result) != nil {
 		return 0
 	}
 	return res.StatusCode

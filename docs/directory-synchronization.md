@@ -278,20 +278,65 @@ immediately, with fresh in-memory limits. Revision checks still apply
 to every write. During a rolling upgrade, older Feishu workers do not
 participate in the election. Complete the rollout before relying on it.
 
-Each provider allows four concurrent background checks, one at a time
-per source, with at least 100 ms between starts on that source. Workers
-return a source to the queue after ten bindings. DingTalk resumes after
-an interrupted lookup and wraps to earlier bindings on the next pass.
-Feishu prefers ready sources and interleaves their oldest attempts when
-selecting 100 bindings. Skew between sources can increase the number
-of batches. Interactive sign-in and confirmed departures bypass the scan
-queue. A logical check may involve multiple HTTP requests. Budget for
-those requests, interactive traffic and Stream connections when checking
-application and tenant quotas.
+#### Scheduling and provider limits
+
+**Implemented.** Both providers use the same [page scheduler](../internal/identity/directory_worker.go).
+Give each source one turn of up to ten bindings, then put unfinished work at the
+back. Run up to four turns concurrently per provider, one per source.
+These are local limits on workers and database work. The provider
+policies below separately control the wait between scans and the minimum
+time between HTTP request starts for each application.
+
+| Provider | Work before the next pause | Pause | HTTP spacing | Background budget per source |
+| --- | --- | --- | --- | --- |
+| DingTalk | All enabled sources, one pass | 15 min | 100 ms | 10 requests/s |
+| Feishu | Application checks and up to 100 bindings across sources | 1 min | 80 ms | 750 requests/min, at most 13 in one second |
+
+Keep the existing small-installation cadence. DingTalk resumes after an
+interrupted lookup and wraps on the next pass. Feishu selects the oldest
+attempts **across ready sources** before splitting the batch into pages.
+Missing attempts go first, binding ID breaks ties and deferred sources
+come last. If a full selection loses slots to backoff, fill those slots
+once from other sources. Keep the 100-check ceiling and never retry the
+throttled source in that batch. An inconclusive lookup advances attempt
+ordering. Only a positive employment result renews the evidence. With
+stable, healthy sources and advancing attempt timestamps, every binding gets a turn in
+`ceil(N/100)` batches, including bindings checked for a possible return.
+Giving each source the same share of every batch used to spend 90 of
+100 slots on nine small sources with 11 bindings each while a source
+with 901 bindings could advance only ten at a time.
+
+**Quota evidence and choices.** Check the applicable plan and endpoints
+before sizing an installation. The values above are internal defaults.
+
+- [DingTalk's standard internal app notice](https://open.dingtalk.com/document/orgapp/descriptions-about-adjusting-limit-and-frequency-of-api-calls)
+  ([published copy](https://dingtalk.apifox.cn/doc-3537979)) describes
+  20 requests/s per app. [Other frequency limits](https://open.dingtalk.com/document/development/call-frequency-limit)
+  and monthly entitlements can also apply. Reserve half the app budget.
+  A normal [binding check](../internal/dingtalk/login.go) requests an app
+  token, resolves the union ID and fetches employee details. Ten checks
+  per second could generate 30 requests/s. Periodic checks and Stream
+  recovery share the same source budget.
+- Feishu lists 1,000/min and 50/s for each of the
+  [app token](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/tenant_access_token),
+  [contact](https://open.feishu.cn/document/server-docs/contact-v3/user/get.md)
+  and [pending employee](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/directory-v1/employee/mget.md)
+  endpoints. A normal check requests a token and makes one lookup.
+  Budget 75% of the tighter minute allowance across both requests,
+  even if all traffic hits one endpoint. The 100-binding batch bounds
+  local work independently of these limits.
+
+Each application authorization check also consumes a request. Pace the
+actual HTTP calls, including extra confirmation requests, without banking
+unused capacity. Interactive operations, Stream connections and confirmed
+departures bypass the queue. Their traffic and other consumers can still
+exhaust a quota. No new credential cache or operator setting is required.
 
 Transient failures defer the source. Delays start at three seconds and
 double to one minute, with up to 20% downward jitter. A valid HTTP
 `Retry-After` on a 429 or 503 sets a longer minimum when applicable.
+Honor [Feishu's reset delay](https://open.feishu.cn/document/server-docs/api-call-guide/frequency-control.md)
+in seconds on throttling. Use the later deadline when both headers apply.
 A retry needs another trigger after the delay. Fix directory visibility,
 permissions or quota, then let the next scheduled check run. For DingTalk
 an operator can also [reconcile one source](dingtalk.md#periodic-reconciliation)
@@ -304,7 +349,9 @@ during a long pass. Inspect both providers independently.
   Feishu batch under this owner. It is absent until the first success.
   Investigate missing reports or `Directory coverage unavailable`.
 - `eligible` counts active bindings on available sources, excluding known
-  departures. `backlog` sums `overOneHour` and `neverChecked`.
+  departures. Add `departureRechecks` for the total polling workload on
+  available sources. These bindings still need checks for possible returns.
+  `backlog` sums `overOneHour` and `neverChecked` for eligible bindings.
   `oldestCheckSeconds` measures the oldest successful check among these
   bindings. A failed attempt cannot advance it. A recent batch timestamp
   alone cannot establish coverage.
@@ -329,12 +376,7 @@ Evaluate and persist each result separately.
 ### Synthetic recovery results
 
 Run [TestDirectoryRecoveryCapacity](../internal/identity/directory_capacity_integration_test.go)
-with `MEMBERID_TEST_PATTERN='^TestDirectoryRecoveryCapacity## Open questions
-
-**Proposed for discussion.** How should a delayed DingTalk leave event
-be distinguished from a second departure after a verified return?
-Identify the evidence needed to order these changes and when an
-administrator must investigate.`,
+with `MEMBERID_TEST_PATTERN='^TestDirectoryRecoveryCapacity$'`,
 `GOFLAGS=-v` and `MEMBERID_DIRECTORY_BINDINGS` set to each size below
 using [the disposable PostgreSQL suite](../CONTRIBUTING.md#postgresql-integration-tests).
 Two organizations had equal groups and one source each. After a positive
@@ -345,34 +387,52 @@ two Members were blocked, and the other two lost only the affected method.
 
 | Provider | Bindings | Batches | Authorization checks | Work | Modeled sweep | Last restriction by | Oldest check | Max sign-in proof |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| DingTalk | 100 | 1 | 2 | 0.22 s | 15m 11s | 15m 11s | 1 s | 7.6 ms |
-| Feishu | 100 | 1 | 2 | 0.20 s | 1m 11s | 1m 11s | 1 s | 9.4 ms |
-| DingTalk | 1,000 | 1 | 2 | 1.16 s | 16m 42s | 16m 29s | 2 s | 6.0 ms |
-| Feishu | 1,000 | 10 | 20 | 1.25 s | 11m 44s | 11m 44s | 2 s | 9.7 ms |
-| DingTalk | 10,000 | 1 | 2 | 15.66 s | 31m 56s | 25m 53s | 16 s | 17.6 ms |
-| Feishu | 10,000 | 100 | 200 | 21.12 s | 117m 22s | 117m 22s | 22 s | 9.4 ms |
+| DingTalk | 100 | 1 | 2 | 0.21 s | 15m 31s | 15m 30s | 1 s | 7.1 ms |
+| Feishu | 100 | 1 | 2 | 0.18 s | 1m 17s | 1m 17s | 1 s | 9.0 ms |
+| DingTalk | 1,000 | 1 | 2 | 2.06 s | 20m 03s | 20m 03s | 3 s | 8.2 ms |
+| Feishu | 1,000 | 10 | 20 | 2.19 s | 12m 44s | 12m 44s | 3 s | 2.2 ms |
+| DingTalk | 10,000 | 1 | 2 | 16.61 s | 65m 17s | 53m 31s | 17 s | 33.9 ms |
+| Feishu | 10,000 | 100 | 200 | 71.63 s | 128m 08s | 128m 08s | 72 s | 158.5 ms |
 
 Work, oldest evidence age and concurrent sign-in verification are wall
-times from one local run. Probes included source selection and simulated
+times from local runs. Probes included source selection and simulated
 provider verification through proof creation. They excluded browser and
 session creation. The test accelerated sleeps. The two modeled columns
-charge all scheduled waits plus 100 ms per logical background operation,
-even when sources run in parallel. The last restriction is bounded by
+charge all scheduled waits and all modeled HTTP spacing, even when sources
+run in parallel. For `N` lookups and `A` authorization checks, charge
+`(3N + A) × 100 ms` for DingTalk and `(2N + A) × 80 ms` for Feishu.
+The last restriction is bounded by
 the first database read observing all four commits, including the full
 wait budget. Times round up. Backlog after each accelerated run was zero.
 
 At 100 bindings both providers still wait once per sweep as before.
 All eight 1,000-binding cases met the one-hour target in this simulation.
-Feishu at 10,000 exceeds it from the waits alone. Larger or uneven
-installations, network latency and provider quotas need separate
-measurement. These figures establish no live deployment guarantee.
+At 10,000 both modeled sweeps exceed one hour. Feishu exceeds it from
+the waits alone. Measure actual network latency, population, history and
+quotas separately. These figures establish no live deployment guarantee.
+
+Run `TestDirectoryFeishuSkew` separately. One source has 901 bindings,
+nine have 11 each. After the first batch confirms two employees of the
+large source, the stub exposes both departures. Under the former equal
+allocation, ten more batches left both unrestricted and only 209 distinct
+bindings had been checked since startup. Global ordering covered all
+1,000 bindings and applied both restrictions within those ten batches.
+The pacing charge is 10 minutes plus 2,100 requests × 80 ms, or 12m 48s
+before database and provider work. Including 4.51 seconds of local work,
+the modeled time was under 12m 53s. A separate local DingTalk test with
+the same distribution checked 901 large-source bindings and all 99 others
+in each pass. Both departures took effect by the end of the next pass.
+Including the remainder of the first pass, the 15-minute pause and all
+of the next pass gave a modeled upper estimate of 24m 14s for the slower case.
 
 Separate [recovery tests](../internal/identity/directory_worker_integration_test.go)
 exercise a coordination disconnect, restart, duplicates during a blocked
 lookup and an immediate departure. With a simulated 73-hour gap and three
 throttled batches, the healthy source continued checking all three
-bindings. The affected four recovered in one batch after the delay cleared
-(50 ms of local work). Burst tests combine 1,000 duplicate requests and
+bindings. The affected four recovered in one batch after the delay cleared.
+When the oldest 100 belong to a source throttled on its first membership
+request, the worker can still check 99 bindings from another source.
+Burst tests combine 1,000 duplicate requests and
 100 reconnects. Repeat transport acceptance in #513 and #515.
 
 ## Open questions
