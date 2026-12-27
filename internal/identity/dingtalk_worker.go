@@ -16,7 +16,7 @@ type synchronizationTiming struct{ interval, retry, heartbeat time.Duration }
 // A dedicated PostgreSQL session coordinates replicas without occupying the query pool.
 // Stream and reconciliation workers can report concurrently.
 func (directory *DingTalkDirectory) RunSynchronization(ctx context.Context, report func(SynchronizationReport)) {
-	directory.runSynchronization(ctx, synchronizationTiming{15 * time.Minute, 10 * time.Second, 5 * time.Second}, report)
+	directory.runSynchronization(ctx, synchronizationTiming{dingTalkPolicy.pause, 10 * time.Second, 5 * time.Second}, report)
 }
 
 func (directory *DingTalkDirectory) runSynchronization(ctx context.Context, timing synchronizationTiming, report func(SynchronizationReport)) {
@@ -35,7 +35,7 @@ func (directory *DingTalkDirectory) synchronizeAsLeader(ctx context.Context, tim
 	return ownDirectory(ctx, directory.applications.store, dingtalkSynchronizationLock, timing.heartbeat, func(work context.Context) {
 		work, finish := context.WithCancel(work)
 		worker := *directory
-		worker.background = newDirectoryBudget()
+		worker.background = newDirectoryBudget(dingTalkPolicy)
 		defer worker.background.progress.monitor(work, worker.applications.store, "dingtalk")()
 		streamsDone := make(chan struct{})
 		go func() { defer close(streamsDone); worker.superviseStreams(work, timing, report) }()

@@ -10,7 +10,6 @@ import (
 )
 
 const FeishuMembershipBatchSize = 100
-const FeishuMembershipInterval = time.Minute
 
 type feishuMembershipSnapshot struct {
 	feishuMembershipEligibility
@@ -173,10 +172,27 @@ func (apps *FeishuApplications) ReconcileMemberships(ctx context.Context) (Feish
 }
 
 func (apps *FeishuApplications) reconcileMemberships(ctx context.Context, report *SynchronizationReport) (FeishuReconciliation, error) {
-	var result FeishuReconciliation
-	// Order by the oldest attempt within each source. Take one binding
-	// per source before a second from any source. The persisted attempt
-	// timestamp breaks ties across batches and survives ownership changes.
+	var totals SynchronizationReport
+	selected, err := apps.checkOldestMemberships(ctx, &totals, nil)
+	if err == nil && len(selected) > 0 && totals.Checked < FeishuMembershipBatchSize {
+		// A source can pass authorization but hit a limit on its first
+		// membership call. Fill unused slots once, excluding prior sources.
+		_, err = apps.checkOldestMemberships(ctx, &totals, selected)
+	}
+	if report != nil {
+		report.add(totals)
+	}
+	if err == nil && len(totals.Failures) > 0 {
+		err = ErrFeishuReconciliationIncomplete
+	}
+	return totals.MembershipCounts, err
+}
+
+// Return the selected sources only when the query filled its limit.
+func (apps *FeishuApplications) checkOldestMemberships(ctx context.Context, totals *SynchronizationReport, exclude []string) ([]string, error) {
+	limit := FeishuMembershipBatchSize - totals.Checked
+	// Choose the oldest work globally. Per-source fairness belongs in
+	// page execution, so small sources cannot repeatedly displace older work.
 	rows, err := apps.store.pool.Query(ctx, `SELECT b.provider_id::text,b.id::text
  FROM member_auth_factor_bindings b
  JOIN authentication_factors f ON f.id=b.authentication_factor_id AND f.type='feishu' AND f.status='active'
@@ -184,11 +200,11 @@ func (apps *FeishuApplications) reconcileMemberships(ctx context.Context, report
  JOIN feishu_applications a ON a.organization_id=o.id AND a.provider_id=f.provider_id AND a.enabled AND a.authorization_status='active'
  LEFT JOIN feishu_memberships fm ON fm.binding_id=b.id
  WHERE b.factor_type='feishu' AND b.status='active'
+ AND NOT coalesce(b.provider_id=ANY($3::text[]::uuid[]),false)
  ORDER BY coalesce(b.provider_id=ANY($2::text[]::uuid[]),false),
- row_number() OVER(PARTITION BY b.provider_id ORDER BY fm.attempted_at NULLS FIRST,b.id),
- fm.attempted_at NULLS FIRST,b.id LIMIT $1`, FeishuMembershipBatchSize, apps.background.deferredSources())
+ fm.attempted_at NULLS FIRST,b.id LIMIT $1`, limit, apps.background.deferredSources(), exclude)
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 	type source struct {
 		provider string
@@ -197,11 +213,13 @@ func (apps *FeishuApplications) reconcileMemberships(ctx context.Context, report
 	}
 	var sources []source
 	byProvider := make(map[string]int)
+	selectedCount := 0
 	for rows.Next() {
+		selectedCount++
 		var provider, id string
 		if err := rows.Scan(&provider, &id); err != nil {
 			rows.Close()
-			return result, err
+			return nil, err
 		}
 		i, exists := byProvider[provider]
 		if !exists {
@@ -212,7 +230,7 @@ func (apps *FeishuApplications) reconcileMemberships(ctx context.Context, report
 		sources[i].ids = append(sources[i].ids, id)
 	}
 	if err := rows.Err(); err != nil {
-		return result, err
+		return nil, err
 	}
 	runSourcePages(ctx, apps.background, sources, func(s *source) bool {
 		for range min(len(s.ids), sourcePageSize) {
@@ -262,20 +280,16 @@ func (apps *FeishuApplications) reconcileMemberships(ctx context.Context, report
 		return len(s.ids) > 0
 	})
 	if ctx.Err() != nil {
-		return result, ctx.Err()
+		return nil, ctx.Err()
 	}
-	var totals SynchronizationReport
+	var providers []string
 	for i := range sources {
 		totals.add(sources[i].result)
+		if selectedCount == limit && exclude == nil {
+			providers = append(providers, sources[i].provider)
+		}
 	}
-	if report != nil {
-		report.add(totals)
-	}
-	result = totals.MembershipCounts
-	if len(totals.Failures) > 0 {
-		return result, ErrFeishuReconciliationIncomplete
-	}
-	return result, nil
+	return providers, nil
 }
 
 // RunSynchronization checks immediately on startup, then one minute after each
@@ -284,7 +298,7 @@ func (apps *FeishuApplications) RunSynchronization(ctx context.Context, report f
 	if apps == nil {
 		return
 	}
-	timing := synchronizationTiming{FeishuMembershipInterval, 10 * time.Second, 5 * time.Second}
+	timing := synchronizationTiming{feishuPolicy.pause, 10 * time.Second, 5 * time.Second}
 	apps.runSynchronization(ctx, timing, report)
 }
 
@@ -292,7 +306,7 @@ func (apps *FeishuApplications) runSynchronization(ctx context.Context, timing s
 	for ctx.Err() == nil {
 		err := ownDirectory(ctx, apps.store, feishuSynchronizationLock, timing.heartbeat, func(work context.Context) {
 			worker := *apps
-			worker.background = newDirectoryBudget()
+			worker.background = newDirectoryBudget(feishuPolicy)
 			defer worker.background.progress.monitor(work, worker.store, "feishu")()
 			worker.runBatches(work, timing.interval, report)
 		})

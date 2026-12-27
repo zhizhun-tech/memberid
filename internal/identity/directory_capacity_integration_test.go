@@ -62,6 +62,70 @@ func sampleFeishuSource(t *testing.T, apps *FeishuApplications, org Organization
 	return p
 }
 
+type skewedFeishu struct{ sampleDirectory }
+
+func (p *skewedFeishu) Membership(_ context.Context, _, _, id string, _ *directory.Username) (bool, error) {
+	p.lookups.Add(1)
+	return p.visible.Load() && (id == "sample-901" || id == "sample-900"), nil
+}
+
+// The two oldest bindings belong to the large source. Make both departures
+// visible after their first confirmation, with no event or interactive lookup.
+func TestDirectoryFeishuSkew(t *testing.T) {
+	ctx := t.Context()
+	store, _, org, key := applicationFixture(t)
+	p := &skewedFeishu{}
+	apps, err := NewFeishuApplications(store, key, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 10 {
+		size := 901
+		if i != 0 {
+			org, _ = organizationAndMember(t, store)
+			size = 11
+		}
+		source := sampleFeishuSource(t, apps, org, fmt.Sprintf("cli_skew_%d", i))
+		sampleBindings(t, store, org.ID, source.ID, "feishu", size)
+	}
+	apps.background = newDirectoryBudget(feishuPolicy)
+	batch := func() {
+		t.Helper()
+		if err := apps.CheckApplications(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if result, err := apps.ReconcileMemberships(ctx); err != nil || result.Checked != FeishuMembershipBatchSize {
+			t.Fatal("incomplete batch", result, err)
+		}
+	}
+	batch()
+	var confirmed int
+	if err := store.pool.QueryRow(ctx, `SELECT count(*) FROM member_auth_factor_bindings b
+ JOIN authentication_factors f ON f.id=b.authentication_factor_id
+ WHERE f.subject IN ('sample-901','sample-900') AND b.employment_revision=2 AND NOT b.employment_departed`).Scan(&confirmed); err != nil || confirmed != 2 {
+		t.Fatal("missing initial confirmations", confirmed, err)
+	}
+	p.applications.Store(0)
+	p.lookups.Store(0)
+	start := time.Now()
+	p.visible.Store(true)
+	for range 10 {
+		batch()
+	}
+	var covered, departed, blocked int
+	if err := store.pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE b.employment_revision>1),
+ count(*) FILTER(WHERE b.employment_departed),count(*) FILTER(WHERE m.external_departure)
+ FROM member_auth_factor_bindings b JOIN members m ON m.id=b.member_id WHERE b.factor_type='feishu'`).Scan(&covered, &departed, &blocked); err != nil {
+		t.Fatal(err)
+	}
+	elapsed := time.Since(start)
+	bound := elapsed + 10*feishuPolicy.pause + time.Duration(p.applications.Load()+2*p.lookups.Load())*feishuPolicy.requestSpacing
+	t.Logf("covered=%d departures=%d blocked=%d work=%s bound=%s", covered, departed, blocked, elapsed, bound)
+	if covered != 1000 || departed != 2 || blocked != 1 || p.lookups.Load() != 1000 || p.applications.Load() != 100 || bound > time.Hour {
+		t.Fatal("missed skewed-source coverage or latency target")
+	}
+}
+
 // Seed only the disposable database. Use normal provider configuration
 // and the same constraints, binding types and identifiers as admission.
 func sampleBindings(t *testing.T, store *Store, org, provider, kind string, count int) {
@@ -106,7 +170,7 @@ func sampleBindings(t *testing.T, store *Store, org, provider, kind string, coun
 // Model an entire missed interval from a successful confirmation to
 // committed enforcement. Charge every wait, even those that could overlap.
 // All provider decisions, database transactions and interactive probes
-// run normally. Only sleeping between calls and batches is accelerated.
+// run normally. Model the HTTP calls that the synthetic providers omit.
 func TestDirectoryRecoveryCapacity(t *testing.T) {
 	n := 20
 	if value := os.Getenv("MEMBERID_DIRECTORY_BINDINGS"); value != "" {
@@ -151,10 +215,8 @@ func TestDirectoryRecoveryCapacity(t *testing.T) {
 				}
 				sampleBindings(t, store, org.ID, source, kind, n/2)
 			}
-			budget := newDirectoryBudget()
-			budget.spacing = 0
-			worker.background = budget
-			apps.background = budget
+			worker.background = newDirectoryBudget(dingTalkPolicy)
+			apps.background = newDirectoryBudget(feishuPolicy)
 			verifier, err := NewDingTalkVerifier(ding, loginDingTalkFunc(func(context.Context, string, string, string, string) (dingtalk.Member, error) {
 				return dingtalk.Member{UnionID: "interactive", UserID: "interactive"}, nil
 			}))
@@ -162,11 +224,15 @@ func TestDirectoryRecoveryCapacity(t *testing.T) {
 				t.Fatal(err)
 			}
 			rounds := 1
-			wait := 15 * time.Minute
+			policy := dingTalkPolicy
+			requestsPerBinding := int64(3)
 			if kind == "feishu" {
-				rounds = (n + 99) / 100
-				wait = time.Duration(rounds) * FeishuMembershipInterval
+				policy = feishuPolicy
+				requestsPerBinding = 2
+				rounds = (n + FeishuMembershipBatchSize - 1) / FeishuMembershipBatchSize
 			}
+			wait := time.Duration(rounds) * policy.pause
+			requests := func() int64 { return p.lookups.Load()*requestsPerBinding + p.applications.Load() }
 			sweep := func() error {
 				for range rounds {
 					if kind == "dingtalk" {
@@ -209,7 +275,7 @@ func TestDirectoryRecoveryCapacity(t *testing.T) {
 				}
 				if total == 4 {
 					lastRestriction = time.Since(start)
-					operations = p.lookups.Load() + p.applications.Load()
+					operations = requests()
 				}
 			}
 			probes := 0
@@ -254,13 +320,12 @@ func TestDirectoryRecoveryCapacity(t *testing.T) {
 				t.Fatal(err)
 			}
 			elapsed := time.Since(start)
-			calls := p.lookups.Load() + p.applications.Load()
-			bound := elapsed + wait + time.Duration(calls)*sourceSpacing
+			bound := elapsed + wait + time.Duration(requests())*policy.requestSpacing
 			after, err := directoryCoverage(ctx, store, kind)
-			if err != nil || after.eligible != n-4 || after.overdue+after.unchecked+after.expired != 0 || after.remaining == nil {
+			if err != nil || after.eligible != n-4 || after.departed != 4 || after.overdue+after.unchecked+after.expired != 0 || after.remaining == nil {
 				t.Fatal("final coverage", after, err)
 			}
-			slowest := lastRestriction + wait + time.Duration(operations)*sourceSpacing
+			slowest := lastRestriction + wait + time.Duration(operations)*policy.requestSpacing
 			t.Logf("bindings=%d tenants=2 sweeps=1 batches=%d membership=%d authorization=%d work=%s charged=%s slowestCommitBound=%s probes=%d maxLoginProof=%s oldestSeconds=%d departed=%d blocked=%d backlog=%d misses=%d", n, rounds, p.lookups.Load(), p.applications.Load(), elapsed, bound, slowest, probes, maxInteractive, after.oldest, departed, blocked, n-revisited, misses)
 			if lastRestriction == 0 || revisited != n || p.lookups.Load() != int64(n) || departed != 4 || blocked != 2 || misses != 0 || n <= 1000 && bound > time.Hour {
 				t.Fatal("missed departure, scope, coverage or latency target")

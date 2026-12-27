@@ -18,15 +18,15 @@ type directoryProgress struct {
 }
 
 type coverage struct {
-	eligible, overdue, unchecked, expired, unconfirmed int
-	remaining                                          *int64
-	oldest                                             int64
+	eligible, overdue, unchecked, expired, unconfirmed, departed int
+	remaining                                                    *int64
+	oldest                                                       int64
 }
 
 func directoryCoverage(ctx context.Context, store *Store, provider string) (coverage, error) {
 	var value coverage
-	err := store.pool.QueryRow(ctx, `WITH eligible AS (
- SELECT m.authority_binding_id=b.id AS authority,b.employment_confirmed_at AS confirmed,
+	err := store.pool.QueryRow(ctx, `WITH candidates AS (
+ SELECT b.employment_departed AS departed,m.authority_binding_id=b.id AS authority,b.employment_confirmed_at AS confirmed,
  greatest(b.employment_confirmed_at,i.verified_at,fm.checked_at) AS checked,
  c.authorization_status='active' AS available
  FROM member_auth_factor_bindings b
@@ -36,15 +36,16 @@ func directoryCoverage(ctx context.Context, store *Store, provider string) (cove
  JOIN lifecycle_connections c ON c.provider_id=b.provider_id AND c.organization_id=b.organization_id AND c.enabled
  LEFT JOIN dingtalk_identities i ON i.member_id=b.member_id AND i.provider_id=b.provider_id
  LEFT JOIN feishu_memberships fm ON fm.binding_id=b.id
- WHERE b.factor_type=$1 AND b.status='active' AND NOT b.employment_departed)
+ WHERE b.factor_type=$1 AND b.status='active')
  SELECT count(*) FILTER (WHERE available),
  count(*) FILTER (WHERE available AND checked < now()-interval '1 hour'),
  count(*) FILTER (WHERE available AND checked IS NULL),
  count(*) FILTER (WHERE authority AND confirmed<=now()-interval '72 hours'),
  count(*) FILTER (WHERE authority AND confirmed IS NULL),
  COALESCE(ceil(extract(epoch FROM now()-min(checked) FILTER(WHERE available)))::bigint,0),
- floor(extract(epoch FROM min(confirmed) FILTER (WHERE authority AND confirmed>now()-interval '72 hours') + interval '72 hours' - now()))::bigint
- FROM eligible`, provider).Scan(&value.eligible, &value.overdue, &value.unchecked, &value.expired, &value.unconfirmed, &value.oldest, &value.remaining)
+ floor(extract(epoch FROM min(confirmed) FILTER (WHERE authority AND confirmed>now()-interval '72 hours') + interval '72 hours' - now()))::bigint,
+ (SELECT count(*) FROM candidates WHERE available AND departed)
+ FROM candidates WHERE NOT departed`, provider).Scan(&value.eligible, &value.overdue, &value.unchecked, &value.expired, &value.unconfirmed, &value.oldest, &value.remaining, &value.departed)
 	return value, err
 }
 
@@ -69,7 +70,7 @@ func (p *directoryProgress) monitor(ctx context.Context, store *Store, provider 
 			if c.remaining != nil {
 				expiry = *c.remaining
 			}
-			args := []any{"provider", provider, "eligible", c.eligible, "overOneHour", c.overdue, "neverChecked", c.unchecked,
+			args := []any{"provider", provider, "eligible", c.eligible, "departureRechecks", c.departed, "overOneHour", c.overdue, "neverChecked", c.unchecked,
 				"expiredAuthorities", c.expired, "unconfirmedAuthorities", c.unconfirmed, "earliestExpirySeconds", expiry, "oldestCheckSeconds", c.oldest,
 				"backlog", c.overdue + c.unchecked, "pendingStreamSources", p.pending.Load()}
 			if last := p.completed.Load(); last > 0 {

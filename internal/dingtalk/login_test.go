@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/directory"
 )
@@ -75,6 +77,20 @@ func memberTransport(t *testing.T, responses []string, start int) (*Client, *int
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(responses[index]))}, nil
 	})
 	return client, calls
+}
+
+func TestBackgroundMembershipRequestSpacing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, calls := memberTransport(t, loginResponses(), 2)
+		ctx := directory.WithRequestBudget(t.Context(), &directory.RequestBudget{Spacing: 100 * time.Millisecond})
+		start := time.Now()
+		if _, err := client.VerifyMember(ctx, "example-corp", "example-client", "synthetic-secret", "example-union", nil); err != nil {
+			t.Fatal(err)
+		}
+		if *calls != 3 || time.Since(start) != 200*time.Millisecond {
+			t.Fatal("expected a gap before both directory calls", *calls, time.Since(start))
+		}
+	})
 }
 
 func TestLoginVerifiesCorporationAndDirectoryMembership(t *testing.T) {

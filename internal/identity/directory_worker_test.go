@@ -7,16 +7,42 @@ import (
 	"net/http"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/directory"
 	"github.com/zhizhun-tech/memberid/internal/feishu"
 )
 
+func TestDirectoryRequestSpacing(t *testing.T) {
+	for _, policy := range []directoryPolicy{dingTalkPolicy, feishuPolicy} {
+		synctest.Test(t, func(t *testing.T) {
+			budget := newDirectoryBudget(policy)
+			ctx := t.Context()
+			start := time.Now()
+			for _, source := range []string{"a", "b", "a"} {
+				if err := budget.check(ctx, source, directory.WaitRequest); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if elapsed := time.Since(start); elapsed != policy.requestSpacing {
+				t.Fatal("wrong cross-check or cross-source pacing", elapsed)
+			}
+			timeout, cancel := context.WithTimeout(ctx, time.Millisecond)
+			defer cancel()
+			if err := budget.check(timeout, "a", directory.WaitRequest); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatal("wait ignored cancellation", err)
+			}
+			if err := directory.WaitRequest(ctx); err != nil || time.Since(start) != policy.requestSpacing+time.Millisecond {
+				t.Fatal("interactive check was delayed", err)
+			}
+		})
+	}
+}
+
 func TestDirectoryBudget(t *testing.T) {
 	ctx := t.Context()
-	budget := newDirectoryBudget()
-	budget.spacing = 0
+	budget := newDirectoryBudget(feishuPolicy)
 	fail := func(ctx context.Context) error {
 		directory.ObserveRetry(ctx, &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": {"120"}}})
 		return unavailableProvider(feishu.ErrRateLimited)
@@ -62,7 +88,7 @@ func TestDirectoryFairPages(t *testing.T) {
 		pages[i] = i
 	}
 	var bigVisits atomic.Int64
-	runSourcePages(ctx, newDirectoryBudget(), pages, func(id *int) bool {
+	runSourcePages(ctx, newDirectoryBudget(dingTalkPolicy), pages, func(id *int) bool {
 		if active.Add(1) > directoryConcurrency {
 			t.Error("too many parallel lookups")
 		}
