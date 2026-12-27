@@ -921,6 +921,8 @@ Before switching issuers to this format, prepare registered API verifiers for th
 
 ## Continuing Member delegation
 
+See [Choosing a delegation profile](delegation-profiles.md) for the decision between a continuing grant and a source-token exchange, including the application responsibilities for a browser call.
+
 A registered service can request a short-lived API token for a Member after
 the Member has signed out. This requires its own
 [approved policy](management-api.md#continuing-delegation-policies) and a
