@@ -28,7 +28,13 @@ func NewDingTalkDirectory(applications *DingTalkApplications, provider DingTalkD
 }
 
 type directorySnapshot struct {
-	employmentRevision, organizationRevision, memberRevision, applicationRevision, authorizationRevision      int64
+	directoryEligibility
+	employmentRevision, authorizationRevision int64
+}
+
+// Observations order writes. Issuance depends on the identity and its uninterrupted eligibility.
+type directoryEligibility struct {
+	organizationRevision, memberRevision, applicationRevision, lastRevocationRevision                         int64
 	authorizationStatus, providerID, bindingID, factorID, factorProviderID, factorStatus, unionID, employeeID string
 	authoritative, manualBlocked, externalDeparture                                                           bool
 }
@@ -36,7 +42,7 @@ type directorySnapshot struct {
 func readDirectorySnapshot(ctx context.Context, database queryer, organizationID, memberID string) (directorySnapshot, error) {
 	var value directorySnapshot
 	err := database.QueryRow(ctx, `SELECT coalesce(b.employment_revision,0),o.lifecycle_revision,m.eligibility_revision,
- COALESCE(a.revision,0),COALESCE(a.authorization_revision,0),COALESCE(CASE WHEN a.enabled THEN a.authorization_status ELSE 'disabled' END,''),COALESCE(a.provider_id::text,''),
+ COALESCE(a.revision,0),COALESCE(a.authorization_revision,0),COALESCE(a.last_revocation_revision,0),COALESCE(CASE WHEN a.enabled THEN a.authorization_status ELSE 'disabled' END,''),COALESCE(a.provider_id::text,''),
  COALESCE(b.id::text,''),f.id,COALESCE(f.provider_id::text,''),COALESCE(f.status,''),COALESCE(i.union_id,''),COALESCE(i.external_member_id,''),coalesce(m.authority_binding_id=b.id,false),m.manual_block,m.external_departure
  FROM members m JOIN organizations o ON o.id=m.organization_id
  LEFT JOIN member_auth_factor_bindings b ON b.member_id=m.id AND b.factor_type='dingtalk' AND b.status='active'
@@ -44,7 +50,7 @@ func readDirectorySnapshot(ctx context.Context, database queryer, organizationID
  LEFT JOIN dingtalk_applications a ON a.organization_id=o.id AND a.provider_id=f.provider_id
  LEFT JOIN dingtalk_identities i ON i.member_id=m.id AND i.organization_id=o.id AND i.provider_id=a.provider_id
  WHERE m.id=$1 AND o.id=$2 AND o.status='enabled'`, ParseKey[Member](memberID), ParseKey[Organization](organizationID)).Scan(
-		&value.employmentRevision, &value.organizationRevision, &value.memberRevision, &value.applicationRevision, &value.authorizationRevision, &value.authorizationStatus, &value.providerID,
+		&value.employmentRevision, &value.organizationRevision, &value.memberRevision, &value.applicationRevision, &value.authorizationRevision, &value.lastRevocationRevision, &value.authorizationStatus, &value.providerID,
 		&value.bindingID, ScanOptionalKey[Factor](&value.factorID), &value.factorProviderID, &value.factorStatus, &value.unionID, &value.employeeID, &value.authoritative, &value.manualBlocked, &value.externalDeparture)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return value, ErrIneligible
@@ -58,7 +64,7 @@ type DingTalkDirectoryObservation struct {
 	directory                *DingTalkDirectory
 	organizationID, memberID string
 	factorType               string
-	snapshot                 directorySnapshot
+	eligibility              directoryEligibility
 	observedAt               time.Time
 }
 
@@ -75,7 +81,7 @@ func (directory *DingTalkDirectory) Observe(ctx context.Context, organizationID,
 	if snapshot.manualBlocked || snapshot.externalDeparture {
 		return nil, ErrIneligible
 	}
-	observation := &DingTalkDirectoryObservation{directory, organizationID, memberID, factorType, snapshot, directory.now()}
+	observation := &DingTalkDirectoryObservation{directory, organizationID, memberID, factorType, snapshot.directoryEligibility, directory.now()}
 	if !snapshot.authoritative && factorType != "dingtalk" {
 		return observation, nil
 	}
@@ -101,7 +107,7 @@ func (directory *DingTalkDirectory) Observe(ctx context.Context, organizationID,
 	if err != nil {
 		return nil, err
 	}
-	if app.Revision != snapshot.applicationRevision || app.AuthorizationRevision != snapshot.authorizationRevision || app.ProviderID != snapshot.providerID {
+	if app.Revision != snapshot.applicationRevision || app.lastRevocationRevision != snapshot.lastRevocationRevision || app.ProviderID != snapshot.providerID {
 		return nil, ErrConflict
 	}
 	timeout, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -138,7 +144,6 @@ func (directory *DingTalkDirectory) Observe(ctx context.Context, organizationID,
 	if err := directory.persistObservation(ctx, app, memberID, snapshot, member, false); err != nil {
 		return nil, err
 	}
-	observation.snapshot.employmentRevision++
 	observation.observedAt = directory.now()
 	return observation, nil
 }
@@ -162,11 +167,11 @@ func (observation *DingTalkDirectoryObservation) Validate(ctx context.Context, d
 		return ErrIneligible
 	}
 	if (current.authorizationStatus == "revoked" || current.authorizationStatus == "disabled") && observation.factorType != "dingtalk" &&
-		current.organizationRevision == observation.snapshot.organizationRevision &&
-		current.memberRevision == observation.snapshot.memberRevision {
+		current.organizationRevision == observation.eligibility.organizationRevision &&
+		current.memberRevision == observation.eligibility.memberRevision {
 		return nil
 	}
-	if current != observation.snapshot {
+	if current.directoryEligibility != observation.eligibility {
 		return ErrConflict
 	}
 	return nil

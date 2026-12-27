@@ -129,8 +129,52 @@ func TestLinkedPhoneDirectoryFallbackAndDefinitiveDenial(t *testing.T) {
 	}
 }
 
+func TestDirectoryChecksPreserveIndependentGrants(t *testing.T) {
+	f := newConfiguredFixture(t, true)
+	provider, apps := enableDingTalk(t, f, false)
+	seedOIDCClient(t, f.store, config.Client{ID: attendanceClientID, SecretSHA256: config.SecretHash(f.secret),
+		RedirectURIs: []string{callback}, SubjectKind: "member", OrganizationID: f.member.OrganizationID, Refresh: true}, false)
+	code, verifier, member := directoryLogin(t, f)
+	provider.directoryBefore = func() {
+		if _, err := apps.SynchronizeAuthorization(t.Context(), f.member.OrganizationID); err != nil {
+			t.Error(err)
+		}
+	}
+	first := f.exchange(exampleClientID, code, verifier)
+	f.status(first, 200)
+	renewed := f.refresh(exampleClientID, jsonObject(t, first)["refresh_token"].(string), "")
+	f.status(renewed, 200)
+	provider.directoryBefore = nil
+	page, proof := f.loginPage(attendanceClientID, "openid offline_access")
+	second := f.exchange(attendanceClientID, f.complete(page, member), proof)
+	f.status(second, 200)
+	other := jsonObject(t, second)["refresh_token"].(string)
+
+	// The second client finishes its own refresh during the first lookup.
+	nested := make(chan reply, 1)
+	provider.directoryBefore = func() {
+		provider.directoryBefore = nil
+		nested <- f.refresh(attendanceClientID, other, "")
+	}
+	outer := f.refresh(exampleClientID, jsonObject(t, renewed)["refresh_token"].(string), "")
+	f.status(outer, 200)
+	select {
+	case inner := <-nested:
+		f.status(inner, 200)
+		for _, result := range []reply{inner, outer} {
+			info := f.userinfo(jsonObject(t, result)["access_token"].(string))
+			f.status(info, 200)
+			if jsonObject(t, info)["sub"] != member {
+				t.Fatal("refresh changed the Member")
+			}
+		}
+	default:
+		t.Fatal("refresh skipped the directory lookup")
+	}
+}
+
 func TestDirectoryObservationRejectsConcurrentInvalidation(t *testing.T) {
-	for _, kind := range []string{"organization lifecycle", "manual block cycle", "external departure cycle", "credential rotation", "authorization observation", "binding revocation"} {
+	for _, kind := range []string{"organization lifecycle", "manual block cycle", "external departure cycle", "credential rotation", "reauthorization", "binding revocation"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newConfiguredFixture(t, true)
 			provider, apps := enableDingTalk(t, f, false)
@@ -172,7 +216,12 @@ func TestDirectoryObservationRejectsConcurrentInvalidation(t *testing.T) {
 				if _, err := apps.Configure(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, identity.DingTalkApplicationInput{CorpID: "example-corp", ClientID: "example-client", ClientSecret: config.RandomSecret(), ExpectedRevision: 1}); err != nil {
 					t.Fatal(err)
 				}
-			case "authorization observation":
+			case "reauthorization":
+				provider.authorizationError = dingtalk.ErrAuthorizationDenied
+				if _, err := apps.SynchronizeAuthorization(t.Context(), f.member.OrganizationID); err != nil {
+					t.Fatal(err)
+				}
+				provider.authorizationError = nil
 				if _, err := apps.SynchronizeAuthorization(t.Context(), f.member.OrganizationID); err != nil {
 					t.Fatal(err)
 				}
