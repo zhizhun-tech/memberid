@@ -30,6 +30,8 @@ For a live acceptance run use authorized, disposable employees only. For each pr
 
 Offline verifiers can accept previously issued JWTs until expiry. MemberID cannot recall an issued SAML assertion or end an independent downstream session. Applications own their business permissions, sessions and any further revocation checks.
 
+The [departure timeline](directory-synchronization.md#access-after-departure) shows how to count the time until detection and the remaining life of an issued token separately. The 72-hour evidence limit does not set a deadline for downstream sessions.
+
 ## Departure and return
 
 On a confirmed authoritative departure, one transaction snapshots and removes all group memberships, direct application selections and management assignments, including the last administrator. It revokes affected grants, retires sessions and prevents pending issuance. Shared phone authentication may still serve an unrelated Member. The departed Member cannot reuse that old authentication on return. Permanent Member IDs, subjects and audit history remain. Duplicate notifications cannot replace an outstanding snapshot. Follow [administrator recovery](administration.md#availability-and-audit) if needed.
