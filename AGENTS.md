@@ -20,6 +20,12 @@ Identity and management build as [separate Go executables](docs/service-boundari
 - Before implementation, explain the concrete problem, why the change is needed, what happens if the current design stays in place, and the alternatives and trade-offs for users, operators and maintainers. If the change is optional, say so. An explicit human request for that specific change counts as approval. A general feature request or permission to deliver a PR does not.
 - Keep this inventory current as approved changes are implemented. Distinguish the running components from design proposals.
 
+## Architecture decisions
+
+- Before designing, implementing or reviewing a change, read the relevant decisions, starting with [delegation profiles](docs/delegation-profiles.md), and check the owning contract and current implementation. Resolve discrepancies explicitly before relying on a work item or example.
+- Record approved changes in the decision and affected guides in the same PR. Explain the reason, scope and consequences. Link to the owning specification and remaining work. Keep examples generic and consumer configuration private.
+- Use **Proposed** for discussion, **Accepted** for an agreed design awaiting implementation, **Implemented** for behavior backed by code and tests, and **Superseded** with a link to the replacement. Record release, deployment and live verification separately.
+
 ## Project invariants
 
 - **Before starting any design, development or code review task, read [docs/invariants.md](docs/invariants.md) in full.** Check that the proposed changes preserve every applicable invariant. If a change would violate one, stop the conflicting work, explain the conflict and obtain an explicit human decision before proceeding.
