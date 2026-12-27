@@ -429,6 +429,11 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 	}
 	var admitted identity.MemberAdmission
 	err = pgx.BeginFunc(r.Context(), service.store.Database(), func(tx pgx.Tx) error {
+		// Both providers update under this organization lock. Take the final
+		// mode before the session to avoid a lock upgrade during admission.
+		if _, err := tx.Exec(r.Context(), "SELECT id FROM organizations WHERE id=$1 FOR UPDATE", identity.ParseKey[identity.Organization](request.OrganizationID)); err != nil {
+			return err
+		}
 		current, err := service.accountSession(r, tx, true)
 		if err != nil {
 			return accountVerificationError(err)

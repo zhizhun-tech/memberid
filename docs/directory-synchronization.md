@@ -78,6 +78,61 @@ The trade-off is that a request can succeed after an employee leaves
 but before MemberID learns of the departure. Events and periodic checks
 must detect the change even if the Member never returns.
 
+### Transaction lock order
+
+**Implemented.** These rules cover the rows shared by directory changes,
+Member sign-in, issuance and account operations. A departure used to hold
+the organization while waiting for a session. Issuance could hold that
+session while waiting for the organization. If PostgreSQL aborted the
+departure transaction, the change remained unapplied until another check.
+
+1. **Prefer one conditional write.** When a row's own values decide the
+   outcome, put the preconditions in the write and check the affected row
+   count. External login completion and OIDC code publication read the
+   request without a preliminary row lock. The final update requires the
+   same revision, an unexpired request, no code and no consumption. A lost
+   race rolls back the transaction, including any session or consent changes.
+2. **Lock only the rows that must remain stable.** A request revision alone
+   cannot protect employment on a different binding, a shared session or
+   a revoked grant. Keep provider calls outside these transactions. Take
+   the weakest sufficient mode on first acquisition and hold it through
+   commit. Avoid upgrading a shared lock while another reader may do the same.
+3. **Take overlapping locks in the same order.** Skip rows the operation
+   does not need. In particular, never wait for the Member's organization
+   while holding a session, grant or pending request.
+
+| Operation | Acquisition order on the shared paths |
+| --- | --- |
+| OIDC code publication | Client → API resources in ID order → organization → browser session → conditional request update |
+| Code redemption | Client → API resources in ID order → organization → session → conditional code consumption. On success check the Member's sign-in floor under a shared Member lock before creating the grant. On reuse revoke the original grant. |
+| Refresh or delegated exchange | Client → API resources in ID order → organization → session → existing grant. Delegated exchange also locks its source access token. |
+| Authenticated SAML response | Service provider → organization → session → request → current Member evidence. Check time limits again before signing. |
+| Account linking or ending a sign-in | Organization → session(s) in ID order → link request or affected grant(s). External linking takes the organization's write lock up front because admission needs it. |
+| Directory departure | Existing management coordination → organization → affected identity and employment rows → sessions → grants → pending authentication requests → account link requests |
+
+Issuance takes `FOR SHARE` on the selected organization. Departure takes
+`FOR UPDATE` on that row before retiring access. These modes exclude
+each other, so departure can update employment before retiring sessions
+while issuance checks employment after waiting for its session. Read
+eligibility in a new statement after the wait. Factor-only OIDC grants
+have no Member organization.
+
+Code redemption, refresh and delegated exchange only read
+the session, so they use `FOR SHARE`. Distinct grants on one session can
+refresh concurrently. Refresh uses `FOR NO KEY UPDATE` on its own grant
+because it can extend the expiry. Browser renewal and logout can change
+the session and take a write lock. See PostgreSQL's [row lock conflicts](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS)
+and [conditional updates at Read Committed](https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED).
+
+If departure commits first, the affected operation fails its current
+eligibility checks. If issuance commits first, departure must see and
+retire the resulting access in its transaction. The [OIDC concurrency
+tests](../internal/oidcprovider/directory_integration_test.go) observe the
+database wait chain and check UserInfo and refresh after both commits.
+The [Feishu tests](../internal/oidcprovider/feishu_membership_integration_test.go)
+also cover departure before OIDC and SAML issuance. The [limits on offline
+access](#access-after-departure) still apply.
+
 ### Access after departure
 
 With a missed event, healthy polling that meets the target and an API

@@ -360,6 +360,9 @@ func (service *Service) revokeAccountSignIn(r *http.Request, member identity.Mem
 	event := authevent.Event{EventID: authevent.NewID(), Type: "session.revoke", Trigger: "memberRequest", MemberID: member.ID, OrganizationID: member.OrganizationID,
 		Actor: authevent.Actor{Kind: "member", ID: member.ID}, RequestID: authevent.FromContext(ctx).RequestID, SessionID: target}
 	err := pgx.BeginFunc(ctx, service.store.Database(), func(tx pgx.Tx) error {
+		if err := identity.LockMemberOrganization(ctx, tx, member.OrganizationID); err != nil {
+			return err
+		}
 		// Match issuance's session-before-grant order. Two devices ending one
 		// another's sign-ins take their session locks in the same order.
 		if _, err := tx.Exec(ctx, "SELECT id FROM authentication_sessions WHERE id IN ($1,$2) ORDER BY id FOR UPDATE", identity.ParseRuntimeUUID(actor.id), identity.ParseRuntimeUUID(target)); err != nil {
@@ -371,9 +374,6 @@ func (service *Service) revokeAccountSignIn(r *http.Request, member identity.Mem
 		}
 		if current.id != actor.id || current.memberID != member.ID || !service.freshAccountSession(current) {
 			return identity.ErrForbidden
-		}
-		if _, err := tx.Exec(ctx, "SELECT id FROM organizations WHERE id=$1 FOR SHARE", identity.ParseKey[identity.Organization](member.OrganizationID)); err != nil {
-			return err
 		}
 		if err := identity.CheckMemberSignIn(ctx, tx, member.ID, current.id); err != nil {
 			return err

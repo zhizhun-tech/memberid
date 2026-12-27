@@ -257,6 +257,9 @@ The browser submits the signed response and RelayState to the registered ACS aut
 
 SSO reuse and assertion issuance check [stored directory eligibility](directory-synchronization.md#directory-checks-at-issuance) without contacting DingTalk or Feishu. An SP controls the lifetime of its own session independently of MemberID's departure detection target.
 
+Authenticated completion follows the [transaction lock order](directory-synchronization.md#transaction-lock-order)
+shared with OIDC and directory departure processing.
+
 Phone verification, passwords, DingTalk, and Feishu use the same verified-factor and explicit-binding rules as OIDC. Explicitly binding these factors to one Member preserves that Member's NameID for a given SP. Matching contact details or provider profile fields does not create a binding. SAML request IDs and replay state remain separate from OIDC codes and grants.
 
 The [browser sign-in chooser](oidc.md#sign-ins-in-this-browser) groups eligible methods by Member. Passive requests with multiple eligible sign-ins return `NoPassive`. An interactive selection fixes the Member and sign-in for the pending response.

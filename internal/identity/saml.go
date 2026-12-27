@@ -432,13 +432,9 @@ func insertGeneratedNameID(ctx context.Context, tx pgx.Tx, serviceProviderID, or
 }
 
 // LockSAMLMemberEvidence prevents a concurrent local eligibility mutation from
-// committing between the final check and assertion issuance.
+// committing between the final check and assertion issuance. Call
+// LockMemberOrganization before locking the session or request.
 func LockSAMLMemberEvidence(ctx context.Context, tx pgx.Tx, organizationID, memberID, factorID string) (string, error) {
-	// Order departure and issuance before reading the authoritative binding.
-	// Its employment state can come from another sign-in method.
-	if _, err := tx.Exec(ctx, "SELECT id FROM organizations WHERE id=$1 FOR SHARE", ParseKey[Organization](organizationID)); err != nil {
-		return "", err
-	}
 	var binding string
 	err := tx.QueryRow(ctx, "SELECT b.id::text"+eligibleBindings+" AND b.organization_id=$1 AND m.id=$2 AND f.id=$3 FOR SHARE OF b,m,f", ParseKey[Organization](organizationID), ParseKey[Member](memberID), ParseKey[Factor](factorID)).Scan(&binding)
 	if err != nil {
