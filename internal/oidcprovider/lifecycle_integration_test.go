@@ -95,7 +95,7 @@ func TestLifecycleConflictingSources(t *testing.T) {
 					if left {
 						dt.directoryError = dingtalk.ErrNotMember
 					}
-					if _, err := f.service.directory.Reconcile(ctx, org); err != nil {
+					if _, err := f.directory.Reconcile(ctx, org); err != nil {
 						t.Fatal(err)
 					}
 				} else {
@@ -134,6 +134,7 @@ func TestLifecycleConflictingSources(t *testing.T) {
 func TestLifecycleOutageAcrossProtocols(t *testing.T) {
 	f, provider, id := admittedFeishuFixture(t)
 	sp := enableSAML(t, f)
+	checks := provider.membershipCalls.Load()
 	login, v := f.loginPage(exampleClientID, "openid offline_access")
 	r := f.exchange(exampleClientID, f.complete(login, f.member.ID), v)
 	f.status(r, 200)
@@ -141,6 +142,9 @@ func TestLifecycleOutageAcrossProtocols(t *testing.T) {
 	login, v = f.loginPage(exampleClientID, "openid offline_access")
 	code := f.complete(login, f.member.ID)
 	saml := samlPage(t, f, sp)
+	if provider.membershipCalls.Load() != checks {
+		t.Fatal("SSO or code redemption queried Feishu")
+	}
 	provider.membershipError = feishu.ErrUnavailable
 	if _, err := f.service.feishu.ReconcileMemberships(t.Context()); !errors.Is(err, identity.ErrFeishuReconciliationIncomplete) {
 		t.Fatal(err)

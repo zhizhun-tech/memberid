@@ -36,7 +36,7 @@ func TestGrantRenewalPastAnniversary(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
-			replica, err := New(f.service.configuration, db, f.service.phone, nil, nil, nil)
+			replica, err := New(f.service.configuration, db, f.service.phone, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

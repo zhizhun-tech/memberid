@@ -24,7 +24,7 @@ func TestWorkstationManagement(t *testing.T) {
 	installation := *f.service.configuration
 	installation.Issuer = "https://" + f.server.Listener.Addr().String()
 	installation.IssuerValidation.AllowLoopbackHTTP = false
-	service, err := New(&installation, f.service.store, f.service.phone, nil, nil, nil)
+	service, err := New(&installation, f.service.store, f.service.phone, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

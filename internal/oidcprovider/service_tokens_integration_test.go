@@ -328,7 +328,7 @@ func verifyRestoredTokens(t *testing.T, f *fixture, api identity.APIResource, re
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s, err := New(f.service.configuration, db, f.service.phone, nil, nil, nil)
+	s, err := New(f.service.configuration, db, f.service.phone, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ func verifyRestoredTokens(t *testing.T, f *fixture, api identity.APIResource, re
 		t.Fatal(err)
 	}
 	defer clean.Close()
-	issuer, err := New(f.service.configuration, clean, f.service.phone, nil, nil, nil)
+	issuer, err := New(f.service.configuration, clean, f.service.phone, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

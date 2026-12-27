@@ -87,7 +87,6 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 	}
 	accessID, nextSecret := newID(), config.RandomSecret()
 	var expiry time.Time
-	observation, observationErr := s.observeDirectory(ctx, &request.grant)
 	var accessGrant grant
 	err := pgx.BeginFunc(ctx, s.service.store.Database(), func(tx pgx.Tx) error {
 		registered, err := s.issuanceClient(ctx, tx, request.ClientID)
@@ -136,9 +135,6 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		validUntil := request.cap(minimum(horizon, tokenExpiry))
 		if !validUntil.After(now) {
 			return oidc.ErrInvalidGrant()
-		}
-		if err := s.validateDirectory(ctx, tx, observation, observationErr); err != nil {
-			return err
 		}
 		if err := s.lockMemberOrganization(ctx, tx, &request.grant); err != nil {
 			return err

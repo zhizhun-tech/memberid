@@ -71,8 +71,8 @@ Reasons use stable codes such as `invalidCredential`, `expiredCredential`,
 credentials into `reasonCode`. The server classifies the result; the caller
 cannot supply the event type, actor, or outcome.
 
-SAML issuance uses `ineligible` for current identity/session/SP denials,
-`providerUnavailable` for an upstream availability failure, and
+SAML issuance checks [local eligibility](saml.md#shared-authentication-and-eligibility).
+It uses `ineligible` for current identity/session/SP denials and
 `backendUnavailable` for database or other issuance failures. A transport failure
 while committing uses `commitUnconfirmed`; it does not claim rollback or emit a
 success response. Authentication event delivery remains independent of the

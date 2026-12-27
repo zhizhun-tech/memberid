@@ -277,14 +277,12 @@ func TestSAMLFeishuSourceInvalidatedBeforeIssuance(t *testing.T) {
 }
 
 func TestSAMLCurrentEligibility(t *testing.T) {
-	for _, when := range []string{"before login", "after verification", "during directory I/O"} {
+	for _, when := range []string{"before login", "after verification", "during issuance"} {
 		for _, kind := range []string{"organization", "member", "departure", "factor", "binding", "provider", "authorization"} {
 			t.Run(when+"/"+kind, func(t *testing.T) {
 				s := newSAMLIdentityFixture(t)
 				page := s.authenticate("dingtalk")
-				if when == "during directory I/O" {
-					s.ding.directoryBefore = func() { s.invalidate(kind, "dingtalk") }
-				} else {
+				if when != "during issuance" {
 					s.invalidate(kind, "dingtalk")
 				}
 				if when == "before login" {
@@ -297,7 +295,12 @@ func TestSAMLCurrentEligibility(t *testing.T) {
 					}
 					s.fixture.status(page, 200)
 				}
-				result := s.completeSAML(page)
+				var result reply
+				if when == "during issuance" {
+					result = duringIssuance(t, s.fixture, "saml", func() reply { return s.completeSAML(page) }, func() { s.invalidate(kind, "dingtalk") })
+				} else {
+					result = s.completeSAML(page)
+				}
 				if strings.Contains(result.body, "SAMLResponse") {
 					t.Fatal("ineligible identity issued an assertion")
 				}
@@ -368,23 +371,14 @@ func TestSAMLIndependentAuthenticationSources(t *testing.T) {
 
 func TestSAMLUnchangedDirectoryChecks(t *testing.T) {
 	s := newSAMLIdentityFixture(t)
-	apps, err := identity.NewDingTalkApplications(s.store, providerKey(t, s.fixture), s.ding)
-	if err != nil {
-		t.Fatal(err)
-	}
 	page := s.authenticate("dingtalk")
-	s.ding.directoryBefore = func() {
-		s.ding.directoryBefore = nil
-		if _, err := apps.SynchronizeAuthorization(t.Context(), s.member.OrganizationID); err != nil {
-			t.Error(err)
-		}
-		if _, err := s.service.directory.Observe(t.Context(), s.member.OrganizationID, s.member.ID, "dingtalk"); err != nil {
-			t.Error(err)
-		}
+	if result, err := s.directory.Reconcile(t.Context(), s.member.OrganizationID); err != nil || result.Present != 1 {
+		t.Fatal(result, err)
 	}
 	verifySAMLResponse(t, s.fixture, s.sp, s.completeSAML(page))
-	if s.ding.directoryCalls.Load() != 2 {
-		t.Fatal("expected both membership checks")
+	verifySAMLResponse(t, s.fixture, s.sp, s.completeSAML(samlPage(t, s.fixture, s.sp)))
+	if s.ding.directoryCalls.Load() != 1 {
+		t.Fatal("SAML issuance queried DingTalk")
 	}
 }
 
@@ -400,8 +394,22 @@ func TestSAMLDirectoryFailurePolicy(t *testing.T) {
 			if mode == "authorization revoked" {
 				s.ding.directoryError = dingtalk.ErrAuthorizationDenied
 			}
-			if result := s.completeSAML(samlPage(t, s.fixture, s.sp)); strings.Contains(result.body, "SAMLResponse") {
-				t.Fatal("provider contradiction or outage admitted directory identity")
+			_, err := s.directory.Reconcile(t.Context(), s.member.OrganizationID)
+			if mode == "unavailable" {
+				if !errors.Is(err, identity.ErrSynchronizationIncomplete) {
+					t.Fatal(err)
+				}
+				verifySAMLResponse(t, s.fixture, s.sp, s.completeSAML(samlPage(t, s.fixture, s.sp)))
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result := s.completeSAML(samlPage(t, s.fixture, s.sp)); strings.Contains(result.body, "SAMLResponse") {
+					t.Fatal("stored denial ignored")
+				}
+			}
+			if s.ding.directoryCalls.Load() != 1 {
+				t.Fatal("unexpected directory lookup")
 			}
 			// This Member was created locally. A secondary departure
 			// retires DingTalk access while the phone remains eligible.
@@ -420,7 +428,11 @@ func TestSAMLAuthoritativeDepartureDeniesLinkedPhone(t *testing.T) {
 	}
 	page := s.authenticate("phone")
 	s.ding.directoryError = dingtalk.ErrNotMember
-	if result := s.completeSAML(page); strings.Contains(result.body, "SAMLResponse") {
+	if _, err := s.directory.Reconcile(t.Context(), s.member.OrganizationID); err != nil {
+		t.Fatal(err)
+	}
+	result := s.completeSAML(page)
+	if strings.Contains(result.body, "SAMLResponse") {
 		t.Fatal("issued an assertion after authoritative departure")
 	}
 	var departed bool

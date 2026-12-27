@@ -63,7 +63,7 @@ func TestLoopbackLoginRedirectRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server.Config.Handler, err = New(&settings, f.store, f.service.phone, nil, nil, nil)
+	server.Config.Handler, err = New(&settings, f.store, f.service.phone, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

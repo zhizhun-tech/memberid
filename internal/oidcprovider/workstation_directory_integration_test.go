@@ -129,7 +129,7 @@ func TestWorkstationDirectoryMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(settings, issuer, nil, nil, nil, nil)
+	service, err := New(settings, issuer, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

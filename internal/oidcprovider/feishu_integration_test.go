@@ -99,7 +99,7 @@ func externalProviderFixture(t *testing.T) (*fixture, *testDingTalk, *testFeishu
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.service.directory, err = identity.NewDingTalkDirectory(dingTalkApps, dingTalk)
+	f.directory, err = identity.NewDingTalkDirectory(dingTalkApps, dingTalk)
 	if err != nil {
 		t.Fatal(err)
 	}

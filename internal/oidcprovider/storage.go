@@ -432,7 +432,6 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 	if withRefresh {
 		refreshSecret = config.RandomSecret()
 	}
-	observation, observationErr := s.observeDirectory(ctx, &request.grant)
 	err := pgx.BeginFunc(ctx, s.service.store.Database(), func(tx pgx.Tx) error {
 		registered, err := s.issuanceClient(ctx, tx, request.ClientID)
 		if err != nil {
@@ -488,9 +487,6 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 				WHERE id=$1 AND revoked_at IS NULL AND client_id=$3 AND session_id=$4`,
 				identity.ParseRuntimeUUID(*issuedID), now, identity.ParseKey[identity.OIDCApplication](request.ClientID), identity.ParseRuntimeUUID(sessionID))
 			revoked, commitReady = changed.RowsAffected() == 1, err == nil
-			return err
-		}
-		if err := s.validateDirectory(ctx, tx, observation, observationErr); err != nil {
 			return err
 		}
 		if err := s.lockMemberOrganization(ctx, tx, &request.grant); err != nil {

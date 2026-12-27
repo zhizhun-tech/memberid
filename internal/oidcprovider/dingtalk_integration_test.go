@@ -93,7 +93,7 @@ func configureDingTalk(t *testing.T, f *fixture, phone, autoCreate bool) (*testD
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.service.directory = directory
+	f.directory = directory
 	f.service.dingtalk = verifier
 	if !phone {
 		f.service.phone = nil

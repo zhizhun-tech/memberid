@@ -7,7 +7,7 @@ upstream identity on that source to a Member.
 
 ## Departure detection
 
-**Accepted.** Keep periodic checks even when events are enabled. Events
+**Implemented for current transports.** Keep periodic checks even when events are enabled. Events
 let MemberID act promptly. Polling covers missed notifications, restarts
 and sources without event delivery. A Member need not sign in again for
 MemberID to detect a departure.
@@ -61,12 +61,10 @@ cannot extend that window. Expiry alone preserves assignments.
 
 ## Directory checks at issuance
 
-**Accepted, pending implementation.** Keep the [current checks](#what-a-request-checks)
-until [#516](https://github.com/zhizhun-tech/memberid/issues/516) meets its
-acceptance criteria, including the [one-hour detection test](#measuring-the-one-hour-target)
-for both providers. Changing issuance then requires a separate implementation.
-
-Under the accepted design, SSO reuse, OIDC authorization code redemption,
+**Implemented.** [Background reconciliation](#operations-and-capacity)
+passed the [synthetic detection tests](#synthetic-recovery-results) for
+both providers in [#516](https://github.com/zhizhun-tech/memberid/issues/516).
+SSO reuse, OIDC authorization code redemption,
 Refresh Token rotation and SAML assertion issuance use current MemberID
 state without routine calls to upstream directories.
 Check the organization, Member, factor, binding, provider, applicable
@@ -88,7 +86,7 @@ from directory visibility**. The first interval is the detection delay.
 The second is the remaining lifetime of the last affected access token
 issued before the restriction takes effect.
 
-| Time | Example under the accepted design |
+| Time | Example with a missed event |
 | --- | --- |
 | 10:00 | The authoritative directory shows a departure. MemberID misses the event. |
 | 10:59 | An otherwise eligible refresh succeeds before detection. The direct Member API token expires at 11:59. |
@@ -196,15 +194,17 @@ notifications and work lost on restart. An operator can review the
 | Operation | Current directory behavior |
 | --- | --- |
 | Fresh external sign-in or [account linking](account-linking.md#verification-and-lifetime) | Both providers require positive evidence for the selected identity. A previously confirmed binding alone cannot complete this operation. |
-| [OIDC code redemption and refresh](oidc.md#token-validation-and-eligibility), [SAML assertion issuance](saml.md#shared-authentication-and-eligibility) | The [shared issuance path](../internal/oidcprovider/directory.go) skips the DingTalk lookup for Feishu authentication. For other Member grants, [DingTalk observation](../internal/identity/dingtalk_directory.go) can query the active source when DingTalk authenticated the Member or the DingTalk binding is authoritative. The transaction rechecks the observation. These paths do not make a fresh Feishu membership call. |
-| SSO selection, UserInfo, introspection and management eligibility | Evaluate stored eligibility at the point of use. A later issuance step can still perform its own check. |
+| [OIDC code redemption and refresh](oidc.md#token-validation-and-eligibility), [SAML assertion issuance](saml.md#shared-authentication-and-eligibility) | Check current eligibility in the final database transaction. No call to DingTalk or Feishu. Issuance cannot renew employment evidence. |
+| SSO selection, UserInfo, introspection and management eligibility | Evaluate stored eligibility at the point of use. A committed restriction applies to the next affected check. |
 | Offline JWT verification or an existing downstream session | The consuming application's checks and session policy determine when it observes a change. |
 
-The request may fail while stored employment remains unchanged. For
-example, during a DingTalk directory outage, a current authoritative
-confirmation can still support issuance under the [issuance rules](dingtalk.md#current-directory-verification-at-token-issuance).
-A secondary DingTalk method cannot use that exception to establish its
-own membership. A definitive departure has different consequences.
+A missed event can leave a request eligible while the directory already
+shows departure. The [access timeline](#access-after-departure) explains
+this delay. Once MemberID commits the restriction, an earlier SSO selection
+or issued code cannot override it. An outage alone leaves existing evidence
+in place. At the [72-hour boundary](member-lifecycle.md#time-and-detection),
+even an otherwise valid refresh cannot restore eligibility. A successful
+employment check on the authoritative binding is required.
 
 ### Proof deadlines
 
@@ -212,8 +212,7 @@ Both [DingTalk](../internal/identity/dingtalk_login.go) and
 [Feishu](../internal/identity/feishu.go) check a five-minute limit on the
 authentication proof at admission. Feishu also requires
 [membership evidence](feishu.md#scheduling-and-recovery) less than one
-minute old. A DingTalk observation used for issuance has its own one-minute
-limit. [Login and callback deadlines](login-timeouts.md) apply independently
+minute old. [Login and callback deadlines](login-timeouts.md) apply independently
 of the [employment evidence limit](member-lifecycle.md#time-and-detection).
 
 A Feishu employee [awaiting acceptance or activation](feishu.md#prepare-employees)
@@ -233,7 +232,7 @@ keeps the newer evidence intact.
 | --- | --- | --- |
 | DingTalk employee selection | Application remains authorized | The [selection](../internal/oidcprovider/directory_provisioning_integration_test.go) remains valid within its original deadline. |
 | DingTalk sign-in or linking | Application remains authorized | [Pending callbacks](../internal/oidcprovider/dingtalk_integration_test.go) and verified proofs can finish. See [#904](https://github.com/zhizhun-tech/memberid/issues/904) and the [rolling upgrade rules](dingtalk.md#synchronize-application-authorization). |
-| OIDC code redemption, refresh or SAML issuance | DingTalk authorization or employment remains unchanged | [OIDC](../internal/oidcprovider/directory_integration_test.go) and [SAML](../internal/oidcprovider/saml_eligibility_integration_test.go) issuance can proceed. See [#905](https://github.com/zhizhun-tech/memberid/issues/905). |
+| OIDC code redemption, refresh or SAML issuance | DingTalk authorization or employment remains unchanged | [OIDC](../internal/oidcprovider/directory_integration_test.go) and [SAML](../internal/oidcprovider/saml_eligibility_integration_test.go) issuance use local eligibility. See [#905](https://github.com/zhizhun-tech/memberid/issues/905). |
 | Feishu sign-in with an existing binding | Another lookup confirms the same active employment | The [sign-in](../internal/oidcprovider/feishu_membership_integration_test.go) survives a check during lookup or before admission. See [#906](https://github.com/zhizhun-tech/memberid/issues/906). |
 
 A real interruption still matters. Revoking and restoring DingTalk
