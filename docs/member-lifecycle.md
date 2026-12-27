@@ -20,6 +20,8 @@ Recreating a connection, application or group with the same name confers no righ
 
 ## Time and detection
 
+See [directory synchronization](directory-synchronization.md#departure-detection) for the shared detection target, its measurement and the difference between a missed event and an unavailable directory.
+
 External authority requires a successful employment check for the same binding **less than 72 hours ago**. At exactly 72 hours, or without a prior confirmation, deny access until another positive verification. A failure, process restart, login through another method or token renewal alone never advances the timestamp. A real positive directory lookup during issuance can advance it. The limit applies to new sign-in, SSO selection, code redemption, refresh, online token and management checks, and new SAML assertions. Expiry alone preserves assignments and requires no rehire. Confirmed departures and administrative disablement take effect at commit regardless of age.
 
 Detection delay is the time from an upstream change to its observation and commit in MemberID. It depends on provider visibility, stream delivery, worker throughput, failures and retries. See the [DingTalk worker](dingtalk.md#periodic-reconciliation) and [Feishu batches](feishu.md#scheduling-and-recovery). The age limit bounds reliance on the last positive result. It does not guarantee notification delivery. Inspect the binding's `confirmedAt` and the employment events in management history.
