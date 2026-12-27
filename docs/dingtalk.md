@@ -136,7 +136,7 @@ Application checks also run as part of periodic reconciliation below. Provider s
 
 ## Current directory verification at token issuance
 
-Authorization-code redemption and Refresh Token rotation recheck current DingTalk membership when DingTalk authenticates the grant or manages the Member. A linked secondary DingTalk account cannot control a different method. They obtain a fresh corporation application token and resolve the stored `unionId` without another browser authorization code. Both provider identifiers must still match the stored identity. A changed employee identifier requires a fresh verified login; refresh does not silently rebind the Member or update provider profile attributes.
+Authorization-code redemption and Refresh Token rotation recheck current membership for DingTalk-authenticated grants and for phone or password grants when DingTalk manages the Member. The [shared issuance path](directory-synchronization.md#what-a-request-checks) skips this lookup for Feishu authentication. A linked secondary DingTalk account cannot control a different method. The check obtains a fresh corporation application token and resolves the stored `unionId` without another browser authorization code. Both provider identifiers must still match the stored identity. A changed employee identifier requires a fresh verified login. Refresh cannot silently rebind the Member or update provider profile attributes.
 
 | Current observation | Phone-authenticated grant | DingTalk-authenticated grant |
 | --- | --- | --- |
@@ -155,6 +155,8 @@ An unavailable lookup that blocks issuance leaves a first-use code unconsumed an
 Automated tests cover phone fallback, definitive denial, directory-only transport, bounded observation lifetime, code replay revocation and repeated eligible refresh during outages, and concurrent changes to organization, Member, binding, application credentials, and authorization observations. These tests simulate DingTalk; they are not live provider acceptance.
 
 ## Periodic reconciliation
+
+See [directory synchronization](directory-synchronization.md#departure-detection) for how Stream and periodic checks work together and how to measure departure detection.
 
 The configured authentication process (`memberid-identity --directory`) starts a reconciliation worker. The elected worker checks enabled DingTalk applications in enabled organizations on startup, then waits 15 minutes after each completed pass. Applications configured during a pass are picked up by that or a subsequent pass. It checks stored application credentials first, including recovery of previously revoked authorization. For an active application, it visits admitted external identities that retain an active DingTalk binding, in bounded pages. It does not enumerate arbitrary provider users, provision new Members, restore revoked bindings, or create login sessions and grants.
 

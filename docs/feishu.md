@@ -50,6 +50,8 @@ The lookup is outside the database transaction and has a 20-second deadline. The
 
 ### Scheduling and recovery
 
+See [directory synchronization](directory-synchronization.md#departure-detection) for the shared polling target, the capacity test and the planned event support.
+
 On startup and one minute after each completed batch, the process visits at most 100 admitted bindings, oldest attempted first. Attempt ordering and confirmed observations are durable. Missing observation rows enter the next batch; failed lookups advance retry ordering without altering eligibility, so an unavailable employee cannot starve other identities. Restart resumes this ordering and retains confirmed departure. The worker skips revoked bindings, disabled or unauthorized applications and disabled factors. It retains prior evidence and never restores a revoked binding.
 
 For `N` eligible bindings and `A` enabled applications, a complete sweep takes at most `ceil(N/100)` batches when the set is stable. With available upstream services and a responsive database, budget each batch for up to `A × 10 seconds` of application checks, `100 × 20 seconds` of individual lookups and the one-minute interval. Successful low-latency lookups normally finish sooner; this is a polling contract, not immediate upstream revocation. Outages, missing permissions, a stopped OIDC process or repeated policy conflicts can extend the delay without a finite success guarantee. Fix the cause and restart the OIDC process for an immediate batch.
