@@ -112,7 +112,23 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 	usernameDenied := false
 	commitReady := false
 	err := pgx.BeginFunc(r.Context(), service.store.Database(), func(tx pgx.Tx) error {
-		// Session-before-request is also used by OIDC issuance and logout.
+		sp, err := identity.LockSAMLServiceProvider(r.Context(), tx, request.SAML.ServiceProviderID)
+		if err != nil {
+			return err
+		}
+		if !sp.Enabled || sp.Retired || sp.LoginRevision != request.SAML.Revision {
+			return identity.ErrIneligible
+		}
+		acs = sp.ACSURL
+		if authenticated {
+			if request.OrganizationID == "" || request.OrganizationID != request.ProviderOrganizationID || request.MemberID == "" {
+				return identity.ErrIneligible
+			}
+			if err := identity.LockMemberOrganization(r.Context(), tx, request.OrganizationID); err != nil {
+				return accountVerificationError(err)
+			}
+		}
+		// Keep the time-sensitive employment check after the session and request waits.
 		now := service.now()
 		auth := samlprovider.Authentication{}
 		if status == "" {
@@ -139,18 +155,7 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 		if revision != request.Revision {
 			return identity.ErrConflict
 		}
-		sp, err := identity.LockSAMLServiceProvider(r.Context(), tx, request.SAML.ServiceProviderID)
-		if err != nil {
-			return err
-		}
-		if !sp.Enabled || sp.Retired || sp.LoginRevision != request.SAML.Revision {
-			return identity.ErrIneligible
-		}
-		acs = sp.ACSURL
 		if status == "" {
-			if request.OrganizationID == "" || request.OrganizationID != request.ProviderOrganizationID || request.MemberID == "" {
-				return identity.ErrIneligible
-			}
 			if err := sp.CheckActivation(r.Context(), tx, request.OrganizationID, request.EnablementID); err != nil {
 				return err
 			}

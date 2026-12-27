@@ -109,18 +109,18 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 			}
 			extra = append(extra, identity.ParseKey[identity.APIResource](id))
 		}
-		if err := request.lockAPIs(ctx, tx, extra...); err != nil {
-			return err
+		if err := request.lockIssuance(ctx, tx, extra...); err != nil {
+			return grantEligibilityError(err)
 		}
 		var sessionID string
-		// Lock sessions before grants, matching code issuance and RP-initiated logout.
+		// Readers may share a session. Only the grant's expiry can change here.
 		var sessionDeadline, absolute *time.Time
 		var horizon, tokenExpiry time.Time
-		if err := tx.QueryRow(ctx, "SELECT id,nullif(absolute_expires_at,'infinity') FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID)).Scan(&sessionID, &sessionDeadline); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id,nullif(absolute_expires_at,'infinity') FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR SHARE", identity.ParseRuntimeUUID(request.SessionID)).Scan(&sessionID, &sessionDeadline); err != nil {
 			return grantEligibilityError(err)
 		}
 		var grantID string
-		if err := tx.QueryRow(ctx, "SELECT id,expires_at,nullif(absolute_expires_at,'infinity') FROM oidc_grants WHERE id=$1 AND client_id=$2 AND session_id=$3 AND revoked_at IS NULL AND data->'scopes' ? 'offline_access' FOR UPDATE", identity.ParseRuntimeUUID(request.ID), identity.ParseKey[identity.OIDCApplication](request.ClientID), identity.ParseRuntimeUUID(sessionID)).Scan(&grantID, &horizon, &absolute); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id,expires_at,nullif(absolute_expires_at,'infinity') FROM oidc_grants WHERE id=$1 AND client_id=$2 AND session_id=$3 AND revoked_at IS NULL AND data->'scopes' ? 'offline_access' FOR NO KEY UPDATE", identity.ParseRuntimeUUID(request.ID), identity.ParseKey[identity.OIDCApplication](request.ClientID), identity.ParseRuntimeUUID(sessionID)).Scan(&grantID, &horizon, &absolute); err != nil {
 			return grantEligibilityError(err)
 		}
 		for _, limit := range []*time.Time{sessionDeadline, absolute} {
@@ -135,9 +135,6 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		validUntil := request.cap(minimum(horizon, tokenExpiry))
 		if !validUntil.After(now) {
 			return oidc.ErrInvalidGrant()
-		}
-		if err := s.lockMemberOrganization(ctx, tx, &request.grant); err != nil {
-			return err
 		}
 		if err := s.checkEligibility(ctx, tx, &request.grant, true); err != nil {
 			return err

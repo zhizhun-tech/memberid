@@ -117,8 +117,8 @@ func (service *Service) exchangeWithActor(r *http.Request, policy, secret string
 			!slices.Equal(audience, claims.Audience) || scope != claims.Scope {
 			return oidc.ErrInvalidRequest()
 		}
-		if err := g.lockAPIs(ctx, tx); err != nil {
-			return err
+		if err := g.lockIssuance(ctx, tx); err != nil {
+			return serviceStateError(err, oidc.ErrInvalidRequest())
 		}
 		selection, err := singleAPIRequest(ctx, tx, r.PostForm["resource"], input.Scopes)
 		if err != nil {
@@ -136,9 +136,6 @@ func (service *Service) exchangeWithActor(r *http.Request, policy, secret string
 		var limit time.Time
 		if err := tx.QueryRow(ctx, `SELECT least(a.expires_at,g.expires_at,g.absolute_expires_at) FROM oidc_grants g JOIN oidc_access_tokens a ON a.grant_id=g.id
    WHERE g.id=$1 AND g.session_id=$2 AND a.id=$3 AND g.revoked_at IS NULL FOR SHARE OF g,a`, identity.ParseRuntimeUUID(g.ID), identity.ParseRuntimeUUID(g.SessionID), identity.ParseRuntimeUUID(claims.JWTID)).Scan(&limit); err != nil {
-			return oidc.ErrInvalidRequest()
-		}
-		if err := service.storage.lockMemberOrganization(ctx, tx, &g); err != nil {
 			return oidc.ErrInvalidRequest()
 		}
 		if err := service.storage.eligible(ctx, tx, &g); err != nil {

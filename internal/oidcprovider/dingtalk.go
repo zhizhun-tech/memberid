@@ -78,7 +78,8 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 			return err
 		}
 		var revision int64
-		if err := tx.QueryRow(r.Context(), "SELECT revision FROM authentication_requests WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(request.ID), service.now()).Scan(&revision); err != nil {
+		// advanceRequest checks this revision again in the admission transaction.
+		if err := tx.QueryRow(r.Context(), "SELECT revision FROM authentication_requests WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$2", identity.ParseRuntimeUUID(request.ID), service.now()).Scan(&revision); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return oidc.ErrInvalidRequest()
 			}

@@ -202,7 +202,10 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 	use, _ := ctx.Value(browserUseKey{}).(*browserUse)
 	err := pgx.BeginFunc(ctx, s.service.store.Database(), func(tx pgx.Tx) error {
 		var data []byte
-		if err := tx.QueryRow(ctx, "SELECT data FROM authentication_requests WHERE id=$1 AND protocol='oidc' AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(id), s.service.now()).Scan(&data); err != nil {
+		// Compare the revision at publication so we never hold the request
+		// while waiting for the client, organization or browser session.
+		var revision int64
+		if err := tx.QueryRow(ctx, "SELECT data,revision FROM authentication_requests WHERE id=$1 AND protocol='oidc' AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$2", identity.ParseRuntimeUUID(id), s.service.now()).Scan(&data, &revision); err != nil {
 			return grantEligibilityError(err)
 		}
 		var request authorizationRequest
@@ -219,14 +222,11 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 		if !request.permitsClient(registered) || !request.AbsoluteExpiry.IsZero() && !canIssue(s.service.now(), request.AbsoluteExpiry) {
 			return oidc.ErrInvalidGrant()
 		}
-		if err := request.lockAPIs(ctx, tx); err != nil {
-			return err
+		if err := request.lockIssuance(ctx, tx); err != nil {
+			return grantEligibilityError(err)
 		}
 		if err := s.service.renewBrowserSignIn(ctx, tx, &request, use); err != nil {
 			return grantEligibilityError(err)
-		}
-		if err := s.lockMemberOrganization(ctx, tx, &request.grant); err != nil {
-			return err
 		}
 		if err := s.eligible(ctx, tx, &request.grant); err != nil {
 			return err
@@ -243,7 +243,9 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 		}
 		now := s.service.now()
 		expires := now.Add(time.Duration(s.service.loginMinutes.AuthorizationCode) * time.Minute)
-		result, err := tx.Exec(ctx, "UPDATE authentication_requests SET data=$5,code_hash=$2,expires_at=LEAST(expires_at,$3) WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$4", identity.ParseRuntimeUUID(id), config.SecretHash(code), expires, now, data)
+		result, err := tx.Exec(ctx, `UPDATE authentication_requests SET data=$5,code_hash=$2,expires_at=LEAST(expires_at,$3)
+			WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$4 AND revision=$6`,
+			identity.ParseRuntimeUUID(id), config.SecretHash(code), expires, now, data, revision)
 		if err != nil {
 			return err
 		}
@@ -443,13 +445,13 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		if !request.permitsClient(registered) || withRefresh != slices.Contains(request.Scopes, oidc.ScopeOfflineAccess) {
 			return oidc.ErrInvalidGrant()
 		}
-		if err := request.lockAPIs(ctx, tx); err != nil {
-			return err
+		if err := request.lockIssuance(ctx, tx); err != nil {
+			return grantEligibilityError(err)
 		}
 		var sessionID string
 		var sessionExpiry time.Time
 		if err := tx.QueryRow(ctx, `SELECT id,expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2
- AND ($3::uuid IS NULL OR NOT $3=ANY(browser_signed_out_members)) FOR UPDATE`, identity.ParseRuntimeUUID(request.SessionID), s.service.now(), identity.OptionalKey[identity.Member](request.MemberID)).Scan(&sessionID, &sessionExpiry); err != nil {
+ AND ($3::uuid IS NULL OR NOT $3=ANY(browser_signed_out_members)) FOR SHARE`, identity.ParseRuntimeUUID(request.SessionID), s.service.now(), identity.OptionalKey[identity.Member](request.MemberID)).Scan(&sessionID, &sessionExpiry); err != nil {
 			return grantEligibilityError(err)
 		}
 		now := s.service.now()
@@ -487,9 +489,6 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 				WHERE id=$1 AND revoked_at IS NULL AND client_id=$3 AND session_id=$4`,
 				identity.ParseRuntimeUUID(*issuedID), now, identity.ParseKey[identity.OIDCApplication](request.ClientID), identity.ParseRuntimeUUID(sessionID))
 			revoked, commitReady = changed.RowsAffected() == 1, err == nil
-			return err
-		}
-		if err := s.lockMemberOrganization(ctx, tx, &request.grant); err != nil {
 			return err
 		}
 		// Lock the Member after its organization, then check eligibility in
@@ -939,14 +938,14 @@ func (s *storage) endBrowserSessions(ctx context.Context, sessions []browserSign
 	return err
 }
 
-// Member eligibility changes and token issuance take complementary organization locks.
-func (s *storage) lockMemberOrganization(ctx context.Context, tx pgx.Tx, g *grant) error {
-	if g.MemberID == "" {
-		return nil
+// Call after locking the client and before any session, grant or request.
+// See docs/directory-synchronization.md#transaction-lock-order.
+func (g *grant) lockIssuance(ctx context.Context, tx pgx.Tx, extra ...identity.APIResourceID) error {
+	if err := g.lockAPIs(ctx, tx, extra...); err != nil {
+		return err
 	}
-	var id string
-	if err := tx.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 FOR SHARE", identity.ParseKey[identity.Organization](g.OrganizationID)).Scan(&id); err != nil {
-		return grantEligibilityError(err)
+	if g.MemberID != "" {
+		return identity.LockMemberOrganization(ctx, tx, g.OrganizationID)
 	}
 	return nil
 }

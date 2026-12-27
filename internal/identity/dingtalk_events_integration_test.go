@@ -268,6 +268,9 @@ func TestDirectoryDepartureWaitsForIssuanceTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer transaction.Rollback(context.Background())
+	if err := LockMemberOrganization(t.Context(), transaction, app.OrganizationID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := LockSAMLMemberEvidence(t.Context(), transaction, app.OrganizationID, member.ID, snap.factorID); err != nil {
 		t.Fatal(err)
 	}

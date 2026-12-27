@@ -81,6 +81,9 @@ func (store *Store) allocateSAMLNameID(ctx context.Context, principal Principal,
 			}
 			return err
 		}
+		if err := LockMemberOrganization(ctx, tx, organizationID); err != nil {
+			return storageError(err)
+		}
 		var factorID string
 		err = tx.QueryRow(ctx, "SELECT f.id"+eligibleBindings+" AND m.organization_id=$1 AND m.id=$2 LIMIT 1", ParseKey[Organization](organizationID), ParseKey[Member](memberID)).Scan(ScanKey[Factor](&factorID))
 		if err != nil {

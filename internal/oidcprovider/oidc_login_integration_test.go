@@ -3,6 +3,7 @@
 package oidcprovider
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strings"
@@ -124,6 +125,39 @@ func TestOIDCConcurrentSSOConfirmationAndExpiry(t *testing.T) {
 	}
 	f.checkOIDCRequests(0)
 	f.status(confirm(), http.StatusBadRequest)
+}
+
+func TestAuthorizationCodeRejectsConcurrentRequestChange(t *testing.T) {
+	f := newFixture(t)
+	f.tokens()
+	page, _ := f.loginPage(exampleClientID, "openid")
+	confirmed := f.submit(page.body, "continue", url.Values{"member": {f.member.ID}, "consent": {"yes"}})
+	f.status(confirmed, http.StatusSeeOther)
+	callbackURL := confirmed.header.Get("Location")
+	u, err := url.Parse(callbackURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := u.Query().Get("id")
+	// Change the request after the issuer read it but before it can save the code.
+	result := duringIssuance(t, f, "oidc", func() reply {
+		return f.call(f.browser, "GET", callbackURL, nil, nil)
+	}, func() {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		tag, err := f.store.Database().Exec(ctx, "UPDATE authentication_requests SET revision=revision+1 WHERE id=$1", id)
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatal("request could not advance during issuance", err)
+		}
+	})
+	location, err := url.Parse(result.header.Get("Location"))
+	if err != nil || location.Query().Get("code") != "" {
+		t.Fatal("returned a code for a stale request", err)
+	}
+	var issued bool
+	if err := f.store.Database().QueryRow(t.Context(), "SELECT code_hash IS NOT NULL FROM authentication_requests WHERE id=$1", id).Scan(&issued); err != nil || issued {
+		t.Fatal("persisted a code for a stale request", err)
+	}
 }
 
 func TestOIDCLargeAuthorizationStateRoundTrip(t *testing.T) {

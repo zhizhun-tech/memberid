@@ -1139,7 +1139,10 @@ Current organization, Member, factor, and binding eligibility is checked during 
 See [access after departure](directory-synchronization.md#access-after-departure)
 for how detection delay and the remaining lifetime of an offline JWT can
 add up. A committed restriction applies to the next affected online check.
-Renewal retains the original authentication time.
+Renewal retains the original authentication time. Code publication,
+redemption, refresh and delegated exchange follow the same
+[transaction lock order](directory-synchronization.md#transaction-lock-order)
+when they share rows with departure processing.
 
 [Authorization transactions](../internal/oidcprovider/storage.go#L144) expire after 30 minutes by default. See [login timeouts](login-timeouts.md) for per-installation settings and the optional `memberid_cli_login_timeout_minutes` discovery field. The issuer applies the following ceilings to newly issued tokens. The recipient and access path determine the limit. There are no client, organization or scope overrides.
 

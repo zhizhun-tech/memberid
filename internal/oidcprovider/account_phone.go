@@ -146,6 +146,9 @@ func (service *Service) accountPhonePost(w http.ResponseWriter, r *http.Request,
 			return
 		}
 		verified, err := service.phone.VerifyAndApply(r.Context(), request.ID, request.ChallengeID, r.PostForm.Get("code"), func(tx pgx.Tx, verified identity.Verification) error {
+			if err := identity.LockMemberOrganization(r.Context(), tx, request.OrganizationID); err != nil {
+				return accountVerificationError(err)
+			}
 			current, err := service.accountSession(r, tx, true)
 			if err != nil {
 				return accountVerificationError(err)

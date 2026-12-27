@@ -158,12 +158,33 @@ func TestDirectoryChecksPreserveIndependentGrants(t *testing.T) {
 	f.status(second, 200)
 	other := jsonObject(t, second)["refresh_token"].(string)
 
-	// Both grants refresh independently of a provider outage.
+	// A stalled refresh on one grant must leave the same session available
+	// for renewal on another grant, even during a provider outage.
 	provider.directoryError = dingtalk.ErrUnavailable
+	gate, err := f.store.Database().Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Rollback(t.Context())
+	if _, err := gate.Exec(t.Context(), "SELECT id FROM oidc_grants WHERE client_id=$1 FOR UPDATE", attendanceClientID); err != nil {
+		t.Fatal(err)
+	}
 	nested := make(chan reply, 1)
 	go func() { nested <- f.refresh(attendanceClientID, other, "") }()
-	outer := f.refresh(exampleClientID, jsonObject(t, renewed)["refresh_token"].(string), "")
-	for _, result := range []reply{outer, <-nested} {
+	waitForBlockedTransaction(t, gate, gate.Conn().PgConn().PID())
+	secret := jsonObject(t, renewed)["refresh_token"].(string)
+	outer := make(chan reply, 1)
+	go func() { outer <- f.refresh(exampleClientID, secret, "") }()
+	var independent reply
+	select {
+	case independent = <-outer:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a stalled grant blocked independent renewal")
+	}
+	if err := gate.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, result := range []reply{independent, <-nested} {
 		f.status(result, 200)
 		info := f.userinfo(jsonObject(t, result)["access_token"].(string))
 		f.status(info, 200)
@@ -176,8 +197,7 @@ func TestDirectoryChecksPreserveIndependentGrants(t *testing.T) {
 	}
 }
 
-// Wait at the start of the issuance transaction. OIDC locks its client
-// first. Leave sessions free for departure processing to retire them.
+// Pause issuance before it takes any locks needed by departure processing.
 func duringIssuance(t *testing.T, f *fixture, protocol string, issue func() reply, change func()) reply {
 	t.Helper()
 	tx, err := f.store.Database().Begin(t.Context())
@@ -187,32 +207,92 @@ func duringIssuance(t *testing.T, f *fixture, protocol string, issue func() repl
 	defer tx.Rollback(t.Context())
 	query := "SELECT client_id FROM oidc_clients FOR UPDATE"
 	if protocol == "saml" {
-		query = "SELECT id FROM authentication_sessions FOR UPDATE"
+		query = "SELECT id FROM saml_service_providers FOR UPDATE"
 	}
 	if _, err := tx.Exec(t.Context(), query); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan reply, 1)
 	go func() { done <- issue() }()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		var waiting bool
-		if err := tx.QueryRow(t.Context(), "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1::int=ANY(pg_blocking_pids(pid)))", tx.Conn().PgConn().PID()).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("issuance did not reach transaction lock")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitForBlockedTransaction(t, tx, tx.Conn().PgConn().PID())
 	change()
 	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	return <-done
+}
+
+func waitForBlockedTransaction(t *testing.T, tx pgx.Tx, blocker uint32) uint32 {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting uint32
+		if err := tx.QueryRow(t.Context(), "SELECT COALESCE(min(pid),0) FROM pg_locks WHERE NOT granted AND $1::int=ANY(pg_blocking_pids(pid))", blocker).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting != 0 {
+			return waiting
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no transaction blocked by backend %d", blocker)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestDirectoryDepartureAfterIssuance(t *testing.T) {
+	for _, kind := range []string{"code", "refresh"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newConfiguredFixture(t, true)
+			provider, _ := enableDingTalk(t, f, false)
+			code, verifier, member := directoryLogin(t, f)
+			issue := func() reply { return f.exchange(exampleClientID, code, verifier) }
+			query := "SELECT id FROM authentication_requests WHERE code_hash IS NOT NULL FOR UPDATE"
+			if kind == "refresh" {
+				first := issue()
+				f.status(first, 200)
+				secret := jsonObject(t, first)["refresh_token"].(string)
+				issue = func() reply { return f.refresh(exampleClientID, secret, "") }
+				query = "SELECT id FROM oidc_grants FOR UPDATE"
+			}
+			provider.directoryError = dingtalk.ErrNotMember
+			ctx := t.Context()
+			gate, err := f.store.Database().Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer gate.Rollback(ctx)
+			if _, err := gate.Exec(ctx, query); err != nil {
+				t.Fatal(err)
+			}
+			// Pause issuance after it has reached the session. Observe the
+			// actual wait chain before allowing both transactions to finish.
+			issued := make(chan reply, 1)
+			go func() { issued <- issue() }()
+			issuer := waitForBlockedTransaction(t, gate, gate.Conn().PgConn().PID())
+			departed := make(chan error, 1)
+			go func() {
+				_, err := f.directory.Reconcile(ctx, f.member.OrganizationID)
+				departed <- err
+			}()
+			waitForBlockedTransaction(t, gate, issuer)
+			if err := gate.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			response, err := <-issued, <-departed
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.status(response, 200)
+			var blocked bool
+			if err := f.store.Database().QueryRow(ctx, "SELECT external_departure FROM members WHERE id=$1", member).Scan(&blocked); err != nil || !blocked {
+				t.Fatal("departure did not commit", err)
+			}
+			tokens := jsonObject(t, response)
+			f.status(f.userinfo(tokens["access_token"].(string)), 401)
+			f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
+		})
+	}
 }
 
 func TestDirectoryLocalEligibilityDuringRefresh(t *testing.T) {

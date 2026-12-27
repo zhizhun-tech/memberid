@@ -3,11 +3,20 @@ package identity
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Database coordinates protocol transactions in this service's dedicated database.
 func (store *Store) Database() *pgxpool.Pool { return store.pool }
+
+// LockMemberOrganization orders issuance with directory departure. Take it
+// before locking sessions, grants or pending requests, then read eligibility
+// in a fresh statement. Employment can depend on a different binding.
+func LockMemberOrganization(ctx context.Context, tx pgx.Tx, organizationID string) error {
+	var id OrganizationID
+	return tx.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 FOR SHARE", ParseKey[Organization](organizationID)).Scan(&id)
+}
 
 func (store *Store) EligibleMembers(ctx context.Context, factorID string) ([]Member, error) {
 	return store.eligibleMembers(ctx, factorID, "")
