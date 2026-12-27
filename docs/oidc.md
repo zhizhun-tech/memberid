@@ -1136,6 +1136,11 @@ Current organization, Member, factor, and binding eligibility is checked during 
 
 ## Lifetimes, revocation, and logout
 
+See [access after departure](directory-synchronization.md#access-after-departure)
+for how detection delay and the remaining lifetime of an offline JWT can
+add up. The [accepted change to directory checks](directory-synchronization.md#directory-checks-at-issuance)
+awaits verification of background synchronization and separate implementation.
+
 [Authorization transactions](../internal/oidcprovider/storage.go#L144) expire after 30 minutes by default. See [login timeouts](login-timeouts.md) for per-installation settings and the optional `memberid_cli_login_timeout_minutes` discovery field. The issuer applies the following ceilings to newly issued tokens. The recipient and access path determine the limit. There are no client, organization or scope overrides.
 
 | Recipient or use | Maximum lifetime | Verification |

@@ -59,6 +59,62 @@ for the same authoritative binding. At exactly 72 hours, deny access
 until a fresh positive check. Failed attempts, restarts and renewal alone
 cannot extend that window. Expiry alone preserves assignments.
 
+## Directory checks at issuance
+
+**Accepted, pending implementation.** Keep the [current checks](#what-a-request-checks)
+until [#516](https://github.com/zhizhun-tech/memberid/issues/516) meets its
+acceptance criteria, including the [one-hour detection test](#measuring-the-one-hour-target)
+for both providers. Changing issuance then requires a separate implementation.
+
+Under the accepted design, SSO reuse, OIDC authorization code redemption,
+Refresh Token rotation and SAML assertion issuance use current MemberID
+state without routine calls to upstream directories.
+Check the organization, Member, factor, binding, provider, applicable
+employment evidence, permissions, session and grant as required by the
+operation. Preserve revocation, one-time use, replay checks and all
+existing deadlines. Fresh external sign-in and account linking still
+require live verification of the selected identity and employment.
+
+This keeps routine renewal independent of provider latency and outages.
+The trade-off is that a request can succeed after an employee leaves
+but before MemberID learns of the departure. Events and periodic checks
+must detect the change even if the Member never returns.
+
+### Access after departure
+
+With a missed event, healthy polling that meets the target and an API
+that verifies JWTs offline, **access can continue for nearly two hours
+from directory visibility**. The first interval is the detection delay.
+The second is the remaining lifetime of the last affected access token
+issued before the restriction takes effect.
+
+| Time | Example under the accepted design |
+| --- | --- |
+| 10:00 | The authoritative directory shows a departure. MemberID misses the event. |
+| 10:59 | An otherwise eligible refresh succeeds before detection. The direct Member API token expires at 11:59. |
+| 11:00 | MemberID commits the departure. Further affected refreshes and issuance fail. A fresh online check rejects the affected token. |
+| 11:59 | The token reaches its signed expiry. The offline API could have accepted it until then. |
+
+The example uses the [60-minute ceiling for direct Member API access](oidc.md#lifetimes-revocation-and-logout).
+Earlier deadlines still apply. Management API tokens retain their
+10-minute ceiling and live grant checks. No token lifetime changes.
+
+Three factors affect when a consumer stops accepting access.
+
+- Upstream propagation before 10:00 adds to the time since actual departure.
+  During an outage or when polling falls behind, the one-hour assumption
+  may fail. The [72-hour rule](member-lifecycle.md#time-and-detection)
+  limits reliance on the last positive confirmation. An offline token
+  issued shortly before that evidence expires can outlive it.
+- An API that needs to enforce a committed restriction on the next request
+  should require a fresh, successful [introspection](oidc.md#resource-server-introspection)
+  result showing active access. Introspection checks MemberID's knowledge.
+  It cannot discover an unobserved departure. [Cached results](https://www.rfc-editor.org/rfc/rfc7662.html#section-4)
+  can delay enforcement.
+- Applications control their own sessions. Neither the JWT deadline nor
+  a restriction in MemberID ends an independent application session,
+  including one established through [SAML](saml.md#shared-authentication-and-eligibility).
+
 ## Current behavior
 
 **Implemented** in [source revision `993d32e`](https://github.com/zhizhun-tech/memberid/tree/993d32e213ef74ef373965f93f0a355b638f92ef).
@@ -236,13 +292,7 @@ from these test sizes.
 
 ## Open questions
 
-**Proposed for discussion.** The [current issuance checks](#what-a-request-checks)
-remain in place. Should code redemption, Refresh Token rotation or SAML
-issuance rely on stored eligibility when periodic detection meets the
-target? Compare the exposure after a missed departure with the latency
-and availability cost of a live lookup. Consider a Member whose authority
-is DingTalk signing in with a password, phone or Feishu.
-
-How should a delayed DingTalk leave event be distinguished from a second
-departure after a verified return? Identify the evidence needed to order
-these changes and when an administrator must investigate.
+**Proposed for discussion.** How should a delayed DingTalk leave event
+be distinguished from a second departure after a verified return?
+Identify the evidence needed to order these changes and when an
+administrator must investigate.

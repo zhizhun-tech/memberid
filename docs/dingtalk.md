@@ -136,6 +136,8 @@ Application checks also run as part of periodic reconciliation below. Provider s
 
 ## Current directory verification at token issuance
 
+The following checks remain in effect. The [accepted design for issuance](directory-synchronization.md#directory-checks-at-issuance) depends on successful background synchronization tests and a separate implementation.
+
 Authorization-code redemption and Refresh Token rotation recheck current membership for DingTalk-authenticated grants and for phone or password grants when DingTalk manages the Member. The [shared issuance path](directory-synchronization.md#what-a-request-checks) skips this lookup for Feishu authentication. A linked secondary DingTalk account cannot control a different method. The check obtains a fresh corporation application token and resolves the stored `unionId` without another browser authorization code. Both provider identifiers must still match the stored identity. A changed employee identifier requires a fresh verified login. Refresh cannot silently rebind the Member or update provider profile attributes.
 
 | Current observation | Phone-authenticated grant | DingTalk-authenticated grant |
