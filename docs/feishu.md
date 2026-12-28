@@ -50,7 +50,8 @@ The lookup is outside the database transaction and has a 20-second deadline. The
 
 ### Scheduling and recovery
 
-See [directory synchronization](directory-synchronization.md#departure-detection) for the shared polling target, the capacity test and the planned event support.
+Compare Feishu and DingTalk in the [directory synchronization feature matrix](directory-synchronization.md#feature-matrix).
+See [departure detection](directory-synchronization.md#departure-detection) for the shared polling target and capacity test.
 
 One [elected worker](directory-synchronization.md#operations-and-capacity) starts on taking ownership and waits one minute after each completed batch. Each batch covers at most 100 admitted bindings across all sources. The worker selects missing attempts first, then the oldest attempts across all ready sources. It shares turns between sources once it has selected the batch. Sources in backoff come last. Failed lookups advance durable attempt ordering without renewing evidence. Restart preserves confirmed departures. The worker skips revoked bindings, disabled or unauthorized applications and disabled factors.
 
