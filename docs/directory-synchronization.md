@@ -9,8 +9,9 @@ upstream identity on that source to a Member.
 
 The tables describe the current implementation unless a row identifies a
 limitation or pending work. **Accepted** means agreed and awaiting
-implementation. **Proposed** marks an open discussion. Deployment and
-live provider verification are separate.
+implementation. **Proposed** marks an open discussion. See the
+[current scope](#current-scope) for the issues behind the gaps in the matrix.
+Deployment and live provider verification are separate.
 
 ### Directory checks and events
 
@@ -24,7 +25,7 @@ live provider verification are separate.
 | Confirmed departure | Commit the Stream receipt and restriction before acknowledging. Polling covers missed departures. | Commit the restriction when a lookup confirms departure. |
 | [Return after confirmed departure](#detecting-a-return) | Stop polling. Check on a matching add or change, direct sign-in, administrator confirmation or explicit operator reconciliation. | Stop polling. Check on direct sign-in or administrator confirmation. |
 | [Delayed leave notification after a return](#conflicting-departure-evidence) | A late first delivery can still block a Member who has returned. A targeted check is accepted under #513. | No inbound events yet. The same decision applies to #515. |
-| Manual check in the Operator CLI | `dingtalk sync` checks authorization. `dingtalk reconcile` also checks membership. | No equivalent command. |
+| Operator-initiated check | `dingtalk sync` checks authorization. `dingtalk reconcile` also checks membership. | No equivalent command. A full check of one selected source is in [#515](https://github.com/zhizhun-tech/memberid/issues/515). The interface is undecided. |
 | [Worker ownership and recovery](#operations-and-capacity) | One elected owner per database. Periodic checks cover missed departures. | One independently elected owner per database. Attempt times survive restart. |
 | [Background request spacing](#scheduling-and-provider-limits) | 100 ms per source, shared by polling and Stream recovery. | 80 ms per source. Oldest attempts across ready sources go first. |
 
@@ -39,7 +40,7 @@ use synthetic directories. For periodic checks, size each provider by `eligible`
 | Capability | DingTalk | Feishu |
 | --- | --- | --- |
 | [Default Member match](#default-member-matching-on-return) | Match the verified UnionID on the same source. Fresh sign-in can recognize a changed UserID. | Match the verified OpenID on the same source. A new, unbound OpenID follows the new hire policy. |
-| Administrator rehire or correction through the external authority | Both actions require a fresh check. **Known limitation** when the UserID changes, even with the same UnionID. | Both actions require a fresh check of the original binding. A different OpenID cannot confirm it. |
+| Administrator rehire or correction through the external authority | Both actions require a fresh check. A changed UserID can block both actions even with the same UnionID ([#925](https://github.com/zhizhun-tech/memberid/issues/925)). | Both actions require a fresh check of the original binding. A different OpenID cannot confirm it. |
 | Choose the original or a new Member independently of the default | **Proposed** in [#923](https://github.com/zhizhun-tech/memberid/issues/923). | **Proposed** in [#923](https://github.com/zhizhun-tech/memberid/issues/923). |
 
 ### Members and access
@@ -64,6 +65,36 @@ use synthetic directories. For periodic checks, size each provider by `eligible`
 | [Initial login username](management-api.md#initial-directory-usernames) | Implemented. An optional rule uses a job number or the local part of an email address at creation. |
 | Ongoing display name and managed email updates | Pending in [#508](https://github.com/zhizhun-tech/memberid/issues/508) and [#325](https://github.com/zhizhun-tech/memberid/issues/325). |
 | Bulk changes to profile sources and review of sync problems | Pending in [#520](https://github.com/zhizhun-tech/memberid/issues/520) and [#521](https://github.com/zhizhun-tech/memberid/issues/521). |
+
+## Current scope
+
+The issues below have no shared release deadline. For
+[#923](https://github.com/zhizhun-tech/memberid/issues/923), the outcome
+in scope is a product decision. Any implementation needs separate planning.
+
+| Area | Issue | Outcome |
+| --- | --- | --- |
+| Directory events | [#513](https://github.com/zhizhun-tech/memberid/issues/513) | Support DingTalk Stream and HTTPS webhooks and preserve pending checks across restarts. |
+| Directory events | [#515](https://github.com/zhizhun-tech/memberid/issues/515) | Support Feishu WebSocket and HTTPS webhooks. Let an authorized operator check all eligible bindings on one source during cutover or rollback. |
+| Returning employees | [#925](https://github.com/zhizhun-tech/memberid/issues/925) | Fix administrator rehire and correction when DingTalk verifies the same UnionID with a new UserID. |
+| Returning employees | [#923](https://github.com/zhizhun-tech/memberid/issues/923) | Decide how an administrator could choose the original or a new Member independently of the default match. |
+| Profile fields | [#325](https://github.com/zhizhun-tech/memberid/issues/325) | Sync managed email from a selected directory field. |
+| Profile fields | [#508](https://github.com/zhizhun-tech/memberid/issues/508) | Sync the display name from a selected directory field. |
+| Profile administration | [#520](https://github.com/zhizhun-tech/memberid/issues/520) | Preview and change email and display name sources for existing Members in bulk. |
+| Profile administration | [#521](https://github.com/zhizhun-tech/memberid/issues/521) | Show sync problems, retry failed updates and help administrators fill missing login usernames. |
+
+This scope excludes automatic Member creation on hire events, scheduled
+roster imports, ongoing synchronization of phone numbers, departments or
+job titles, automatic department-to-group mapping and a general monitoring
+dashboard in the Admin Portal. The [one-hour target](#measuring-the-one-hour-target)
+applies to 1,000 eligible bindings per provider under healthy conditions.
+Extending it to 10,000 is outside this scope.
+
+[Account recovery](https://github.com/zhizhun-tech/memberid/issues/510),
+[outbound eligibility notifications](https://github.com/zhizhun-tech/memberid/issues/327)
+and outbound SCIM provisioning for [users](https://github.com/zhizhun-tech/memberid/issues/485)
+and [groups](https://github.com/zhizhun-tech/memberid/issues/486) are tracked
+separately.
 
 ## Employment changes and access
 
@@ -114,8 +145,8 @@ may therefore recognize its existing account and retain permissions it manages.
 A new Member receives a distinct subject. Neither outcome restores revoked
 MemberID access.
 
-**Current DingTalk limitation.** When DingTalk manages employment and
-automatic reactivation is enabled, a
+**Current DingTalk limitation** ([#925](https://github.com/zhizhun-tech/memberid/issues/925)).
+When DingTalk manages employment and automatic reactivation is enabled, a
 [fresh sign-in](../internal/identity/dingtalk_login.go) can record a new
 UserID for the same UnionID. With it disabled, a blocked sign-in rolls back
 that update. [Administrator confirmation](../internal/identity/lifecycle_verification.go)
