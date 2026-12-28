@@ -3,6 +3,7 @@
 package identity
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -10,6 +11,115 @@ import (
 
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
 )
+
+func TestLifecycleReturnOnDemand(t *testing.T) {
+	for _, kind := range []string{"dingtalk", "feishu"} {
+		t.Run(kind, func(t *testing.T) {
+			ctx := t.Context()
+			store, ding, org, key := applicationFixture(t)
+			provider := &sampleDirectory{}
+			ding.checker = testDingTalkChecks{ding.checker, provider}
+			fs, err := NewFeishuApplications(store, key, provider)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var source string
+			var poll func() error
+			var reconnect func()
+			if kind == "dingtalk" {
+				app, err := ding.Configure(ctx, OperatorPrincipal(), org.ID, DingTalkApplicationInput{CorpID: "sample", ClientID: "sample", ClientSecret: "synthetic-secret"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				source = app.ProviderID
+				dir, err := NewDingTalkDirectory(ding, provider)
+				if err != nil {
+					t.Fatal(err)
+				}
+				poll = func() error { return dir.reconcileAll(ctx, nil) }
+				reconnect = func() {
+					scan := dingTalkScan{organization: org.ID, provider: source, stream: true, gap: true}
+					for dir.nextPage(ctx, &scan) {
+					}
+					if scan.err != nil || provider.lookups.Load() != 1 {
+						t.Fatal("reconnect checked departed employees", scan.err, provider.lookups.Load())
+					}
+				}
+			} else {
+				source = sampleFeishuSource(t, fs, org, "cli_first").ID
+				poll = func() error { _, err := fs.ReconcileMemberships(ctx); return err }
+			}
+			sampleBindings(t, store, org.ID, source, kind, 3)
+			var member string
+			if err := store.pool.QueryRow(ctx, `SELECT b.member_id::text FROM member_auth_factor_bindings b
+ JOIN authentication_factors f ON f.id=b.authentication_factor_id WHERE b.provider_id=$1 AND f.subject='sample-1'`, source).Scan(&member); err != nil {
+				t.Fatal(err)
+			}
+			api := NewManagementService(store, ding, fs, time.Hour)
+			admin := groupAdmin(t, store, org.ID, 70)
+			checkPoll := func(want int64) {
+				t.Helper()
+				provider.lookups.Store(0)
+				if err := poll(); err != nil || provider.lookups.Load() != want {
+					t.Fatal("periodic lookups", provider.lookups.Load(), "want", want, err)
+				}
+				provider.lookups.Store(0)
+			}
+			provider.visible.Store(true)
+			checkPoll(3)
+			// Both the departed authority and the departed secondary binding leave the queue.
+			checkPoll(1)
+			input := LifecycleChange{Action: "rehire"}
+			review, err := api.ChangeLifecycle(ctx, admin, org.ID, member, input, false)
+			if err != nil || review.Confirmation == "" || !review.Departed || provider.lookups.Load() != 0 {
+				t.Fatal("preview required prior confirmation or checked the directory", err)
+			}
+			input.Confirmation = "obsolete"
+			if _, err := api.ChangeLifecycle(ctx, admin, org.ID, member, input, true); !errors.Is(err, ErrConflict) || provider.lookups.Load() != 0 {
+				t.Fatal("stale confirmation", err)
+			}
+			input.Confirmation = review.Confirmation
+			if _, err := api.ChangeLifecycle(ctx, admin, org.ID, member, input, true); !errors.Is(err, ErrIneligible) || provider.lookups.Load() != 1 {
+				t.Fatal("still departed", err)
+			}
+			provider.visible.Store(false)
+			provider.lookups.Store(0)
+			if reconnect != nil {
+				reconnect()
+			}
+			checkPoll(1)
+			provider.onLookup = func(context.Context) error { return errors.New("offline") }
+			if _, err := api.ChangeLifecycle(ctx, admin, org.ID, member, input, true); !errors.Is(err, ErrProviderUnavailable) || provider.lookups.Load() != 1 {
+				t.Fatal("provider outage", err)
+			}
+			// A management update during the lookup must neither wait on our
+			// transaction nor let the old review commit.
+			provider.onLookup = func(call context.Context) error {
+				_, err := store.SetManualBlock(call, OperatorPrincipal(), org.ID, member, true)
+				return err
+			}
+			if _, err := api.ChangeLifecycle(ctx, admin, org.ID, member, input, true); !errors.Is(err, ErrConflict) {
+				t.Fatal("changed review", err)
+			}
+			provider.onLookup = nil
+			checkPoll(1)
+			input.Confirmation = ""
+			review, err = api.ChangeLifecycle(ctx, admin, org.ID, member, input, false)
+			if err != nil || !review.ManualBlock || !review.Departed || review.current(review.Authority) {
+				t.Fatal("failed verification changed employment", err)
+			}
+			input.Confirmation = review.Confirmation
+			if _, err := api.ChangeLifecycle(ctx, admin, org.ID, member, input, true); err != nil || provider.lookups.Load() != 1 {
+				t.Fatal("return without event or prior login", err)
+			}
+			state, err := api.MemberLifecycle(ctx, admin, org.ID, member)
+			if err != nil || state.Departed || !state.ManualBlock || !state.current(state.Authority) {
+				t.Fatal("return missing", err)
+			}
+			checkPoll(2)
+		})
+	}
+}
 
 func TestLifecycleDepartureAndCorrection(t *testing.T) {
 	ctx := t.Context()
@@ -117,8 +227,8 @@ func TestLifecycleDepartureAndCorrection(t *testing.T) {
 		t.Fatal("lost original snapshot", err)
 	}
 	change := LifecycleChange{Action: "correct", GroupIDs: []string{keep}, ClientIDs: []string{client, sp.ID}}
-	if _, err := api.ChangeLifecycle(ctx, p, org, m.ID, change, false); !errors.Is(err, ErrIneligible) {
-		t.Fatal("restored without fresh verification", err)
+	if _, err := api.ChangeLifecycle(ctx, p, org, m.ID, change, false); err != nil || !state().Departed {
+		t.Fatal("preview before verification", err)
 	}
 	if _, err := dir.Reconcile(ctx, org); err != nil || !state().Departed {
 		t.Fatal("reactivated without approval", err)

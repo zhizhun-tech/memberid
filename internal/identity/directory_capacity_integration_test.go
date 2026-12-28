@@ -23,6 +23,7 @@ type sampleDirectory struct {
 	applications, lookups atomic.Int64
 	visible               atomic.Bool
 	onCheck               func(context.Context, string) error
+	onLookup              func(context.Context) error
 }
 
 func (p *sampleDirectory) CheckAuthorization(ctx context.Context, client, secret string) error {
@@ -35,14 +36,22 @@ func (p *sampleDirectory) CheckAuthorization(ctx context.Context, client, secret
 func (p *sampleDirectory) Login(_ context.Context, client, _, _, code, _ string) (feishu.Profile, error) {
 	return feishu.Profile{TenantKey: client, OpenID: code, Name: "Synthetic"}, nil
 }
-func (p *sampleDirectory) Membership(_ context.Context, _, _, id string, field *directory.Username) (bool, error) {
+func (p *sampleDirectory) Membership(ctx context.Context, _, _, id string, field *directory.Username) (bool, error) {
 	if field == nil {
 		p.lookups.Add(1)
+	}
+	if p.onLookup != nil {
+		if err := p.onLookup(ctx); err != nil {
+			return false, err
+		}
 	}
 	return p.visible.Load() && (id == "sample-1" || id == "sample-2"), nil
 }
 func (p *sampleDirectory) VerifyMember(ctx context.Context, _, _, _, id string, field *directory.Username) (dingtalk.Member, error) {
-	departed, _ := p.Membership(ctx, "", "", id, field)
+	departed, err := p.Membership(ctx, "", "", id, field)
+	if err != nil {
+		return dingtalk.Member{}, err
+	}
 	if departed {
 		return dingtalk.Member{}, dingtalk.ErrNotMember
 	}

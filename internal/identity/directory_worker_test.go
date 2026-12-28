@@ -135,8 +135,8 @@ func TestDirectoryStreamBurst(t *testing.T) {
 		t.Fatal("did not coalesce")
 	}
 	<-r.ready
-	targets, full := r.take()
-	if full || len(targets) != 1 || targets[0] != "same" {
+	targets, gap, overflow := r.take()
+	if gap || overflow || len(targets) != 1 || targets[0] != "same" {
 		t.Fatal("missed target")
 	}
 	r.request([]string{"same"}, false)
@@ -147,13 +147,13 @@ func TestDirectoryStreamBurst(t *testing.T) {
 		r.request(nil, true)
 	}
 	<-r.ready
-	if ids, full := r.take(); !full || ids != nil || p.pending.Load() != 0 {
-		t.Fatal("reconnection did not supersede pending targets")
+	if ids, gap, overflow := r.take(); !gap || overflow || len(ids) != 1 || ids[0] != "same" || p.pending.Load() != 0 {
+		t.Fatal("reconnection lost pending targets")
 	}
 	for i := range 1001 {
 		r.request([]string{fmt.Sprint(i)}, false)
 	}
-	if ids, full := r.take(); !full || ids != nil {
+	if ids, _, overflow := r.take(); !overflow || ids != nil {
 		t.Fatal("unbounded target list")
 	}
 }

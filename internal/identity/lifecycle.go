@@ -29,8 +29,7 @@ func recordEmployment(ctx context.Context, tx pgx.Tx, binding string, at time.Ti
 		}
 		authority = true
 	}
-	if _, err = tx.Exec(ctx, `UPDATE member_auth_factor_bindings SET employment_revision=employment_revision+1,employment_departed=$2,
- employment_confirmed_at=CASE WHEN $2 THEN NULL ELSE $3::timestamptz END WHERE id=$1`, binding, departed, at); err != nil {
+	if err = writeEmployment(ctx, tx, binding, at, departed); err != nil {
 		return err
 	}
 	next := blocked
@@ -57,6 +56,12 @@ func recordEmployment(ctx context.Context, tx pgx.Tx, binding string, at time.Ti
 	}
 	_, err = tx.Exec(ctx, `UPDATE members SET eligibility_revision=eligibility_revision+1,external_departure=$2,
  updated_at=CASE WHEN external_departure<>$2 OR $3 THEN clock_timestamp() ELSE updated_at END WHERE id=$1`, member, next, previous != departed)
+	return err
+}
+
+func writeEmployment(ctx context.Context, tx pgx.Tx, binding string, at time.Time, departed bool) error {
+	_, err := tx.Exec(ctx, `UPDATE member_auth_factor_bindings SET employment_revision=employment_revision+1,employment_departed=$2,
+ employment_confirmed_at=CASE WHEN $2 THEN NULL ELSE $3::timestamptz END WHERE id=$1`, binding, departed, at)
 	return err
 }
 

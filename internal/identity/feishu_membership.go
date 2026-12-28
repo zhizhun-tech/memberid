@@ -14,6 +14,7 @@ const FeishuMembershipBatchSize = 100
 type feishuMembershipSnapshot struct {
 	feishuMembershipEligibility
 	employmentRevision int64
+	departed           bool
 }
 
 type feishuMembershipEligibility struct {
@@ -28,7 +29,7 @@ type feishuMembershipEligibility struct {
 func readFeishuMembership(ctx context.Context, db queryer, bindingID string, lock bool) (feishuMembershipSnapshot, error) {
 	var value feishuMembershipSnapshot
 	query := `SELECT o.id,a.provider_id,m.id,b.id::text,b.status,f.id,f.status,f.subject,a.tenant_key,a.client_id,
- b.employment_revision,o.lifecycle_revision,m.eligibility_revision,a.revision,a.authorization_revision,a.enabled,a.authorization_status,coalesce(fm.waiting,'')
+ b.employment_revision,b.employment_departed,o.lifecycle_revision,m.eligibility_revision,a.revision,a.authorization_revision,a.enabled,a.authorization_status,coalesce(fm.waiting,'')
  FROM member_auth_factor_bindings b
  LEFT JOIN feishu_memberships fm ON fm.binding_id=b.id
  JOIN members m ON m.id=b.member_id AND m.organization_id=b.organization_id
@@ -41,7 +42,7 @@ func readFeishuMembership(ctx context.Context, db queryer, bindingID string, loc
 	}
 	err := db.QueryRow(ctx, query, bindingID).Scan(ScanKey[Organization](&value.organizationID), &value.providerID, ScanKey[Member](&value.memberID), &value.bindingID, &value.bindingStatus,
 		ScanKey[Factor](&value.factorID), &value.factorStatus, &value.openID, &value.tenantKey, &value.clientID,
-		&value.employmentRevision, &value.organizationRevision, &value.memberRevision, &value.providerRevision, &value.authorizationRevision, &value.enabled, &value.authorizationStatus, &value.waiting)
+		&value.employmentRevision, &value.departed, &value.organizationRevision, &value.memberRevision, &value.providerRevision, &value.authorizationRevision, &value.enabled, &value.authorizationStatus, &value.waiting)
 	return value, storageError(err)
 }
 
@@ -59,52 +60,9 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
  ON CONFLICT(binding_id) DO UPDATE SET attempted_at=EXCLUDED.attempted_at`, snapshot.bindingID); err != nil {
 		return snapshot, false, err
 	}
-	app, err := apps.lookup(ctx, apps.store.pool, snapshot.organizationID, snapshot.providerID)
+	waiting, departed, err := apps.lookupMembership(ctx, snapshot)
 	if err != nil {
 		return snapshot, false, err
-	}
-	if app.Revision != snapshot.providerRevision || app.authorizationRevision != snapshot.authorizationRevision || app.TenantID != snapshot.tenantKey || app.ClientID != snapshot.clientID {
-		return snapshot, false, ErrConflict
-	}
-	secret, err := apps.secret(app)
-	if err != nil {
-		return snapshot, false, err
-	}
-
-	check, cancel := context.WithTimeout(ctx, 20*time.Second)
-	waiting := snapshot.waiting
-	var departed bool
-	if waiting != "" {
-		provider, ok := apps.provider.(feishuDirectory)
-		if !ok {
-			cancel()
-			return snapshot, false, ErrProviderUnavailable
-		}
-		employee, lookupErr := provider.Employee(check, app.ClientID, secret, snapshot.openID, nil)
-		if lookupErr != nil {
-			cancel()
-			return snapshot, false, membershipProviderError(lookupErr)
-		}
-		if employee.OpenID != snapshot.openID || employee.Frozen {
-			cancel()
-			return snapshot, false, feishu.ErrMembershipUnknown
-		}
-		departed = employee.Departed || employee.Cancelled
-		if !departed {
-			waiting = employee.Waiting
-		}
-	} else {
-		departed, err = apps.provider.Membership(check, app.ClientID, secret, snapshot.openID, nil)
-	}
-	cancel()
-	if errors.Is(err, feishu.ErrAuthorizationDenied) {
-		// Confirm a source-level failure with the application credentials; it is
-		// never an employee departure and cannot clear stored departure evidence.
-		apps.checkAuthorization(ctx, app, secret, snapshot.organizationRevision)
-		return snapshot, false, unavailableProvider(err)
-	}
-	if err != nil {
-		return snapshot, false, membershipProviderError(err)
 	}
 	observedAt := time.Now().UTC()
 	err = pgx.BeginFunc(ctx, apps.store.pool, func(tx pgx.Tx) error {
@@ -149,6 +107,57 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 		return err
 	})
 	return snapshot, departed, err
+}
+
+func (apps *FeishuApplications) lookupMembership(ctx context.Context, snapshot feishuMembershipSnapshot) (string, bool, error) {
+	app, err := apps.lookup(ctx, apps.store.pool, snapshot.organizationID, snapshot.providerID)
+	if err != nil {
+		return "", false, err
+	}
+	if app.Revision != snapshot.providerRevision || app.authorizationRevision != snapshot.authorizationRevision || app.TenantID != snapshot.tenantKey || app.ClientID != snapshot.clientID {
+		return "", false, ErrConflict
+	}
+	secret, err := apps.secret(app)
+	if err != nil {
+		return "", false, err
+	}
+
+	check, cancel := context.WithTimeout(ctx, 20*time.Second)
+	waiting := snapshot.waiting
+	var departed bool
+	if waiting != "" {
+		provider, ok := apps.provider.(feishuDirectory)
+		if !ok {
+			cancel()
+			return "", false, ErrProviderUnavailable
+		}
+		employee, lookupErr := provider.Employee(check, app.ClientID, secret, snapshot.openID, nil)
+		if lookupErr != nil {
+			cancel()
+			return "", false, membershipProviderError(lookupErr)
+		}
+		if employee.OpenID != snapshot.openID || employee.Frozen {
+			cancel()
+			return "", false, feishu.ErrMembershipUnknown
+		}
+		departed = employee.Departed || employee.Cancelled
+		if !departed {
+			waiting = employee.Waiting
+		}
+	} else {
+		departed, err = apps.provider.Membership(check, app.ClientID, secret, snapshot.openID, nil)
+	}
+	cancel()
+	if errors.Is(err, feishu.ErrAuthorizationDenied) {
+		// Confirm a source-level failure with the application credentials; it is
+		// never an employee departure and cannot clear stored departure evidence.
+		apps.checkAuthorization(ctx, app, secret, snapshot.organizationRevision)
+		return "", false, unavailableProvider(err)
+	}
+	if err != nil {
+		return "", false, membershipProviderError(err)
+	}
+	return waiting, departed, nil
 }
 
 // Preserve the two specific membership outcomes. Other provider failures
@@ -199,7 +208,7 @@ func (apps *FeishuApplications) checkOldestMemberships(ctx context.Context, tota
  JOIN organizations o ON o.id=b.organization_id AND o.status='enabled'
  JOIN feishu_applications a ON a.organization_id=o.id AND a.provider_id=f.provider_id AND a.enabled AND a.authorization_status='active'
  LEFT JOIN feishu_memberships fm ON fm.binding_id=b.id
- WHERE b.factor_type='feishu' AND b.status='active'
+ WHERE b.factor_type='feishu' AND b.status='active' AND NOT b.employment_departed
  AND NOT coalesce(b.provider_id=ANY($3::text[]::uuid[]),false)
  ORDER BY coalesce(b.provider_id=ANY($2::text[]::uuid[]),false),
  fm.attempted_at NULLS FIRST,b.id LIMIT $1`, limit, apps.background.deferredSources(), exclude)
@@ -249,7 +258,7 @@ func (apps *FeishuApplications) checkOldestMemberships(ctx context.Context, tota
 				if checkErr != nil {
 					return checkErr
 				}
-				if snapshot.providerID != s.provider {
+				if snapshot.providerID != s.provider || snapshot.departed {
 					return ErrConflict
 				}
 				snapshot, departed, checkErr = apps.observeMembership(call, snapshot)

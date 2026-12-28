@@ -70,7 +70,7 @@ func (p *directoryProgress) monitor(ctx context.Context, store *Store, provider 
 			if c.remaining != nil {
 				expiry = *c.remaining
 			}
-			args := []any{"provider", provider, "eligible", c.eligible, "departureRechecks", c.departed, "overOneHour", c.overdue, "neverChecked", c.unchecked,
+			args := []any{"provider", provider, "eligible", c.eligible, "departedBindings", c.departed, "overOneHour", c.overdue, "neverChecked", c.unchecked,
 				"expiredAuthorities", c.expired, "unconfirmedAuthorities", c.unconfirmed, "earliestExpirySeconds", expiry, "oldestCheckSeconds", c.oldest,
 				"backlog", c.overdue + c.unchecked, "pendingStreamSources", p.pending.Load()}
 			if last := p.completed.Load(); last > 0 {

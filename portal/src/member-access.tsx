@@ -291,7 +291,7 @@ function Lifecycle({
       : (sources.find((s) => s.bindingId === id)?.displayName ?? "来源不可用")
   const self = workspace.session.actor.memberId === memberId
   const canChange = state.departed
-    ? state.authority === "local" || current?.current
+    ? state.authority === "local" || current?.enabled
     : state.authority !== authority
   const change: People["LifecycleChange"] = state.departed
     ? correct
