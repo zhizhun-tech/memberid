@@ -9,7 +9,8 @@ upstream identity on that source to a Member.
 
 The tables describe the current implementation unless a row identifies a
 limitation or pending work. **Accepted** means agreed and awaiting
-implementation. Deployment and live provider verification are separate.
+implementation. **Proposed** marks an open discussion. Deployment and
+live provider verification are separate.
 
 ### Directory checks and events
 
@@ -20,7 +21,7 @@ implementation. Deployment and live provider verification are separate.
 | HTTPS directory webhooks | Accepted under [#513](https://github.com/zhizhun-tech/memberid/issues/513). | Accepted under [#515](https://github.com/zhizhun-tech/memberid/issues/515). |
 | [Connection or reconnect](#how-dingtalk-events-interact-with-polling) | Scan that source for missed departures. Keep pending event targets. | No directory connection yet. |
 | Employee added or changed | Queue a check of matching bindings in memory. Saving pending checks across restarts is part of #513. | No event delivery yet. Use sign-in or administrator verification for a return. |
-| Confirmed departure | Commit the Stream receipt and restriction before acknowledging. Polling covers missed events. | Commit the restriction when a lookup confirms departure. |
+| Confirmed departure | Commit the Stream receipt and restriction before acknowledging. Polling covers missed departures. | Commit the restriction when a lookup confirms departure. |
 | [Return after confirmed departure](#detecting-a-return) | Stop polling. Check on a matching add or change, direct sign-in, administrator confirmation or explicit operator reconciliation. | Stop polling. Check on direct sign-in or administrator confirmation. |
 | [Delayed leave notification after a return](#conflicting-departure-evidence) | A late first delivery can still block a Member who has returned. A targeted check is accepted under #513. | No inbound events yet. The same decision applies to #515. |
 | Manual check in the Operator CLI | `dingtalk sync` checks authorization. `dingtalk reconcile` also checks membership. | No equivalent command. |
@@ -32,6 +33,14 @@ turn, with up to four concurrent turns per provider. The [one-hour
 departure target](#measuring-the-one-hour-target) covers 1,000 eligible
 bindings per provider under healthy conditions. The [capacity results](#synthetic-recovery-results)
 use synthetic directories. For periodic checks, size each provider by `eligible`.
+
+### Returning employees
+
+| Capability | DingTalk | Feishu |
+| --- | --- | --- |
+| [Default Member match](#default-member-matching-on-return) | Match the verified UnionID on the same source. Fresh sign-in can recognize a changed UserID. | Match the verified OpenID on the same source. A new, unbound OpenID follows the new hire policy. |
+| Administrator rehire or correction through the external authority | Both actions require a fresh check. **Known limitation** when the UserID changes, even with the same UnionID. | Both actions require a fresh check of the original binding. A different OpenID cannot confirm it. |
+| Choose the original or a new Member independently of the default | **Proposed** in [#923](https://github.com/zhizhun-tech/memberid/issues/923). | **Proposed** in [#923](https://github.com/zhizhun-tech/memberid/issues/923). |
 
 ### Members and access
 
@@ -83,6 +92,41 @@ to the employee on the matching source, regardless of how events arrive.
    follow a definitive result for that binding. If the check cannot
    establish current status, act on the departure notice. An outage alone
    provides no evidence of departure.
+
+### Default Member matching on return
+
+**Accepted.** Use reliable evidence of identity continuity to select the
+original Member within the same organization and configured source. Apply
+[INV-001](invariants.md#inv-001) and [INV-002](invariants.md#inv-002).
+Never infer continuity from a name, phone number or email address.
+
+| Evidence | Default decision |
+| --- | --- |
+| DingTalk confirms the same UnionID and its current UserID | Match the original Member even if the UserID changed, provided the mapping is unambiguous and does not conflict with another identity. |
+| Feishu confirms the same OpenID in the same application | Match the original Member. MemberID uses the OpenID scoped to that source. |
+| A verified, unbound identity has no reliable link to the original Member, for example a different Feishu OpenID | Treat the employee as a new hire. Keep the old Member separate. Creation still requires explicit provisioning or an eligible first sign-in with `autoCreateMembers` enabled. |
+| Verification fails, identifiers conflict or a binding was revoked | Leave the existing identity and restrictions intact. A failed match alone cannot authorize a replacement account or binding. |
+
+Matching selects the Member. The [return policy](member-lifecycle.md#departure-and-return)
+separately determines whether the Member can sign in. Reusing the Member
+preserves the OIDC account identified by `(iss, sub)`. A downstream application
+may therefore recognize its existing account and retain permissions it manages.
+A new Member receives a distinct subject. Neither outcome restores revoked
+MemberID access.
+
+**Current DingTalk limitation.** When DingTalk manages employment and
+automatic reactivation is enabled, a
+[fresh sign-in](../internal/identity/dingtalk_login.go) can record a new
+UserID for the same UnionID. With it disabled, a blocked sign-in rolls back
+that update. [Administrator confirmation](../internal/identity/lifecycle_verification.go)
+uses a [lookup](../internal/identity/dingtalk_reconcile.go) that requires the
+stored UserID. A preview can succeed while both rehire and correction fail.
+
+**Proposed.** [#923](https://github.com/zhizhun-tech/memberid/issues/923)
+discusses how an organization administrator could deliberately reuse the
+original Member after an external account change or choose a new Member
+despite verified continuity. Existing [binding rules](identity-model.md#factors-and-explicit-relationships)
+remain in effect.
 
 ### Conflicting departure evidence
 
@@ -144,8 +188,9 @@ where supported triggers verification. A missed event can leave the
 binding marked departed until someone initiates a check. An administrator
 can [preview a rehire or correction](member-lifecycle.md#administration)
 without a prior positive lookup. Confirmation checks the authoritative
-binding live. No prior sign-in or full scan is required. Operators can
-also explicitly reconcile a DingTalk source.
+binding live. With unchanged identifiers, no prior sign-in or full scan
+is required. See the [changed UserID limitation](#default-member-matching-on-return).
+Operators can also explicitly reconcile a DingTalk source.
 
 Resume polling on positive employment evidence committed for that binding.
 Only the [return policy](member-lifecycle.md#departure-and-return) can

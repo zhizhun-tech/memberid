@@ -34,6 +34,11 @@ The [departure timeline](directory-synchronization.md#access-after-departure) sh
 
 ## Departure and return
 
+Use the [default matching rules](directory-synchronization.md#default-member-matching-on-return)
+to determine which Member a verified return concerns. Matching alone cannot
+lift a departure block. Reusing the same Member can preserve a downstream
+account even after MemberID has removed its own assignments.
+
 The [employment change decisions](directory-synchronization.md#employment-changes-and-access)
 explain why assignments can survive a departure that MemberID never observes
 and how to handle a delayed notice after a verified return.
