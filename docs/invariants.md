@@ -41,3 +41,17 @@ Once assigned, a permanent identifier must remain stable for the lifetime of tha
 When a condition ceases to hold or a revocation takes effect, only the direct targets and access that depends on those targets or that condition may be affected. Independent access that still meets all its requirements must remain valid.
 
 **Counterexample** Members A and B sign in separately through the same browser. The user chooses to sign out of A alone, but the system also ends B's independent, still-valid session.
+
+## INV-004
+
+### 管理员权限不因操作对象是自己而改变
+
+在授权范围内，管理员对自己的 Member 和同等条件下的其他 Member 享有相同的管理权限。唯一例外是管理员不得直接撤销自己的管理员身份。
+
+**反例**　两名管理员满足相同的条件。系统允许其中一人更改另一人的在职管理来源，却仅因操作对象是本人而拒绝其更改自己的在职管理来源。
+
+### Administrators have the same permissions over their own Member
+
+Within their authorized scope, administrators have the same management permissions over their own Member as over other Members under equivalent conditions. The sole exception is that administrators must never directly revoke their own administrator assignment.
+
+**Counterexample** Two administrators meet the same conditions. The system lets one change the other's lifecycle authority but denies the same change to the administrator's own Member solely because the actor and target are the same.

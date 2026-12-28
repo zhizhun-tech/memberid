@@ -61,9 +61,22 @@ authority separately from **创建来源** (how the Member was created).
 Choose **MemberID 管理员** for local management or select a verified
 connection by its display name. Preview the impact and confirm.
 
+**Current limitation.** The management service rejects a change to the
+acting administrator's own lifecycle authority. Another administrator
+must make the change today.
+
+**Accepted under [INV-004](invariants.md#inv-004).**
+[#929](https://github.com/zhizhun-tech/memberid/issues/929) tracks removing
+this restriction in the management service and Admin Portal. The usual
+scope, recent authentication, preview and confirmation checks still apply.
+If an administrator switches to local management before leaving DingTalk
+or Feishu, a later departure from that connection affects only that method
+and access that depends on it. The Member retains the administrator
+assignment and can still use other eligible methods. See [Outcomes](#outcomes).
+
 For a departed Member choose ordinary return or correction. [Periodic checks stop for a departed binding](directory-synchronization.md#detecting-a-return). With an external authority, an administrator can preview either action while the binding still shows departure. Confirmation requires a fresh positive check of the same employee on that authority. A failure leaves the departure and recovery choices intact. Local authority needs no provider check. Keep automatic reactivation off when an administrator must be able to review a potential error before return. Provider changes and lifecycle decisions appear in management history.
 
-For the [management API](management-api.md), use `GET /api/v1/organizations/{organizationId}/members/{memberId}/lifecycle`. Send a proposed change to `POST` at that path plus `/preview`. Repeat the same body with the returned `confirmation` at `PUT` on the original path. A Member cannot change their own authority. Only a recently authenticated Member acting as a platform administrator or the applicable organization administrator can preview and commit. The confirmation is bound to actor, target, current evidence and selections. It grants no permission. The `admissionAfter` list shows which enabled OIDC and SAML applications the resulting roster allows, including open applications. Each entry identifies the protocol. Correction can restore surviving direct selections in either protocol. A SAML service provider keeps its pairwise NameID and requires a new request after correction. Authentication policy, manual blocks and other eligibility checks remain independent. A stale review returns a conflict or fails current eligibility checks.
+For the [management API](management-api.md), use `GET /api/v1/organizations/{organizationId}/members/{memberId}/lifecycle`. Send a proposed change to `POST` at that path plus `/preview`. Repeat the same body with the returned `confirmation` at `PUT` on the original path. Only a recently authenticated Member acting as a platform administrator or the applicable organization administrator can preview and commit. The confirmation is bound to actor, target, current evidence and selections. It grants no permission. The `admissionAfter` list shows which enabled OIDC and SAML applications the resulting roster allows, including open applications. Each entry identifies the protocol. Correction can restore surviving direct selections in either protocol. A SAML service provider keeps its pairwise NameID and requires a new request after correction. Authentication policy, manual blocks and other eligibility checks remain independent. A stale review returns a conflict or fails current eligibility checks.
 
 | Action | Request fields in addition to `action` |
 | --- | --- |
