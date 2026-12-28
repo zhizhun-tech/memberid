@@ -37,6 +37,10 @@ The OIDC process uses the application's [self-built tenant access token](https:/
 
 Only already admitted Feishu bindings are visited, including explicitly linked identities. The stored provider ID determines the self-built application credential and its single tenant. Admission has already required the exact configured tenant key, and the tenant and App ID cannot be edited in place. The lookup must return the exact admitted application's open ID. No directory listing, contact matching, cross-application identity mapping or Member provisioning occurs.
 
+For a returning employee, a different, unbound OpenID follows the
+[default new hire policy](directory-synchronization.md#default-member-matching-on-return).
+It cannot establish continuity with the old binding by itself.
+
 | Directory observation | Stored effect |
 | --- | --- |
 | Matching open ID and explicit `is_resigned=true` | Deny this method. Apply [Member departure cleanup](member-lifecycle.md) only if this binding is the authority. |
