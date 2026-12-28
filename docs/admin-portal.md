@@ -97,8 +97,12 @@ the application publisher.
 - **凭据绑定** lists active and revoked bindings. Check the specific binding
   separately from overall Member eligibility. Only platform administrators
   can look up an existing factor by ID, bind it or revoke a binding.
-- **在职管理** shows the source of employment status. Another administrator
-  can preview and confirm a [change](member-lifecycle.md#administration).
+- **在职管理** shows who determines the Member's employment status. For
+  example, **在职状态以钉钉为准** means a confirmed departure from that DingTalk
+  connection blocks all sign-in methods for the Member. To [change the
+  source](member-lifecycle.md#administration), another administrator selects
+  **MemberID 管理员** or a verified connection under **在职状态以谁为准**,
+  previews the impact and confirms the change.
   With an enabled external authority you can preview **重新入职** or
   **纠正误判** even when the source still shows **离职**. Confirmation checks
   that employee with the authority. A failed check keeps the restriction.
