@@ -34,6 +34,10 @@ The [departure timeline](directory-synchronization.md#access-after-departure) sh
 
 ## Departure and return
 
+The [employment change decisions](directory-synchronization.md#employment-changes-and-access)
+explain why assignments can survive a departure that MemberID never observes
+and how to handle a delayed notice after a verified return.
+
 On a confirmed authoritative departure, one transaction snapshots and removes all group memberships, direct application selections and management assignments, including the last administrator. It revokes affected grants, retires sessions and prevents pending issuance. Shared phone authentication may still serve an unrelated Member. The departed Member cannot reuse that old authentication on return. Permanent Member IDs, subjects and audit history remain. Duplicate notifications cannot replace an outstanding snapshot. Follow [administrator recovery](administration.md#availability-and-audit) if needed.
 
 Confirmed departure also removes direct [API scope selections](authorization-boundaries.md#member-eligibility-for-registered-api-scopes) and all paths through the former groups. Empty restricted selections stay closed. A temporary suspension preserves these assignments. Ordinary rehire does not restore them. A new assignment never reactivates a retired code or grant.
