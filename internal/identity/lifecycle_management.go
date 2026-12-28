@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -229,10 +230,18 @@ func (s *ManagementService) ChangeLifecycle(ctx context.Context, p Principal, or
 		if input.Action == "assign" {
 			var binding *BindingID
 			kind := "local"
-			// A pending DingTalk sign-in may still identify this Member.
-			if _, err := tx.Exec(ctx, `UPDATE dingtalk_applications a SET directory_revision=directory_revision+1
- WHERE EXISTS(SELECT FROM member_auth_factor_bindings b WHERE b.member_id=$1 AND b.provider_id=a.provider_id AND b.status='active')`, member); err != nil {
+			// Only this Member's pending DingTalk evidence predates the new authority.
+			var providerID, employeeID string
+			err = tx.QueryRow(ctx, `SELECT i.provider_id,i.external_member_id FROM dingtalk_identities i
+ JOIN member_auth_factor_bindings b USING(member_id,provider_id)
+ WHERE i.member_id=$1 AND b.status='active'`, member).Scan(&providerID, &employeeID)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return err
+			}
+			if err == nil {
+				if err := invalidateDingTalkVerifications(ctx, tx, providerID, []string{employeeID}); err != nil {
+					return err
+				}
 			}
 			if input.Authority != "local" {
 				binding = OptionalKey[Binding](input.Authority)

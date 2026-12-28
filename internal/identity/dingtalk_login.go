@@ -46,6 +46,7 @@ type DingTalkLoginProof struct {
 	application     DingTalkApplication
 	member          dingtalk.Member
 	username        string
+	startedAt       time.Time
 	authenticatedAt time.Time
 }
 
@@ -83,6 +84,7 @@ func (verifier *DingTalkVerifier) Verify(ctx context.Context, login DingTalkLogi
 	if !validProviderID(login.ProviderID) {
 		return DingTalkLoginProof{}, ErrInvalid
 	}
+	startedAt := verifier.now()
 	app, err := verifier.applications.loadSource(ctx, login.OrganizationID, login.ProviderID)
 	if err != nil {
 		return DingTalkLoginProof{}, err
@@ -114,7 +116,12 @@ func (verifier *DingTalkVerifier) Verify(ctx context.Context, login DingTalkLogi
 		return DingTalkLoginProof{}, ErrProviderUnavailable
 	}
 	app.organizationRevision = organization.lifecycleRevision
-	return DingTalkLoginProof{verifier, app.DingTalkApplication, member, field.Value, verifier.now().UTC().Truncate(time.Second)}, nil
+	// Keep subsecond precision for ordering directory evidence. The public
+	// authentication time and proof deadline retain whole-second precision.
+	return DingTalkLoginProof{
+		verifier: verifier, application: app.DingTalkApplication, member: member,
+		username: field.Value, startedAt: startedAt, authenticatedAt: verifier.now().UTC(),
+	}, nil
 }
 
 // Admit participates in the caller's authentication transaction, so Member admission and session creation commit together.
@@ -141,17 +148,27 @@ func (verifier *DingTalkVerifier) Link(ctx context.Context, tx pgx.Tx, principal
 	return verifier.admit(ctx, tx, proof, &dingTalkLinkTarget{memberID, principal.factorID.String(), principal.bindingID.String()})
 }
 
+func (proof DingTalkLoginProof) validAt(now time.Time) bool {
+	// The guard covers six minutes from an interruption. Bound the whole
+	// exchange, including time spent waiting for admission locks, to that window.
+	return !proof.authenticatedAt.IsZero() && !proof.authenticatedAt.After(now) &&
+		proof.authenticatedAt.Truncate(time.Second).Add(5*time.Minute).After(now) && proof.startedAt.Add(dingTalkGuardLifetime).After(now)
+}
+
 func (verifier *DingTalkVerifier) admit(ctx context.Context, tx pgx.Tx, proof DingTalkLoginProof, target *dingTalkLinkTarget) (MemberAdmission, error) {
-	if proof.verifier != verifier || proof.authenticatedAt.IsZero() || proof.authenticatedAt.After(verifier.now()) || !proof.authenticatedAt.Add(5*time.Minute).After(verifier.now()) {
+	if proof.verifier != verifier || !proof.validAt(verifier.now()) {
 		return MemberAdmission{}, ErrIneligible
 	}
 	result, err := verifier.applications.resolveEmployee(ctx, tx, proof.application, proof.member, proof.username, proof.authenticatedAt, target, nil)
 	if err != nil {
 		return MemberAdmission{}, err
 	}
+	if !proof.validAt(verifier.now()) {
+		return MemberAdmission{}, ErrIneligible
+	}
 	return MemberAdmission{
 		UsernameIssue:  result.username.Reason,
-		Verification:   Verification{Factor: result.factor, AuthenticatedAt: proof.authenticatedAt, Method: "dingtalk", ProviderName: verifiedProviderName(proof.member.DisplayName)},
+		Verification:   Verification{Factor: result.factor, AuthenticatedAt: proof.authenticatedAt.Truncate(time.Second), Method: "dingtalk", ProviderName: verifiedProviderName(proof.member.DisplayName)},
 		OrganizationID: proof.application.OrganizationID, MemberID: result.memberID, BindingID: result.bindingID,
 	}, nil
 }
@@ -187,18 +204,23 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 		if err := check.validate(ctx, tx, app.ProviderID); err != nil {
 			return resolvedEmployee{}, err
 		}
-	} else if current.directoryRevision != app.directoryRevision {
-		return resolvedEmployee{}, ErrStaleVerification
 	}
-	rows, err := tx.Query(ctx, "SELECT member_id,union_id,external_member_id FROM dingtalk_identities WHERE provider_id=$1 AND (union_id=$2 OR external_member_id=$3) FOR UPDATE", app.ProviderID, employee.UnionID, employee.UserID)
+	// A later confirmation of this identity can supply the employment and
+	// department evidence. A departure clears employment_confirmed_at.
+	rows, err := tx.Query(ctx, `SELECT i.member_id,i.union_id,i.external_member_id,
+ i.verified_at>$4 AND EXISTS(SELECT FROM member_auth_factor_bindings b
+ WHERE b.member_id=i.member_id AND b.provider_id=i.provider_id AND b.status='active' AND b.employment_confirmed_at>$4)
+ FROM dingtalk_identities i WHERE i.provider_id=$1 AND (i.union_id=$2 OR i.external_member_id=$3) FOR UPDATE OF i`,
+		app.ProviderID, employee.UnionID, employee.UserID, observedAt)
 	if err != nil {
 		return resolvedEmployee{}, err
 	}
 	var memberID, unionID, storedEmployeeID string
+	var newerConfirmation bool
 	count := 0
 	for rows.Next() {
 		count++
-		if err = rows.Scan(ScanKey[Member](&memberID), &unionID, &storedEmployeeID); err != nil {
+		if err = rows.Scan(ScanKey[Member](&memberID), &unionID, &storedEmployeeID, &newerConfirmation); err != nil {
 			break
 		}
 	}
@@ -211,6 +233,20 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 	}
 	if count > 1 || count == 1 && (unionID != employee.UnionID || directoryOnly && storedEmployeeID != employee.UserID) {
 		return resolvedEmployee{}, ErrConflict
+	}
+	if !directoryOnly && current.directoryRevision != app.directoryRevision {
+		// A stable UnionID can be presented with a new employee ID. Check both
+		// IDs while the organization and source locks exclude new departures.
+		var interrupted bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM dingtalk_provisioning_guards
+ WHERE provider_id=$1 AND external_member_id IN ($2,$3) AND departure_revision>$4)`,
+			app.ProviderID, employee.UserID, storedEmployeeID, app.directoryRevision).Scan(&interrupted)
+		if err != nil {
+			return resolvedEmployee{}, err
+		}
+		if interrupted {
+			return resolvedEmployee{}, ErrStaleVerification
+		}
 	}
 	if target != nil {
 		if memberID != "" && memberID != target.memberID {
@@ -319,15 +355,29 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 			return resolvedEmployee{}, err
 		}
 	}
+	recordConfirmation := created || !directoryOnly && !newerConfirmation
 	if count == 0 {
 		_, err = tx.Exec(ctx, "INSERT INTO dingtalk_identities(member_id,organization_id,provider_id,union_id,external_member_id,department_ids,verified_at) VALUES($1,$2,$3,$4,$5,$6,$7)", keyOf[Member](memberID), keyOf[Organization](app.OrganizationID), app.ProviderID, employee.UnionID, employee.UserID, departments, observedAt)
-	} else if !directoryOnly {
+	} else if recordConfirmation {
+		if storedEmployeeID != employee.UserID {
+			// A fresh sign-in can change the ID after a departure. Keep the
+			// interruption visible to older proofs for the same UnionID.
+			_, err = tx.Exec(ctx, `INSERT INTO dingtalk_provisioning_guards AS g(provider_id,external_member_id,departure_revision,expires_at)
+ SELECT provider_id,$3,departure_revision,expires_at FROM dingtalk_provisioning_guards
+ WHERE provider_id=$1 AND external_member_id=$2 AND departure_revision>0 AND expires_at>clock_timestamp()
+ ON CONFLICT (provider_id,external_member_id) DO UPDATE SET
+ departure_revision=greatest(g.departure_revision,excluded.departure_revision),
+ expires_at=greatest(g.expires_at,excluded.expires_at)`, app.ProviderID, storedEmployeeID, employee.UserID)
+			if err != nil {
+				return resolvedEmployee{}, err
+			}
+		}
 		_, err = tx.Exec(ctx, "UPDATE dingtalk_identities SET external_member_id=$2,department_ids=COALESCE($3::jsonb,department_ids),verified_at=$4 WHERE member_id=$1", keyOf[Member](memberID), employee.UserID, departments, observedAt)
 	}
 	if err != nil {
 		return resolvedEmployee{}, storageError(err)
 	}
-	if created || !directoryOnly {
+	if recordConfirmation {
 		if err = recordEmployment(ctx, tx, bound.ID, observedAt, false, created); err != nil {
 			return resolvedEmployee{}, err
 		}

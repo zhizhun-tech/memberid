@@ -72,19 +72,12 @@ func (directory *DingTalkDirectory) commitDirectoryEvent(ctx context.Context, st
 			}
 			return nil
 		}
-		// Also fence first-time admissions: their subject is not known until provider I/O completes.
-		if _, err := tx.Exec(ctx, "UPDATE dingtalk_applications SET directory_revision=directory_revision+1 WHERE provider_id=$1", app.ProviderID); err != nil {
-			return err
-		}
 		departed := event.Type == "user_leave_org"
-		// Only a departure needs a record before an employee is known locally.
-		// Rotate the shared verification ID without removing concurrent callers' protection.
 		if departed {
-			_, err = tx.Exec(ctx, `INSERT INTO dingtalk_provisioning_guards(provider_id,external_member_id,departure_revision,expires_at)
- SELECT $1,id,$3,clock_timestamp()+interval '6 minutes' FROM unnest($2::text[]) AS id
- ON CONFLICT (provider_id,external_member_id) DO UPDATE SET departure_revision=excluded.departure_revision,
- verification_id=excluded.verification_id,expires_at=excluded.expires_at`, app.ProviderID, event.UserIDs, app.directoryRevision+1)
+			err = invalidateDingTalkVerifications(ctx, tx, app.ProviderID, event.UserIDs)
 		} else {
+			// A profile change requires a fresh provisioning read, but does
+			// not interrupt employment or erase an earlier departure.
 			_, err = tx.Exec(ctx, `UPDATE dingtalk_provisioning_guards SET verification_id=gen_random_uuid()
  WHERE provider_id=$1 AND external_member_id=ANY($2)`, app.ProviderID, event.UserIDs)
 		}
@@ -122,4 +115,22 @@ func (directory *DingTalkDirectory) commitDirectoryEvent(ctx context.Context, st
 		}
 		return nil
 	})
+}
+
+const dingTalkGuardLifetime = 6 * time.Minute
+
+// The employee is unknown when a sign-in starts. Record the revision assigned
+// under the source lock, including for employees without a local identity.
+// A poll may have loaded the source several revisions earlier.
+func invalidateDingTalkVerifications(ctx context.Context, tx pgx.Tx, providerID string, employees []string) error {
+	_, err := tx.Exec(ctx, `WITH changed AS (
+ UPDATE dingtalk_applications SET directory_revision=directory_revision+1 WHERE provider_id=$1
+ RETURNING provider_id,directory_revision
+ )
+ INSERT INTO dingtalk_provisioning_guards(provider_id,external_member_id,departure_revision,expires_at)
+ SELECT provider_id,id,directory_revision,clock_timestamp()+$3::interval
+ FROM changed CROSS JOIN unnest($2::text[]) AS id
+ ON CONFLICT (provider_id,external_member_id) DO UPDATE SET departure_revision=excluded.departure_revision,
+ verification_id=excluded.verification_id,expires_at=excluded.expires_at`, providerID, employees, dingTalkGuardLifetime)
+	return err
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
+	"github.com/zhizhun-tech/memberid/internal/dingtalk"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
@@ -172,6 +173,52 @@ func TestAccountLinkPreservesMemberSessionAndOIDCSubject(t *testing.T) {
 		t.Fatal("linked login changed OIDC subject")
 	}
 	f.status(f.refresh(exampleClientID, values["refresh_token"].(string), ""), 200)
+}
+
+func TestAccountLinkDuringAnotherEmployeesDeparture(t *testing.T) {
+	ctx := t.Context()
+	f, provider, apps, page := accountFixture(t)
+	org := f.member.OrganizationID
+	app, err := apps.Inspect(ctx, org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := f.store.CreateMember(ctx, identity.OperatorPrincipal(), org, "Another employee")
+	if err != nil {
+		t.Fatal(err)
+	}
+	factor, err := f.store.EnsureFactor(ctx, "dingtalk", app.ProviderID, "other-union")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.BindFactor(ctx, identity.OperatorPrincipal(), org, other.ID, factor.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Database().Exec(ctx, `INSERT INTO dingtalk_identities
+ (member_id,organization_id,provider_id,union_id,external_member_id,verified_at)
+ VALUES($1,$2,$3,'other-union','other-employee',now())`, other.ID, org, app.ProviderID); err != nil {
+		t.Fatal(err)
+	}
+	callback := startAccount(f, page)
+	provider.directoryError = dingtalk.ErrNotMember
+	provider.before = func() {
+		if result, err := f.directory.Reconcile(ctx, org); err != nil || result.Departed != 1 {
+			t.Error("expected departure during link verification", result, err)
+		}
+	}
+	response := f.call(f.browser, "GET", callback, nil, nil)
+	f.status(response, 200)
+	if !strings.Contains(response.body, "DingTalk is linked to this Member") {
+		t.Fatal("unrelated departure interrupted linking")
+	}
+	var linked string
+	if err := f.store.Database().QueryRow(ctx, "SELECT member_id FROM dingtalk_identities WHERE provider_id=$1 AND union_id='example-union'", app.ProviderID).Scan(&linked); err != nil || linked != f.member.ID {
+		t.Fatal("linked to the wrong Member", err)
+	}
+	f.status(f.call(f.browser, "GET", callback, nil, nil), 400)
+	if provider.calls.Load() != 1 {
+		t.Fatal("link exchanged the authorization code more than once")
+	}
 }
 
 func TestAccountReturnAndSessionBoundaries(t *testing.T) {

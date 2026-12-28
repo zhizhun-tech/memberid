@@ -409,7 +409,7 @@ func TestSystemOrganizationRejectsAutomaticDingTalkAdmission(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	proof := DingTalkLoginProof{verifier: verifier, application: app, authenticatedAt: verifier.now()}
+	proof := DingTalkLoginProof{verifier: verifier, application: app, startedAt: verifier.now(), authenticatedAt: verifier.now()}
 	proof.member.UnionID = "system-union"
 	proof.member.UserID = "system-employee"
 	proof.member.DisplayName = "Uninvited employee"

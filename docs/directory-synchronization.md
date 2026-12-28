@@ -45,7 +45,7 @@ Checks for returning employees currently share the same polling capacity.
 | [Verified return and correction](member-lifecycle.md#departure-and-return) | A fresh sign-in or a background check can confirm a return. Automatic reactivation is opt-in. Ordinary rehire does not restore prior assignments. Administrators can separately review a mistaken departure. |
 | [Inconclusive evidence](member-lifecycle.md#time-and-detection) | Preserve the last confirmation. External authority requires positive evidence less than 72 hours old. |
 | [SSO, OIDC code redemption, refresh and SAML issuance](#what-a-request-checks) | Check current local eligibility. These operations never query the directory or renew employment evidence. |
-| [Concurrent checks](#concurrent-checks) | Unchanged confirmations preserve eligible operations. A separate DingTalk limitation affects pending sign-ins and links. |
+| [Concurrent checks](#concurrent-checks) | Unchanged confirmations and changes to other employees preserve eligible sign-ins and links. |
 | [Issuance concurrent with departure](#transaction-lock-order) | A committed departure prevents affected issuance. If issuance commits first, departure retires the dependent access. [Offline access](#access-after-departure) can outlast the change. |
 
 ### Employee profile fields
@@ -338,6 +338,7 @@ keeps the newer evidence intact.
 | --- | --- | --- |
 | DingTalk employee selection | Application remains authorized | The [selection](../internal/oidcprovider/directory_provisioning_integration_test.go) remains valid within its original deadline. |
 | DingTalk sign-in or linking | Application remains authorized | [Pending callbacks](../internal/oidcprovider/dingtalk_integration_test.go) and verified proofs can finish. See [#904](https://github.com/zhizhun-tech/memberid/issues/904) and the [rolling upgrade rules](dingtalk.md#synchronize-application-authorization). |
+| DingTalk sign-in or linking | Another employee leaves, or a profile changes | [Sign-in](../internal/identity/dingtalk_events_integration_test.go) and [linking](../internal/oidcprovider/account_integration_test.go) can finish with the original proof. |
 | OIDC code redemption, refresh or SAML issuance | DingTalk authorization or employment remains unchanged | [OIDC](../internal/oidcprovider/directory_integration_test.go) and [SAML](../internal/oidcprovider/saml_eligibility_integration_test.go) issuance use local eligibility. See [#905](https://github.com/zhizhun-tech/memberid/issues/905). |
 | Feishu sign-in with an existing binding | Another lookup confirms the same active employment | The [sign-in](../internal/oidcprovider/feishu_membership_integration_test.go) survives a check during lookup or before admission. See [#906](https://github.com/zhizhun-tech/memberid/issues/906). |
 
@@ -346,12 +347,12 @@ authorization cannot revive an earlier login attempt. A Feishu departure
 followed by rehire invalidates the earlier proof. Rechecks do not extend
 proof deadlines or permit another use of a callback.
 
-**Known DingTalk limitation.** A new [Stream event](../internal/identity/dingtalk_events.go)
-or a [departure observed by polling](../internal/identity/dingtalk_reconcile.go)
-advances a revision for the entire source. [Sign-in and linking](../internal/identity/dingtalk_login.go)
-can reject a proof if that revision changed during verification, even when
-the change concerned another employee. This can interrupt a pending
-operation without ending other employees' established sessions.
+DingTalk learns the employee ID during the provider exchange. A departure
+recorded by [Stream](../internal/identity/dingtalk_events.go) or
+[polling](../internal/identity/dingtalk_reconcile.go) during that exchange
+or before admission invalidates that employee's earlier proof. This also
+covers first sign-in and a return under a different employee ID. See
+[DingTalk verification and upgrade requirements](dingtalk.md#employee-verification-during-directory-changes).
 
 For diagnosis, compare the [callback stage and reason](authentication-events.md#troubleshooting-dingtalk-and-feishu-callbacks)
 with [DingTalk](dingtalk.md#periodic-reconciliation) or
