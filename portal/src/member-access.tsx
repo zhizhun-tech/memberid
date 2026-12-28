@@ -287,7 +287,7 @@ function Lifecycle({
   const current = sources.find((s) => s.bindingId === state.authority)
   const label = (id: string) =>
     id === "local"
-      ? "MemberID 自管"
+      ? "MemberID 管理员"
       : (sources.find((s) => s.bindingId === id)?.displayName ?? "来源不可用")
   const self = workspace.session.actor.memberId === memberId
   const canChange = state.departed
@@ -314,7 +314,7 @@ function Lifecycle({
         </>
       ) : (
         <p>
-          {label(state.authority)} → {label(authority)}
+          在职状态以谁为准　{label(state.authority)} → {label(authority)}
         </p>
       )}
     </>
@@ -378,7 +378,12 @@ function Lifecycle({
               state.creationProviderId)}
       </div>
       <div>
-        在职状态管理方　{label(state.authority)} {state.departed && <Tag color="red">离职限制</Tag>}
+        {state.authority === "local"
+          ? "在职状态由 MemberID 管理员确认"
+          : current
+            ? `在职状态以${current.displayName}为准`
+            : "无法显示在职状态的确认来源"}{" "}
+        {state.departed && <Tag color="red">离职限制</Tag>}
       </div>
       {sources.map((s) => (
         <div key={s.bindingId}>
@@ -469,7 +474,7 @@ function Lifecycle({
             </>
           ) : (
             <label className="people-label">
-              新的管理方
+              在职状态以谁为准
               <Select
                 disabled={!!preview}
                 value={authority}

@@ -31,7 +31,7 @@ const reasons: Record<string, string> = {
   activation: "等待激活",
   unverified: "缺少在职证据",
   expired: "在职确认已过期，需重新核验",
-  employmentUnknown: "权威身份源尚未核实在职状态",
+  employmentUnknown: "尚未从指定身份源确认在职状态",
   methodUnknown: "可选方式仍需核验在职状态",
   disallowed: "应用不允许此方式",
   noMethod: "没有可用的登录方式",
@@ -170,13 +170,16 @@ export function Access({
         {match(item.admission)}
       </p>
       {item.username && <p>用户名 {item.username}</p>}
-      {item.methods?.map((m, i) => (
-        <p key={i}>
-          {m.displayName || methods[m.method] || m.method} · {m.authority ? "在职管理方 · " : ""}
-          {m.reasons?.map(reason).join("、") || "未发现阻碍"}{" "}
-          {m.confirmedAt && new Date(m.confirmedAt).toLocaleString()}
-        </p>
-      ))}
+      {item.methods?.map((m, i) => {
+        const name = m.displayName || methods[m.method] || m.method
+        return (
+          <p key={i}>
+            {m.authority ? `在职状态以${name}为准` : name} ·{" "}
+            {m.reasons?.map(reason).join("、") || "未发现阻碍"}{" "}
+            {m.confirmedAt && new Date(m.confirmedAt).toLocaleString()}
+          </p>
+        )
+      })}
       {item.access && (
         <>
           <p>可见成员组　{names(item.access.visibleGroups)}</p>
