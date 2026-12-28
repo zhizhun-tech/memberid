@@ -21,7 +21,7 @@ implementation. Deployment and live provider verification are separate.
 | [Connection or reconnect](#how-dingtalk-events-interact-with-polling) | Request a fresh scan of that source. | No directory connection yet. |
 | Employee added or changed | Queue a check of matching bindings in memory. Saving pending checks across restarts is part of #513. | Periodic checks visit existing bindings. |
 | Confirmed departure | Commit the Stream receipt and restriction before acknowledging. Polling covers missed events. | Commit the restriction when a lookup confirms departure. |
-| Delayed leave notification after a return | A [late first delivery](#open-questions) can block a Member who has already returned. | No inbound events yet. The design in #515 calls for a fresh check when evidence is ambiguous. |
+| [Delayed leave notification after a return](#conflicting-departure-evidence) | A late first delivery can still block a Member who has returned. A targeted check is accepted under #513. | No inbound events yet. The same decision applies to #515. |
 | Manual check in the Operator CLI | `dingtalk sync` checks authorization. `dingtalk reconcile` also checks membership. | No equivalent command. |
 | [Worker ownership and recovery](#operations-and-capacity) | One elected owner per database. Periodic checks cover lost queued work. | One independently elected owner per database. Attempt times survive restart. |
 | [Background request spacing](#scheduling-and-provider-limits) | 100 ms per source, shared by polling and Stream recovery. | 80 ms per source. Oldest attempts across ready sources go first. |
@@ -43,7 +43,7 @@ Checks for returning employees currently share the same polling capacity.
 | [Authoritative departure](member-lifecycle.md#departure-and-return) | Block all sign-in methods for the Member, retire affected access and remove assignments. |
 | [Secondary departure](member-lifecycle.md#outcomes) | Disable only the affected method and retire access that depends on it. |
 | [Verified return and correction](member-lifecycle.md#departure-and-return) | A fresh sign-in or a background check can confirm a return. Automatic reactivation is opt-in. Ordinary rehire does not restore prior assignments. Administrators can separately review a mistaken departure. |
-| [Inconclusive evidence](member-lifecycle.md#time-and-detection) | Preserve the last confirmation. External authority requires positive evidence less than 72 hours old. |
+| [Inconclusive lookup without a trusted departure notice](member-lifecycle.md#time-and-detection) | Preserve the last confirmation. External authority requires positive evidence less than 72 hours old. |
 | [SSO, OIDC code redemption, refresh and SAML issuance](#what-a-request-checks) | Check current local eligibility. These operations never query the directory or renew employment evidence. |
 | [Concurrent checks](#concurrent-checks) | Unchanged confirmations and changes to other employees preserve eligible sign-ins and links. |
 | [Issuance concurrent with departure](#transaction-lock-order) | A committed departure prevents affected issuance. If issuance commits first, departure retires the dependent access. [Offline access](#access-after-departure) can outlast the change. |
@@ -56,6 +56,59 @@ Checks for returning employees currently share the same polling capacity.
 | Ongoing display name and managed email updates | Pending in [#508](https://github.com/zhizhun-tech/memberid/issues/508) and [#325](https://github.com/zhizhun-tech/memberid/issues/325). |
 | Bulk changes to profile sources and review of sync problems | Pending in [#520](https://github.com/zhizhun-tech/memberid/issues/520) and [#521](https://github.com/zhizhun-tech/memberid/issues/521). |
 
+## Employment changes and access
+
+**Accepted product decisions for DingTalk and Feishu.** Apply these rules
+to the employee on the matching source, regardless of how events arrive.
+
+1. **Treat employment changes as real.** Process a hire, departure or
+   return the same way whether it was intentional or an administrative
+   mistake. Even a short absence can be real. An administrator can
+   [correct a mistake](member-lifecycle.md#departure-and-return) after
+   verification. An invitation or an add event alone cannot establish
+   employment or reactivate a Member.
+2. **Access after rehire depends on what MemberID observed.** MemberID
+   guarantees neither retention nor removal of prior assignments across
+   a rehire. If it processes an authoritative departure, it removes group
+   memberships, direct access assignments and management roles. Ordinary
+   rehire restores none of them. If a departure and return both occur
+   between checks and MemberID sees only continued employment, those
+   assignments can remain. Administrators should review access on return.
+   A return never revives a revoked grant, binding or session. Follow the
+   [design principles](../AGENTS.md#design-principles) and use the simplest
+   safe implementation. There is no need to reconstruct every period of
+   employment.
+3. **Resolve a conflict with a fresh check of the affected employee.**
+   When a trusted departure notice conflicts with verified employment,
+   follow a definitive result for that binding. If the check cannot
+   establish current status, act on the departure notice. An outage alone
+   provides no evidence of departure.
+
+### Conflicting departure evidence
+
+**Accepted, pending implementation in [#513](https://github.com/zhizhun-tech/memberid/issues/513)
+and [#515](https://github.com/zhizhun-tech/memberid/issues/515).** A trusted
+notice must come from the verified source and identify the affected
+employee. Arrival order alone cannot distinguish a delayed notice from
+a second departure. Request a targeted check only when the evidence
+conflicts or the notice may concern an earlier period of employment.
+
+| Evidence | Decision |
+| --- | --- |
+| Duplicate or demonstrably superseded notice | Ignore it. Do not repeat departure cleanup. |
+| Clear departure from current employment | Apply the departure immediately, before acknowledging the event. |
+| Conflicting notice and a fresh check confirms employment | Keep current assignments. If the Member is already blocked for departure, follow the [return policy](member-lifecycle.md#departure-and-return). |
+| Conflicting notice and a fresh check confirms departure | Apply the departure. |
+| Conflicting notice and the check fails, times out or is inconclusive | Apply the departure on the strength of the notice. The 72-hour limit provides no grace period here. |
+| No applicable trusted departure notice and the lookup is inconclusive | Keep the previous evidence without extending its [72-hour limit](member-lifecycle.md#time-and-detection). |
+
+For example, polling detects a departure at 09:15. At 10:05 the employee
+returns and an administrator grants access again. At 10:30 a leave notice
+arrives for the first time. If its timing is ambiguous, check that employee.
+A positive result preserves the new assignments. If the check times out,
+apply the [departure rules for that binding](member-lifecycle.md#outcomes),
+even though the last confirmation is only 25 minutes old.
+
 ## Departure detection
 
 **Implemented for current transports.** Keep periodic checks even when events are enabled. Events
@@ -67,7 +120,7 @@ MemberID to detect a departure.
 | --- | --- |
 | A verified event unambiguously establishes departure from the current employment | Apply the departure immediately. Commit the receipt and the applicable restriction together before acknowledging success, without waiting for a scan. |
 | The directory is healthy but an event is missed or delivery is disabled | Detect and commit the departure within **one hour** at the initial acceptance scale of **1,000 eligible bindings per provider** across the installation. |
-| The provider is unavailable or evidence is inconclusive | Preserve the last evidence. Enforce the existing [72-hour limit](member-lifecycle.md#time-and-detection) for an external lifecycle authority. Investigate unresolved cases. |
+| A lookup fails or is inconclusive without an applicable trusted departure notice | Preserve the last evidence. Enforce the existing [72-hour limit](member-lifecycle.md#time-and-detection) for an external lifecycle authority. Investigate unresolved cases. |
 | A concurrent check confirms the same authorization or employment | Preserve eligible sign-ins, links and issuance under [INV-003](invariants.md#inv-003). Protect newer evidence against stale writes. |
 
 Apply the [lifecycle outcome](member-lifecycle.md#outcomes) as soon as a
@@ -291,7 +344,8 @@ Receipts identify events within a source. Repeated delivery of the same
 event cannot apply a departure twice. For a known employee, provider
 timestamps order events, with departure winning a tie. They do not order
 events against local lookups. A delayed first delivery can therefore
-conflict with a later return. Periodic checks also cover missed
+block a Member after a verified return. The [targeted check for conflicting
+evidence](#conflicting-departure-evidence) is pending. Periodic checks also cover missed
 notifications and work lost on restart. An operator can review the
 [return and correction options](member-lifecycle.md#departure-and-return).
 
@@ -374,9 +428,11 @@ The Identity service and PostgreSQL coordinate the current workers.
 3. [Feishu delivery, #515](https://github.com/zhizhun-tech/memberid/issues/515).
    **Accepted, pending implementation.** Keep existing sources on polling until explicitly enabled for events.
    Use WebSocket or HTTPS according to the same installation setting.
-   Investigate ambiguous departures and request a fresh check.
 
-For both providers, verify immediate enforcement in each event mode and
+For both providers, test [conflicting departure evidence](#conflicting-departure-evidence)
+after a verified return. Cover both authority choices, each definitive
+result and failed lookups with and without a trusted notice.
+Verify immediate enforcement of clear departures in each event mode and
 repeat the [missed-event test](#measuring-the-one-hour-target) with delivery
 withheld. Keep event receipt-to-commit time, acknowledgement time and
 polling delay separate.
@@ -548,10 +604,3 @@ When the oldest 100 belong to a source throttled on its first membership
 request, the worker can still check 99 bindings from another source.
 Burst tests combine 1,000 duplicate requests and
 100 reconnects. Repeat transport acceptance in #513 and #515.
-
-## Open questions
-
-**Proposed for discussion.** How should a delayed DingTalk leave event
-be distinguished from a second departure after a verified return?
-Identify the evidence needed to order these changes and when an
-administrator must investigate.

@@ -170,7 +170,7 @@ coverage](directory-synchronization.md#operations-and-capacity) after upgrading.
 ## Periodic reconciliation
 
 Compare DingTalk and Feishu in the [directory synchronization feature matrix](directory-synchronization.md#feature-matrix).
-See [departure detection](directory-synchronization.md#departure-detection) for how Stream and periodic checks work together and how to measure the delay.
+See [departure detection](directory-synchronization.md#departure-detection) for how Stream and periodic checks work together and how to measure the delay. The [targeted check for conflicting departure evidence](directory-synchronization.md#conflicting-departure-evidence) is accepted for #513 and awaits implementation.
 
 The configured authentication process (`memberid-identity --directory`) starts a reconciliation worker. The elected worker checks enabled DingTalk applications in enabled organizations on startup, then waits 15 minutes after each completed pass. Applications configured during a pass are picked up by that or a subsequent pass. It checks stored application credentials first, including recovery of previously revoked authorization. For an active application, it visits admitted external identities that retain an active DingTalk binding, in bounded pages. It does not enumerate arbitrary provider users, provision new Members, restore revoked bindings, or create login sessions and grants.
 
