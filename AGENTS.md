@@ -29,6 +29,7 @@ Identity and management build as [separate Go executables](docs/service-boundari
 ## Design principles
 
 - **Prefer simple designs.** Among designs that meet product and security requirements and preserve the [project invariants](docs/invariants.md), prefer the one that is simplest to implement, understand, verify and maintain. Add complexity only when it solves a concrete problem and the benefits justify the cost.
+- **Keep concurrency simple and correct.** Prefer atomic operations, conditional updates or database constraints when they can enforce the required behavior without explicit locks. When locks are necessary, minimize their number, scope and duration. Choose the weakest lock mode sufficient for the entire operation to avoid unnecessary upgrades. When acquiring multiple locks, document and follow a consistent order across all affected code paths. Use concurrency tests to verify critical business outcomes under different execution orders.
 
 ## Project invariants
 
