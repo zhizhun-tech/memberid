@@ -211,6 +211,152 @@ func TestDirectoryEventsFenceInFlightChecksAndAdmissions(t *testing.T) {
 	}
 }
 
+func TestDingTalkLoginSurvivesUnrelatedDirectoryChanges(t *testing.T) {
+	ctx := t.Context()
+	store, _, directory, verifier, app, original := reconciliationFixture(t)
+	other := verifiedLogin(t, verifier, app)
+	other.member.UserID, other.member.UnionID = "other-employee", "other-union"
+	if _, err := admitLogin(ctx, verifier, other); err != nil {
+		t.Fatal(err)
+	}
+	directory.provider = directoryDingTalkFunc(func(_ context.Context, _, _, _, union string) (dingtalk.Member, error) {
+		if union == other.member.UnionID {
+			return dingtalk.Member{}, dingtalk.ErrNotMember
+		}
+		return dingtalk.Member{UnionID: "example-union", UserID: "example-employee", DepartmentIDs: []string{"42"}}, nil
+	})
+	for i, kind := range []string{"user_add_org", "user_modify_org", "own profile", "user_leave_org", "poll", "repeated poll"} {
+		t.Run(kind, func(t *testing.T) {
+			proof := verifiedLogin(t, verifier, app)
+			var confirmed time.Time
+			switch kind {
+			case "poll", "repeated poll":
+				confirmed = proof.authenticatedAt.Add(time.Second)
+				directory.now = func() time.Time { return confirmed }
+				result, err := directory.Reconcile(ctx, app.OrganizationID)
+				if err != nil || result.Departed != 1 {
+					t.Fatal("expected one departed employee", result, err)
+				}
+			default:
+				event := directoryEvent(app, kind, kind, time.Now().UnixMilli()+int64(i))
+				if kind == "own profile" {
+					event.Type = "user_modify_org"
+				} else {
+					event.UserIDs = []string{other.member.UserID}
+				}
+				if err := directory.acceptDirectoryEvent(ctx, app, event); err != nil {
+					t.Fatal(err)
+				}
+			}
+			verified, err := admitLogin(ctx, verifier, proof)
+			if err != nil {
+				t.Fatal("eligible login interrupted", err)
+			}
+			members, err := store.EligibleMembers(ctx, verified.Factor.ID)
+			if err != nil || len(members) != 1 || members[0].ID != original.ID {
+				t.Fatal("login changed Member", err)
+			}
+			if !confirmed.IsZero() {
+				var intact bool
+				err := store.pool.QueryRow(ctx, `SELECT i.verified_at=$2 AND b.employment_confirmed_at=$2 AND i.department_ids='["42"]'
+ FROM dingtalk_identities i JOIN member_auth_factor_bindings b USING(member_id,provider_id)
+ WHERE i.member_id=$1`, original.ID, confirmed).Scan(&intact)
+				if err != nil || !intact {
+					t.Fatal("login overwrote newer directory evidence", err)
+				}
+			}
+		})
+	}
+}
+
+func TestDingTalkLoginCannotOutliveEmployeeGuards(t *testing.T) {
+	ctx := t.Context()
+	store, _, verifier, app := verifierFixture(t)
+	proof := verifiedLogin(t, verifier, app)
+	// Simulate a delayed provider response followed by a wait at admission.
+	proof.startedAt = proof.authenticatedAt.Add(-2 * time.Minute)
+	now := proof.authenticatedAt
+	verifier.now = func() time.Time {
+		current := now
+		now = proof.startedAt.Add(6 * time.Minute)
+		return current
+	}
+	if _, err := admitLogin(ctx, verifier, proof); !errors.Is(err, ErrIneligible) {
+		t.Fatal("accepted a proof past guard retention", err)
+	}
+	var identities int
+	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM dingtalk_identities").Scan(&identities); err != nil || identities != 0 {
+		t.Fatal("expired verification left partial state", err)
+	}
+}
+
+func TestDingTalkLoginRejectsProofAcrossPolledDeparture(t *testing.T) {
+	ctx := t.Context()
+	store, _, directory, verifier, app, _ := reconciliationFixture(t)
+	if _, err := store.pool.Exec(ctx, "UPDATE dingtalk_applications SET auto_reactivate_members=true WHERE provider_id=$1", app.ProviderID); err != nil {
+		t.Fatal(err)
+	}
+	var stale DingTalkLoginProof
+	directory.provider = directoryDingTalkFunc(func(context.Context, string, string, string, string) (dingtalk.Member, error) {
+		// Advance the directory after the poll loaded the source but before
+		// sign-in. The polled departure needs its own, later revision.
+		event := directoryEvent(app, "other-leave", "user_leave_org", time.Now().UnixMilli())
+		event.UserIDs = []string{"another-employee"}
+		if err := directory.acceptDirectoryEvent(ctx, app, event); err != nil {
+			t.Fatal(err)
+		}
+		stale = verifiedLogin(t, verifier, app)
+		return dingtalk.Member{}, dingtalk.ErrNotMember
+	})
+	result, err := directory.Reconcile(ctx, app.OrganizationID)
+	if err != nil || result.Departed != 1 {
+		t.Fatal("expected one departure", result, err)
+	}
+	if _, err := admitLogin(ctx, verifier, stale); !errors.Is(err, ErrStaleVerification) {
+		t.Fatal("old proof reversed a departure", err)
+	}
+	stale.member.UserID = "changed-employee"
+	if _, err := admitLogin(ctx, verifier, stale); !errors.Is(err, ErrStaleVerification) {
+		t.Fatal("changed employee ID hid a departure", err)
+	}
+	fresh := verifiedLogin(t, verifier, app)
+	fresh.member.UserID = stale.member.UserID
+	if _, err := admitLogin(ctx, verifier, fresh); err != nil {
+		t.Fatal("fresh verification could not confirm return", err)
+	}
+	if _, err := admitLogin(ctx, verifier, stale); !errors.Is(err, ErrStaleVerification) {
+		t.Fatal("return with a new employee ID revived an older proof", err)
+	}
+}
+
+func TestDingTalkLoginAcrossAuthorityAssignment(t *testing.T) {
+	ctx := t.Context()
+	store, apps, _, verifier, app, member := reconciliationFixture(t)
+	api := NewManagementService(store, apps, nil, time.Hour)
+	admin := groupAdmin(t, store, app.OrganizationID, 70)
+	change := LifecycleChange{Action: "assign", Authority: "local"}
+	review, err := api.ChangeLifecycle(ctx, admin, app.OrganizationID, member.ID, change, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change.Confirmation = review.Confirmation
+	own := verifiedLogin(t, verifier, app)
+	other := verifiedLogin(t, verifier, app)
+	other.member.UserID, other.member.UnionID = "first-login", "other-union"
+	if _, err := api.ChangeLifecycle(ctx, admin, app.OrganizationID, member.ID, change, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admitLogin(ctx, verifier, own); !errors.Is(err, ErrStaleVerification) {
+		t.Fatal("accepted evidence from the previous authority", err)
+	}
+	if _, err := admitLogin(ctx, verifier, other); err != nil {
+		t.Fatal("another Member's change blocked first admission", err)
+	}
+	if _, err := admitLogin(ctx, verifier, verifiedLogin(t, verifier, app)); err != nil {
+		t.Fatal("new proof failed under current authority", err)
+	}
+}
+
 func TestDirectoryEventsDoNotProvisionOrCrossBindings(t *testing.T) {
 	store, apps, directory, verifier, app, member := reconciliationFixture(t)
 	second, err := store.CreateOrganization(t.Context(), OperatorPrincipal(), "Another organization")

@@ -246,10 +246,7 @@ func (directory *DingTalkDirectory) persistObservation(ctx context.Context, app 
 			return err
 		}
 		if departed {
-			// An in-flight sign-in does not know its binding until provider I/O
-			// completes. Fence those proofs just as an accepted leave event does.
-			_, err = tx.Exec(ctx, "UPDATE dingtalk_applications SET directory_revision=directory_revision+1 WHERE provider_id=$1", app.ProviderID)
-			return err
+			return invalidateDingTalkVerifications(ctx, tx, app.ProviderID, []string{snapshot.employeeID})
 		}
 		var departments []byte
 		if member.DepartmentIDs != nil {
