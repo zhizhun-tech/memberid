@@ -5,6 +5,57 @@ periodic checks and interactive requests. A **source** is one organization's
 configured DingTalk or Feishu application. A **binding** connects one
 upstream identity on that source to a Member.
 
+## Feature matrix
+
+The tables describe the current implementation unless a row identifies a
+limitation or pending work. **Accepted** means agreed and awaiting
+implementation. Deployment and live provider verification are separate.
+
+### Directory checks and events
+
+| Capability | DingTalk | Feishu |
+| --- | --- | --- |
+| [Startup and periodic checks](#what-starts-a-check) | Start on election. Check all enabled sources, then wait 15 minutes. | Start on election. Check applications and up to 100 bindings across sources, then wait one minute. |
+| Persistent connection | [Stream](dingtalk.md#directory-event-streams) runs alongside polling. | Polling only today. WebSocket is accepted under [#515](https://github.com/zhizhun-tech/memberid/issues/515). |
+| HTTPS directory webhooks | Accepted under [#513](https://github.com/zhizhun-tech/memberid/issues/513). | Accepted under [#515](https://github.com/zhizhun-tech/memberid/issues/515). |
+| [Connection or reconnect](#how-dingtalk-events-interact-with-polling) | Request a fresh scan of that source. | No directory connection yet. |
+| Employee added or changed | Queue a check of matching bindings in memory. Saving pending checks across restarts is part of #513. | Periodic checks visit existing bindings. |
+| Confirmed departure | Commit the Stream receipt and restriction before acknowledging. Polling covers missed events. | Commit the restriction when a lookup confirms departure. |
+| Delayed leave notification after a return | A [late first delivery](#open-questions) can block a Member who has already returned. | No inbound events yet. The design in #515 calls for a fresh check when evidence is ambiguous. |
+| Manual check in the Operator CLI | `dingtalk sync` checks authorization. `dingtalk reconcile` also checks membership. | No equivalent command. |
+| [Worker ownership and recovery](#operations-and-capacity) | One elected owner per database. Periodic checks cover lost queued work. | One independently elected owner per database. Attempt times survive restart. |
+| [Background request spacing](#scheduling-and-provider-limits) | 100 ms per source, shared by polling and Stream recovery. | 80 ms per source. Oldest attempts across ready sources go first. |
+
+Both workers use per-source backoff and process up to ten bindings per
+turn, with up to four concurrent turns per provider. The [one-hour
+departure target](#measuring-the-one-hour-target) covers 1,000 eligible
+bindings per provider under healthy conditions. The [capacity results](#synthetic-recovery-results)
+use synthetic directories. For sizing, count `eligible + departureRechecks`.
+Checks for returning employees currently share the same polling capacity.
+
+### Members and access
+
+| Capability | Implemented behavior for both providers |
+| --- | --- |
+| [Search and provision](management-api.md#review-and-add-up-to-50-employees) | Administrators can search, preview and add up to 50 selected employees. Background checks never import an entire roster. |
+| [Fresh external sign-in](#what-a-request-checks) | Verify identity and employment live. Automatic Member creation at first sign-in is optional and defaults to off. |
+| [Link an account](account-linking.md#verification-and-lifetime) | Verify the external identity and employment live. Linking preserves the existing Member and lifecycle authority. |
+| [Authoritative departure](member-lifecycle.md#departure-and-return) | Block all sign-in methods for the Member, retire affected access and remove assignments. |
+| [Secondary departure](member-lifecycle.md#outcomes) | Disable only the affected method and retire access that depends on it. |
+| [Verified return and correction](member-lifecycle.md#departure-and-return) | A fresh sign-in or a background check can confirm a return. Automatic reactivation is opt-in. Ordinary rehire does not restore prior assignments. Administrators can separately review a mistaken departure. |
+| [Inconclusive evidence](member-lifecycle.md#time-and-detection) | Preserve the last confirmation. External authority requires positive evidence less than 72 hours old. |
+| [SSO, OIDC code redemption, refresh and SAML issuance](#what-a-request-checks) | Check current local eligibility. These operations never query the directory or renew employment evidence. |
+| [Concurrent checks](#concurrent-checks) | Unchanged confirmations preserve eligible operations. A separate DingTalk limitation affects pending sign-ins and links. |
+| [Issuance concurrent with departure](#transaction-lock-order) | A committed departure prevents affected issuance. If issuance commits first, departure retires the dependent access. [Offline access](#access-after-departure) can outlast the change. |
+
+### Employee profile fields
+
+| Capability | Status for both providers |
+| --- | --- |
+| [Initial login username](management-api.md#initial-directory-usernames) | Implemented. An optional rule uses a job number or the local part of an email address at creation. |
+| Ongoing display name and managed email updates | Pending in [#508](https://github.com/zhizhun-tech/memberid/issues/508) and [#325](https://github.com/zhizhun-tech/memberid/issues/325). |
+| Bulk changes to profile sources and review of sync problems | Pending in [#520](https://github.com/zhizhun-tech/memberid/issues/520) and [#521](https://github.com/zhizhun-tech/memberid/issues/521). |
+
 ## Departure detection
 
 **Implemented for current transports.** Keep periodic checks even when events are enabled. Events
@@ -294,6 +345,13 @@ A real interruption still matters. Revoking and restoring DingTalk
 authorization cannot revive an earlier login attempt. A Feishu departure
 followed by rehire invalidates the earlier proof. Rechecks do not extend
 proof deadlines or permit another use of a callback.
+
+**Known DingTalk limitation.** A new [Stream event](../internal/identity/dingtalk_events.go)
+or a [departure observed by polling](../internal/identity/dingtalk_reconcile.go)
+advances a revision for the entire source. [Sign-in and linking](../internal/identity/dingtalk_login.go)
+can reject a proof if that revision changed during verification, even when
+the change concerned another employee. This can interrupt a pending
+operation without ending other employees' established sessions.
 
 For diagnosis, compare the [callback stage and reason](authentication-events.md#troubleshooting-dingtalk-and-feishu-callbacks)
 with [DingTalk](dingtalk.md#periodic-reconciliation) or
