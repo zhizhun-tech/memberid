@@ -106,6 +106,15 @@ func (state LifecycleState) current(binding string) bool {
 	return slices.ContainsFunc(state.Sources, func(source EmploymentSource) bool { return source.BindingID == binding && source.Current })
 }
 
+func (state LifecycleState) authoritySource() *EmploymentSource {
+	for i := range state.Sources {
+		if state.Sources[i].BindingID == state.Authority {
+			return &state.Sources[i]
+		}
+	}
+	return nil
+}
+
 func (state LifecycleState) validate(change LifecycleChange) error {
 	if change.Action != "correct" && (change.GroupIDs != nil || change.ClientIDs != nil || change.APIScopeReviews != nil) {
 		return ErrInvalid
@@ -122,7 +131,7 @@ func (state LifecycleState) validate(change LifecycleChange) error {
 		if change.Authority != "" || !state.Departed {
 			return ErrConflict
 		}
-		if state.Authority != "local" && !state.current(state.Authority) {
+		if source := state.authoritySource(); state.Authority != "local" && (source == nil || !source.Enabled) {
 			return ErrIneligible
 		}
 		if change.Action == "correct" {
@@ -162,7 +171,9 @@ func (s *ManagementService) ChangeLifecycle(ctx context.Context, p Principal, or
 	}
 	confirmation := input.Confirmation
 	input.Confirmation = ""
-	err := pgx.BeginFunc(ctx, s.store.pool, func(tx pgx.Tx) error {
+	var source *EmploymentSource
+	var verified func(pgx.Tx) error
+	change := func(tx pgx.Tx) error {
 		if err := managementLock(ctx, tx); err != nil {
 			return err
 		}
@@ -227,6 +238,15 @@ func (s *ManagementService) ChangeLifecycle(ctx context.Context, p Principal, or
 		if confirmation != result.Confirmation {
 			return ErrConflict
 		}
+		if input.Action != "assign" && before.Authority != "local" {
+			if verified == nil {
+				source = before.authoritySource()
+				return nil
+			}
+			if err := verified(tx); err != nil {
+				return err
+			}
+		}
 		if input.Action == "assign" {
 			var binding *BindingID
 			kind := "local"
@@ -268,7 +288,18 @@ func (s *ManagementService) ChangeLifecycle(ctx context.Context, p Principal, or
 		return managementEvent(ctx, tx, p, org, id, "member.lifecycle."+input.Action, map[string]any{"authority": input.Authority, "groupIds": input.GroupIDs, "clientIds": input.ClientIDs,
 			"apiScopes": restore, "skippedApiScopes": before.SkippedAPIScopes, "unselectedApiScopes": len(before.APIScopes) - len(restore),
 			"skippedGroups": before.SkippedGroups, "skippedApplications": before.SkippedApplications}, map[string]any{"authority": before.Authority, "departureId": before.DepartureID, "departed": before.Departed})
-	})
+	}
+	err := pgx.BeginFunc(ctx, s.store.pool, change)
+	if err != nil || source == nil {
+		return result, err
+	}
+	// Release all locks for provider I/O. Repeat authorization and the full
+	// review under the same lock order before consuming the observation.
+	verified, err = s.verifyReturn(ctx, org, id, *source)
+	if err != nil {
+		return result, err
+	}
+	err = pgx.BeginFunc(ctx, s.store.pool, change)
 	return result, err
 }
 

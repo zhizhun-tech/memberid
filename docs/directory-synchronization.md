@@ -18,20 +18,20 @@ implementation. Deployment and live provider verification are separate.
 | [Startup and periodic checks](#what-starts-a-check) | Start on election. Check all enabled sources, then wait 15 minutes. | Start on election. Check applications and up to 100 bindings across sources, then wait one minute. |
 | Persistent connection | [Stream](dingtalk.md#directory-event-streams) runs alongside polling. | Polling only today. WebSocket is accepted under [#515](https://github.com/zhizhun-tech/memberid/issues/515). |
 | HTTPS directory webhooks | Accepted under [#513](https://github.com/zhizhun-tech/memberid/issues/513). | Accepted under [#515](https://github.com/zhizhun-tech/memberid/issues/515). |
-| [Connection or reconnect](#how-dingtalk-events-interact-with-polling) | Request a fresh scan of that source. | No directory connection yet. |
-| Employee added or changed | Queue a check of matching bindings in memory. Saving pending checks across restarts is part of #513. | Periodic checks visit existing bindings. |
+| [Connection or reconnect](#how-dingtalk-events-interact-with-polling) | Scan that source for missed departures. Keep pending event targets. | No directory connection yet. |
+| Employee added or changed | Queue a check of matching bindings in memory. Saving pending checks across restarts is part of #513. | No event delivery yet. Use sign-in or administrator verification for a return. |
 | Confirmed departure | Commit the Stream receipt and restriction before acknowledging. Polling covers missed events. | Commit the restriction when a lookup confirms departure. |
+| [Return after confirmed departure](#detecting-a-return) | Stop polling. Check on a matching add or change, direct sign-in, administrator confirmation or explicit operator reconciliation. | Stop polling. Check on direct sign-in or administrator confirmation. |
 | [Delayed leave notification after a return](#conflicting-departure-evidence) | A late first delivery can still block a Member who has returned. A targeted check is accepted under #513. | No inbound events yet. The same decision applies to #515. |
 | Manual check in the Operator CLI | `dingtalk sync` checks authorization. `dingtalk reconcile` also checks membership. | No equivalent command. |
-| [Worker ownership and recovery](#operations-and-capacity) | One elected owner per database. Periodic checks cover lost queued work. | One independently elected owner per database. Attempt times survive restart. |
+| [Worker ownership and recovery](#operations-and-capacity) | One elected owner per database. Periodic checks cover missed departures. | One independently elected owner per database. Attempt times survive restart. |
 | [Background request spacing](#scheduling-and-provider-limits) | 100 ms per source, shared by polling and Stream recovery. | 80 ms per source. Oldest attempts across ready sources go first. |
 
 Both workers use per-source backoff and process up to ten bindings per
 turn, with up to four concurrent turns per provider. The [one-hour
 departure target](#measuring-the-one-hour-target) covers 1,000 eligible
 bindings per provider under healthy conditions. The [capacity results](#synthetic-recovery-results)
-use synthetic directories. For sizing, count `eligible + departureRechecks`.
-Checks for returning employees currently share the same polling capacity.
+use synthetic directories. For periodic checks, size each provider by `eligible`.
 
 ### Members and access
 
@@ -42,7 +42,7 @@ Checks for returning employees currently share the same polling capacity.
 | [Link an account](account-linking.md#verification-and-lifetime) | Verify the external identity and employment live. Linking preserves the existing Member and lifecycle authority. |
 | [Authoritative departure](member-lifecycle.md#departure-and-return) | Block all sign-in methods for the Member, retire affected access and remove assignments. |
 | [Secondary departure](member-lifecycle.md#outcomes) | Disable only the affected method and retire access that depends on it. |
-| [Verified return and correction](member-lifecycle.md#departure-and-return) | A fresh sign-in or a background check can confirm a return. Automatic reactivation is opt-in. Ordinary rehire does not restore prior assignments. Administrators can separately review a mistaken departure. |
+| [Verified return and correction](member-lifecycle.md#departure-and-return) | Require a fresh [check of the same binding](#detecting-a-return). Automatic reactivation is opt-in. Ordinary rehire does not restore prior assignments. Administrators can separately review a mistaken departure. |
 | [Inconclusive lookup without a trusted departure notice](member-lifecycle.md#time-and-detection) | Preserve the last confirmation. External authority requires positive evidence less than 72 hours old. |
 | [SSO, OIDC code redemption, refresh and SAML issuance](#what-a-request-checks) | Check current local eligibility. These operations never query the directory or renew employment evidence. |
 | [Concurrent checks](#concurrent-checks) | Unchanged confirmations and changes to other employees preserve eligible sign-ins and links. |
@@ -130,6 +130,28 @@ cleanup. Departure from a secondary binding affects only its method and
 dependent access. MemberID cannot end an existing downstream session or
 recall a token validated offline.
 
+### Detecting a return
+
+**Implemented.** Once a lookup or trusted notice establishes departure, stop
+periodic checks of that binding, including after restart or reconnect.
+Keep checking other eligible bindings, including those with expired
+evidence or an inconclusive lookup. The one-hour target applies to
+departure. There is no deadline for discovering a return in the background.
+Former employees consume no periodic directory requests.
+
+A direct sign-in through that provider or a matching add or change event
+where supported triggers verification. A missed event can leave the
+binding marked departed until someone initiates a check. An administrator
+can [preview a rehire or correction](member-lifecycle.md#administration)
+without a prior positive lookup. Confirmation checks the authoritative
+binding live. No prior sign-in or full scan is required. Operators can
+also explicitly reconcile a DingTalk source.
+
+Resume polling on positive employment evidence committed for that binding.
+Only the [return policy](member-lifecycle.md#departure-and-return) can
+lift the Member's departure block. If verification fails or remains
+inconclusive, keep the restriction and retry on the next explicit trigger.
+
 ### Measuring the one-hour target
 
 **Implemented and [tested with synthetic directories](#synthetic-recovery-results)** in [#516](https://github.com/zhizhun-tech/memberid/issues/516).
@@ -213,6 +235,14 @@ departure transaction, the change remained unapplied until another check.
 | Authenticated SAML response | Service provider → organization → session → request → current Member evidence. Check time limits again before signing. |
 | Account linking or ending a sign-in | Organization → session(s) in ID order → link request or affected grant(s). External linking takes the organization's write lock up front because admission needs it. |
 | Directory departure | Existing management coordination → organization → affected identity and employment rows → sessions → grants → pending authentication requests → account link requests |
+| Administrator rehire or correction | Existing management coordination → organization → Member → employment evidence and selected assignments on commit. Release all locks before contacting the provider. |
+
+For an external return, check authorization and the submitted confirmation
+before the lookup. Repeat the review in a new transaction after the lookup.
+Verify that the identity, authority and employment evidence still match and
+that the observation is less than one minute old. Record it in the same
+transaction as the reviewed return. A concurrent change can require a new
+preview. A preview alone never calls the provider.
 
 Issuance takes `FOR SHARE` on the selected organization. Departure takes
 `FOR UPDATE` on that row before retiring access. These modes exclude
@@ -305,7 +335,7 @@ adapter is enabled.
 | Trigger | DingTalk | Feishu |
 | --- | --- | --- |
 | Startup and periodic work | One [elected worker](../internal/identity/dingtalk_worker.go) starts a pass on taking ownership. It visits enabled sources in enabled organizations, then waits **15 minutes** after the pass finishes. | One independently elected worker starts a [batch](../internal/identity/feishu_membership.go) on taking ownership and waits **1 minute** after each batch finishes. |
-| Scope of one pass or batch | For each source, [check authorization](../internal/identity/dingtalk_reconcile.go), then visit admitted identities with active bindings if authorized. Each page covers up to ten bindings. | Check all enabled applications in enabled organizations, then visit **at most 100 bindings total** across eligible sources. Within each source, untried bindings precede the oldest attempts. Attempt times persist across restarts. |
+| Scope of one pass or batch | For each source, [check authorization](../internal/identity/dingtalk_reconcile.go), then visit active bindings without confirmed departures if authorized. Each page covers up to ten bindings. | Check all enabled applications in enabled organizations, then visit **at most 100 bindings total** without confirmed departures across eligible sources. Within each source, untried bindings precede the oldest attempts. Attempt times persist across restarts. |
 | Directory changes | An outbound [Stream connection](dingtalk.md#directory-event-streams) per enabled, authorized source receives additions, changes and departures. Periodic passes continue. | Polling only. The interactive sign-in callback does not receive directory events. |
 | Manual checks | The [Operator CLI](../internal/operatorcli/dingtalk.go) runs `dingtalk sync` for application authorization or `dingtalk reconcile` for authorization and membership on the selected source. | The periodic worker checks authorization and membership. There is no corresponding Feishu operator command. |
 | Sign-in or linking | Verify the DingTalk identity and corporate membership before admission. | Verify the configured tenant, application-scoped identity and employment before admission. |
@@ -327,12 +357,14 @@ alongside the periodic loop. The two paths can overlap even with a single
 replica.
 
 1. **Whenever the stream connects or reconnects**, the worker requests a
-   fresh check of that source. A disconnect alone establishes neither
+   scan for missed departures on that source. A disconnect alone establishes neither
    application revocation nor employee departure.
 2. **Adding or changing an employee** requests a check of the matching
    bindings only. Repeated requests merge in memory. A change received
-   during a lookup schedules another check. Reconnects and bursts exceeding
-   1,000 distinct pending bindings request one paginated source scan.
+   during a lookup schedules another check. Reconnect scans include these
+   targets even if they have departed. If more than 1,000 distinct bindings
+   are pending, one paginated scan includes all active bindings on that
+   source, since the bounded queue no longer identifies individual targets.
    The worker waits ten seconds after each event-triggered pass.
    The event alone cannot create or reactivate a Member.
 3. **On departure** (`user_leave_org`), MemberID commits the
@@ -345,8 +377,8 @@ event cannot apply a departure twice. For a known employee, provider
 timestamps order events, with departure winning a tie. They do not order
 events against local lookups. A delayed first delivery can therefore
 block a Member after a verified return. The [targeted check for conflicting
-evidence](#conflicting-departure-evidence) is pending. Periodic checks also cover missed
-notifications and work lost on restart. An operator can review the
+evidence](#conflicting-departure-evidence) is pending. Periodic checks cover missed
+departures. A restart can lose a queued return check. An operator can review the
 [return and correction options](member-lifecycle.md#departure-and-return).
 
 ### What a request checks
@@ -470,8 +502,8 @@ come last. If a full selection loses slots to backoff, fill those slots
 once from other sources. Keep the 100-check ceiling and never retry the
 throttled source in that batch. An inconclusive lookup advances attempt
 ordering. Only a positive employment result renews the evidence. With
-stable, healthy sources and advancing attempt timestamps, every binding gets a turn in
-`ceil(N/100)` batches, including bindings checked for a possible return.
+stable, healthy sources and advancing attempt timestamps, every eligible binding gets a turn in
+`ceil(N/100)` batches.
 Giving each source the same share of every batch used to spend 90 of
 100 slots on nine small sources with 11 bindings each while a source
 with 901 bindings could advance only ten at a time.
@@ -519,8 +551,7 @@ during a long pass. Inspect both providers independently.
   Feishu batch under this owner. It is absent until the first success.
   Investigate missing reports or `Directory coverage unavailable`.
 - `eligible` counts active bindings on available sources, excluding known
-  departures. Add `departureRechecks` for the total polling workload on
-  available sources. These bindings still need checks for possible returns.
+  departures. `departedBindings` counts the bindings excluded for that reason.
   `backlog` sums `overOneHour` and `neverChecked` for eligible bindings.
   `oldestCheckSeconds` measures the oldest successful check among these
   bindings. A failed attempt cannot advance it. A recent batch timestamp

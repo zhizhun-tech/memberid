@@ -100,7 +100,11 @@ func TestLifecycleConflictingSources(t *testing.T) {
 					}
 				} else {
 					fs.membershipDeparted.Store(left)
-					if _, err := f.service.feishu.ReconcileMemberships(ctx); err != nil {
+					if !left {
+						if err := verifyFeishuReturn(t, f, f.service.feishu, id); err != nil {
+							t.Fatal(err)
+						}
+					} else if _, err := f.service.feishu.ReconcileMemberships(ctx); err != nil {
 						t.Fatal(err)
 					}
 				}

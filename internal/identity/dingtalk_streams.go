@@ -117,34 +117,29 @@ func (directory *DingTalkDirectory) streamApplications(ctx context.Context) ([]D
 // records another request, even for the same binding. A reconnect or an
 // overflowing burst needs one paginated recovery of this source.
 type streamRequests struct {
-	progress *directoryProgress
-	mu       sync.Mutex
-	ready    chan struct{}
-	full     bool
-	bindings map[string]struct{}
+	progress      *directoryProgress
+	mu            sync.Mutex
+	ready         chan struct{}
+	gap, overflow bool
+	bindings      map[string]struct{}
 }
 
 func (r *streamRequests) request(bindings []string, gap bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.progress != nil && !r.full && len(r.bindings) == 0 && (gap || len(bindings) > 0) {
+	if r.progress != nil && !r.gap && !r.overflow && len(r.bindings) == 0 && (gap || len(bindings) > 0) {
 		r.progress.pending.Add(1)
 	}
-	if gap {
-		r.full = true
-		r.bindings = nil
-	}
-	if !r.full {
-		if len(bindings) == 0 {
-			return
-		}
+	// A reconnect alone skips departed bindings. Keep explicit return targets.
+	r.gap = r.gap || gap
+	if !r.overflow && len(bindings) > 0 {
 		if r.bindings == nil {
 			r.bindings = make(map[string]struct{})
 		}
 		for _, binding := range bindings {
 			r.bindings[binding] = struct{}{}
 			if len(r.bindings) > 1000 {
-				r.full = true
+				r.overflow = true
 				r.bindings = nil
 				break
 			}
@@ -156,16 +151,17 @@ func (r *streamRequests) request(bindings []string, gap bool) {
 	}
 }
 
-func (r *streamRequests) take() ([]string, bool) {
+func (r *streamRequests) take() (targets []string, gap, overflow bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	full, bindings := r.full, r.bindings
-	if r.progress != nil && (full || len(bindings) > 0) {
+	gap, overflow = r.gap, r.overflow
+	targets = slices.Collect(maps.Keys(r.bindings))
+	if r.progress != nil && (gap || overflow || len(targets) > 0) {
 		r.progress.pending.Add(-1)
 	}
-	r.full = false
+	r.gap, r.overflow = false, false
 	r.bindings = nil
-	return slices.Collect(maps.Keys(bindings)), full
+	return targets, gap, overflow
 }
 
 func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, provider dingTalkStreamProvider, app DingTalkApplication, retry time.Duration, report func(SynchronizationReport)) {
@@ -236,11 +232,11 @@ func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, pr
 		case <-finished:
 			return
 		case <-pending.ready:
-			targets, full := pending.take()
-			if !full && len(targets) == 0 {
+			targets, gap, overflow := pending.take()
+			if !gap && !overflow && len(targets) == 0 {
 				continue
 			}
-			scan := dingTalkScan{organization: app.OrganizationID, provider: app.ProviderID, targets: targets, stream: true}
+			scan := dingTalkScan{organization: app.OrganizationID, provider: app.ProviderID, targets: targets, stream: true, gap: gap, includeDeparted: overflow}
 			for directory.nextPage(work, &scan) {
 			}
 			var pass dingTalkPass

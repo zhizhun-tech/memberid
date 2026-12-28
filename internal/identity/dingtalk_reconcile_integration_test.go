@@ -11,6 +11,11 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
 )
 
+type testDingTalkChecks struct {
+	DingTalkAuthorizationChecker
+	DingTalkDirectoryProvider
+}
+
 func reconciliationFixture(t *testing.T) (*Store, *DingTalkApplications, *DingTalkDirectory, *DingTalkVerifier, DingTalkApplication, Member) {
 	t.Helper()
 	store, apps, verifier, app := verifierFixture(t)
@@ -28,6 +33,7 @@ func reconciliationFixture(t *testing.T) (*Store, *DingTalkApplications, *DingTa
 	if err != nil {
 		t.Fatal(err)
 	}
+	apps.checker = testDingTalkChecks{apps.checker, directory.provider}
 	return store, apps, directory, verifier, app, members[0]
 }
 

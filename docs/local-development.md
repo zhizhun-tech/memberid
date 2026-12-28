@@ -39,7 +39,7 @@ a credential, confirm a departure or establish a login.
 
 Use the injected providers in `TestPortalProviders`, `TestProvidersV1`,
 `TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks` and
-`TestFeishuMembershipWorkerRecoversOnRestart` for successful provider
+`TestFeishuMembershipWorkerPreservesDepartureOnRestart` for successful provider
 flows. A verifier used to seed a database does not run in the separate
 service processes. Do not use this switch in a deployed installation.
 Running the programs directly without it retains normal provider behavior.

@@ -99,6 +99,9 @@ the application publisher.
   can look up an existing factor by ID, bind it or revoke a binding.
 - **在职管理** shows the source of employment status. Another administrator
   can preview and confirm a [change](member-lifecycle.md#administration).
+  With an enabled external authority you can preview **重新入职** or
+  **纠正误判** even when the source still shows **离职**. Confirmation checks
+  that employee with the authority. A failed check keeps the restriction.
   Rehiring restores no previous assignments. A correction restores only
   selected entries. Check the resulting admission list and manual block.
 - **登录诊断** explains current sign-in conditions and admission for each

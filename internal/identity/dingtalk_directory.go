@@ -31,6 +31,7 @@ func NewDingTalkDirectory(applications *DingTalkApplications, provider DingTalkD
 type directorySnapshot struct {
 	directoryEligibility
 	employmentRevision, authorizationRevision int64
+	departed                                  bool
 }
 
 // A background result can only apply to the same identity and uninterrupted eligibility.
@@ -42,7 +43,7 @@ type directoryEligibility struct {
 
 func readDirectorySnapshot(ctx context.Context, database queryer, organizationID, memberID string) (directorySnapshot, error) {
 	var value directorySnapshot
-	err := database.QueryRow(ctx, `SELECT coalesce(b.employment_revision,0),o.lifecycle_revision,m.eligibility_revision,
+	err := database.QueryRow(ctx, `SELECT coalesce(b.employment_revision,0),coalesce(b.employment_departed,false),o.lifecycle_revision,m.eligibility_revision,
  COALESCE(a.revision,0),COALESCE(a.authorization_revision,0),COALESCE(a.last_revocation_revision,0),COALESCE(CASE WHEN a.enabled THEN a.authorization_status ELSE 'disabled' END,''),COALESCE(a.provider_id::text,''),
  COALESCE(b.id::text,''),f.id,COALESCE(f.provider_id::text,''),COALESCE(f.status,''),COALESCE(i.union_id,''),COALESCE(i.external_member_id,''),coalesce(m.authority_binding_id=b.id,false),m.manual_block,m.external_departure
  FROM members m JOIN organizations o ON o.id=m.organization_id
@@ -51,7 +52,7 @@ func readDirectorySnapshot(ctx context.Context, database queryer, organizationID
  LEFT JOIN dingtalk_applications a ON a.organization_id=o.id AND a.provider_id=f.provider_id
  LEFT JOIN dingtalk_identities i ON i.member_id=m.id AND i.organization_id=o.id AND i.provider_id=a.provider_id
  WHERE m.id=$1 AND o.id=$2 AND o.status='enabled'`, ParseKey[Member](memberID), ParseKey[Organization](organizationID)).Scan(
-		&value.employmentRevision, &value.organizationRevision, &value.memberRevision, &value.applicationRevision, &value.authorizationRevision, &value.lastRevocationRevision, &value.authorizationStatus, &value.providerID,
+		&value.employmentRevision, &value.departed, &value.organizationRevision, &value.memberRevision, &value.applicationRevision, &value.authorizationRevision, &value.lastRevocationRevision, &value.authorizationStatus, &value.providerID,
 		&value.bindingID, ScanOptionalKey[Factor](&value.factorID), &value.factorProviderID, &value.factorStatus, &value.unionID, &value.employeeID, &value.authoritative, &value.manualBlocked, &value.externalDeparture)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return value, ErrIneligible

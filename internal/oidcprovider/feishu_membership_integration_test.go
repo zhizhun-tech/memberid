@@ -74,8 +74,18 @@ func assertFeishuDeparture(t *testing.T, f *fixture, want bool) {
 	}
 }
 
+func verifyFeishuReturn(t *testing.T, f *fixture, apps *identity.FeishuApplications, providerID string) error {
+	t.Helper()
+	_, login, err := apps.LoginSource(t.Context(), f.member.OrganizationID, providerID)
+	if err != nil {
+		return err
+	}
+	_, err = apps.Verify(t.Context(), login, f.server.URL+feishuCallbackPath, "synthetic-code", config.RandomSecret())
+	return err
+}
+
 func TestFeishuDepartureBlocksSharedOIDCAndSAML(t *testing.T) {
-	f, provider, _ := admittedFeishuFixture(t)
+	f, provider, id := admittedFeishuFixture(t)
 	sp := enableSAML(t, f)
 	login, verifier := f.loginPage(exampleClientID, "openid offline_access")
 	response := f.exchange(exampleClientID, f.complete(login, f.member.ID), verifier)
@@ -109,14 +119,17 @@ func TestFeishuDepartureBlocksSharedOIDCAndSAML(t *testing.T) {
 		t.Fatal(err)
 	}
 	provider.membershipError = feishu.ErrUnavailable
-	if _, err := restarted.ReconcileMemberships(t.Context()); !errors.Is(err, identity.ErrFeishuReconciliationIncomplete) {
+	if result, err := restarted.ReconcileMemberships(t.Context()); err != nil || result.Checked != 0 {
+		t.Fatal("restart polled a departed binding", result, err)
+	}
+	if err := verifyFeishuReturn(t, f, restarted, id); !errors.Is(err, identity.ErrProviderUnavailable) {
 		t.Fatal(err)
 	}
 	assertFeishuDeparture(t, f, true)
 	provider.membershipError = nil
 	provider.membershipDeparted.Store(false)
-	if result, err := restarted.ReconcileMemberships(t.Context()); err != nil || result.Present != 1 {
-		t.Fatal(result, err)
+	if err := verifyFeishuReturn(t, f, restarted, id); err != nil {
+		t.Fatal(err)
 	}
 	assertFeishuDeparture(t, f, false)
 	// Recovery does not revive a grant rejected/revoked while departed.
@@ -263,11 +276,13 @@ func TestFeishuMembershipCallbackFailures(t *testing.T) {
 			case "departure and rehire":
 				provider.membershipBefore = func() {
 					provider.membershipBefore = nil
-					for _, departed := range []bool{true, false} {
-						provider.membershipDeparted.Store(departed)
-						if _, err := f.service.feishu.ReconcileMemberships(t.Context()); err != nil {
-							t.Error(err)
-						}
+					provider.membershipDeparted.Store(true)
+					if _, err := f.service.feishu.ReconcileMemberships(t.Context()); err != nil {
+						t.Error(err)
+					}
+					provider.membershipDeparted.Store(false)
+					if err := verifyFeishuReturn(t, f, f.service.feishu, id); err != nil {
+						t.Error(err)
 					}
 				}
 			}
@@ -334,7 +349,7 @@ func TestFeishuMembershipStaleObservationsCannotOverridePolicy(t *testing.T) {
 func TestFeishuReturningEmployeePreservesLocalRevocations(t *testing.T) {
 	for _, kind := range []string{"manual block", "binding revoked", "DingTalk departure"} {
 		t.Run(kind, func(t *testing.T) {
-			f, provider, _ := admittedFeishuFixture(t)
+			f, provider, id := admittedFeishuFixture(t)
 			provider.membershipDeparted.Store(true)
 			if _, err := f.service.feishu.ReconcileMemberships(t.Context()); err != nil {
 				t.Fatal(err)
@@ -352,14 +367,17 @@ func TestFeishuReturningEmployeePreservesLocalRevocations(t *testing.T) {
 				t.Fatal(err)
 			}
 			provider.membershipDeparted.Store(false)
-			if _, err := f.service.feishu.ReconcileMemberships(t.Context()); err != nil {
-				t.Fatal(err)
-			}
+			err := verifyFeishuReturn(t, f, f.service.feishu, id)
 			if kind == "binding revoked" {
+				if !errors.Is(err, identity.ErrStaleVerification) {
+					t.Fatal("expected verification to reject the revoked binding", err)
+				}
 				var status string
 				if err := f.store.Database().QueryRow(t.Context(), "SELECT status FROM member_auth_factor_bindings WHERE factor_type='feishu'").Scan(&status); err != nil || status != "revoked" {
 					t.Fatal("binding revived", err)
 				}
+			} else if err != nil {
+				t.Fatal(err)
 			} else {
 				member, err := f.store.Member(t.Context(), identity.ParseKey[identity.Organization](f.member.OrganizationID), identity.ParseKey[identity.Member](f.member.ID))
 				if err != nil || member.Status != "blocked" {
@@ -478,7 +496,7 @@ func TestFeishuSynchronizationWarningsAndRecovery(t *testing.T) {
 	assertFeishuDeparture(t, f, false)
 }
 
-func TestFeishuMembershipWorkerRecoversOnRestart(t *testing.T) {
+func TestFeishuMembershipWorkerPreservesDepartureOnRestart(t *testing.T) {
 	f, provider, _ := admittedFeishuFixture(t)
 	provider.membershipDeparted.Store(true)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -496,12 +514,12 @@ func TestFeishuMembershipWorkerRecoversOnRestart(t *testing.T) {
 	provider.membershipDeparted.Store(false)
 	ctx, cancel = context.WithCancel(t.Context())
 	restarted.RunSynchronization(ctx, func(result identity.SynchronizationReport) {
-		if len(result.Failures) != 0 || result.Present != 1 {
+		if len(result.Failures) != 0 || result.Checked != 0 {
 			t.Error(result)
 		}
 		cancel()
 	})
-	assertFeishuDeparture(t, f, false)
+	assertFeishuDeparture(t, f, true)
 }
 
 func TestFeishuDepartureDuringFinalIssuance(t *testing.T) {
@@ -617,9 +635,13 @@ func TestFeishuDepartureEvidenceRemainsIndependentAcrossApplications(t *testing.
 	if _, err := f.service.feishu.ReconcileMemberships(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	assertFeishuDeparture(t, f, true)
+	if err := verifyFeishuReturn(t, f, f.service.feishu, first); err != nil {
+		t.Fatal(err)
+	}
 	assertFeishuDeparture(t, f, false)
 	departed["cli_second"] = false
-	if _, err := f.service.feishu.ReconcileMemberships(t.Context()); err != nil {
+	if err := verifyFeishuReturn(t, f, f.service.feishu, second.ID); err != nil {
 		t.Fatal(err)
 	}
 	assertFeishuDeparture(t, f, false)
