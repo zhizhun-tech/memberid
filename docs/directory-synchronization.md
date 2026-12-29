@@ -57,6 +57,9 @@ use synthetic directories. For periodic checks, size each provider by `eligible`
 | [Concurrent checks](#concurrent-checks) | Unchanged confirmations and changes to other employees preserve eligible sign-ins and links. |
 | [Issuance concurrent with departure](#transaction-lock-order) | A committed departure prevents affected issuance. If issuance commits first, departure retires the dependent access. [Offline access](#access-after-departure) can outlast the change. |
 
+**Accepted, pending implementation.** The [simplified return workflow](member-lifecycle.md#simplifying-departure-and-return)
+will replace separate rehire and correction actions.
+
 ### Employee profile fields
 
 | Capability | Status for both providers |
@@ -72,21 +75,15 @@ to the employee on the matching source, regardless of how events arrive.
 
 1. **Treat employment changes as real.** Process a hire, departure or
    return the same way whether it was intentional or an administrative
-   mistake. Even a short absence can be real. An administrator can
-   [correct a mistake](member-lifecycle.md#departure-and-return) after
-   verification. An invitation or an add event alone cannot establish
-   employment or reactivate a Member.
-2. **Access after rehire depends on what MemberID observed.** MemberID
-   guarantees neither retention nor removal of prior assignments across
-   a rehire. If it processes an authoritative departure, it removes group
-   memberships, direct access assignments and management roles. Ordinary
-   rehire restores none of them. If a departure and return both occur
-   between checks and MemberID sees only continued employment, those
-   assignments can remain. Administrators should review access on return.
-   A return never revives a revoked grant, binding or session. Follow the
-   [design principles](../AGENTS.md#design-principles) and use the simplest
-   safe implementation. There is no need to reconstruct every period of
-   employment.
+   mistake. Even a short absence can be real. An invitation or an add
+   event alone cannot establish employment or reactivate a Member.
+2. **Review access on return.** MemberID guarantees neither retention nor
+   removal of prior assignments across a rehire. Administrators should
+   review group memberships, application access, API scope eligibility
+   and administrator roles. A return never revives a revoked binding,
+   session, grant or token. Choose the [simplest safe design](../AGENTS.md#design-principles).
+   There is no need to reconstruct every period of employment or add
+   special handling solely to preserve or remove past assignments.
 3. **Resolve a conflict with a fresh check of the affected employee.**
    When a trusted departure notice conflicts with verified employment,
    follow a definitive result for that binding. If the check cannot
