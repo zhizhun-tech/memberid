@@ -42,6 +42,12 @@ account even after MemberID has removed its own assignments.
 Administrators should [review access on return](directory-synchronization.md#employment-changes-and-access).
 They cannot assume that previous assignments will survive or disappear.
 
+**Accepted, pending implementation.** [Choosing a Member on return](directory-synchronization.md#choosing-a-member-on-return)
+will let an organization administrator manage a departed Member's DingTalk
+or Feishu bindings and change the lifecycle authority before reactivation.
+Today the [management service](../internal/identity/lifecycle_management.go#L118-L130)
+rejects an authority change while the Member is departed.
+
 ### Current behavior
 
 If a departure and return both happen between checks and MemberID observes
