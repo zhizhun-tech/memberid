@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/zhizhun-tech/memberid/internal/contracts"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
@@ -34,7 +35,12 @@ type scimError struct {
 
 func (e *scimError) Error() string { return http.StatusText(e.status) }
 
-type scimReader func(*http.Request, pgx.Tx, identity.SCIMAccess, []byte) (any, error)
+type scimPayload struct {
+	data    []byte
+	nameIDs []pgtype.UUID
+}
+
+type scimReader func(*http.Request, pgx.Tx, identity.SCIMAccess, scimPayload) (any, error)
 
 // Register the exact same business routes on the issuer and the contract checker.
 func (s *Service) registerSCIM(mux interface {
@@ -43,6 +49,7 @@ func (s *Service) registerSCIM(mux interface {
 	register := func(pattern, operation, scope string, read scimReader) {
 		mux.Handle(pattern, s.scimHandler(operation, scope, read))
 	}
+	register("POST /scim/v2/DisplayNameLookup", "lookupDisplayNames", identity.SCIMNameLookup, s.scimDisplayNames)
 	register("GET /scim/v2/Users/{id}", "getUser", identity.SCIMMemberLookup, s.scimUser)
 	register("GET /scim/v2/Users", "listUsers", identity.SCIMMemberRead, s.scimUsers)
 	register("POST /scim/v2/Users/.search", "searchUsers", identity.SCIMMemberRead, s.scimUsers)
@@ -108,7 +115,19 @@ func (s *Service) scimHandler(operation, scope string, read scimReader) http.Han
 			if scope != "" && !access.Allows(scope) {
 				return identity.ErrForbidden
 			}
-			if retry := s.scimLimits.take(s.now(), access, operation); retry > 0 {
+			payload := scimPayload{data: data}
+			cost := 1
+			if operation == "lookupDisplayNames" {
+				if inputErr != nil {
+					return inputErr
+				}
+				payload.nameIDs = parseDisplayNameIDs(data)
+				if len(payload.nameIDs) == 0 || r.URL.RawQuery != "" {
+					return &scimError{400, "invalidSyntax"}
+				}
+				cost = len(payload.nameIDs)
+			}
+			if retry := s.scimLimits.take(s.now(), access, operation, cost); retry > 0 {
 				w.Header().Set("Retry-After", strconv.Itoa(retry))
 				return &scimError{429, ""}
 			}
@@ -116,7 +135,7 @@ func (s *Service) scimHandler(operation, scope string, read scimReader) http.Han
 				return inputErr
 			}
 			var err error
-			result, err = read(r, tx, access, data)
+			result, err = read(r, tx, access, payload)
 			return err
 		})
 		// Send the projection only after the entire read transaction succeeded.
@@ -181,7 +200,7 @@ type scimBudget struct {
 	organizations, clients map[string]int
 }
 
-func (l *scimLimits) take(now time.Time, caller identity.SCIMAccess, operation string) int {
+func (l *scimLimits) take(now time.Time, caller identity.SCIMAccess, operation string, cost int) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !now.Before(l.reset) {
@@ -190,20 +209,20 @@ func (l *scimLimits) take(now time.Time, caller identity.SCIMAccess, operation s
 	}
 	budget, limit := &l.discovery, 60
 	switch operation {
-	case "getUser", "getDirectoryGroup", "getEnrolledOrganization":
+	case "getUser", "getDirectoryGroup", "getEnrolledOrganization", "lookupDisplayNames":
 		budget, limit = &l.lookups, 300
 	case "listUsers", "searchUsers", "listDirectoryGroups", "searchDirectoryGroups", "listEnrolledOrganizations", "searchEnrolledOrganizations":
 		budget = &l.collections
 	}
-	if budget.total >= 100*limit || budget.organizations[caller.OrganizationID] >= 5*limit || budget.clients[caller.ClientID] >= limit {
+	if budget.total+cost > 100*limit || budget.organizations[caller.OrganizationID]+cost > 5*limit || budget.clients[caller.ClientID]+cost > limit {
 		return int((l.reset.Sub(now) + time.Second - 1) / time.Second)
 	}
 	if budget.total == 0 {
 		budget.organizations = make(map[string]int)
 		budget.clients = make(map[string]int)
 	}
-	budget.total++
-	budget.organizations[caller.OrganizationID]++
-	budget.clients[caller.ClientID]++
+	budget.total += cost
+	budget.organizations[caller.OrganizationID] += cost
+	budget.clients[caller.ClientID] += cost
 	return 0
 }

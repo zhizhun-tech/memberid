@@ -69,6 +69,10 @@ func removeEnrollments(ctx context.Context, tx pgx.Tx, client, org, except strin
  DELETE FROM oidc_application_enablements WHERE client_id=$1
  AND ($2::uuid IS NULL OR organization_id=$2) AND ($3::uuid IS NULL OR organization_id<>$3)
  RETURNING organization_id
+), directory_tokens AS (
+ DELETE FROM management_application_tokens t USING management_application_identities i
+ WHERE t.identity_id=i.id AND t.scim_scopes IS NOT NULL AND i.client_id=$1
+ AND i.organization_id IN (SELECT organization_id FROM removed)
 ), email_closed AS (
  UPDATE oauth_personal_consents SET withdrawn_order=nextval('authentication_order')
  WHERE client_id=$1 AND permission=$4 AND withdrawn_order IS NULL

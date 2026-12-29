@@ -3,10 +3,40 @@
   "info": {
     "title": "MemberID SCIM",
     "version": "2.0.0",
-    "description": "Read-only issuer directory. All discovery and resource operations require an organization-bound OAuth access token for this exact issuer's /scim/v2 resource. User collections require full Member read. Group reads require separate authorization and expose only selected groups. EnrolledOrganizations requires the application owner grant and returns only this client's owner and current enrollments. Projections omit login state, contacts and memberships."
+    "description": "Read-only issuer directory. All operations require an organization-bound OAuth access token for this exact issuer's /scim/v2 resource. DisplayNameLookup resolves known IDs under an explicit scope. User collections require full Member read. Group reads require separate authorization and expose only selected groups. EnrolledOrganizations requires the application owner grant and returns only this client's owner and current enrollments. Projections omit login state, contacts and memberships."
   },
   "security": [{"directoryBearer": []}],
   "paths": {
+    "/scim/v2/DisplayNameLookup": {
+      "post": {
+        "operationId": "lookupDisplayNames",
+        "summary": "Resolve current display names for known IDs",
+        "description": "MemberID extension. Requires memberid.names.lookup. Organization names are visible across organizations. Application registrations require current enrollment in the token organization, including ownership. Member and Group names require their existing directory permissions and visibility there. Application Identities and Service Accounts must belong to the calling application's owner. No query parameters. The 16 KiB input limit applies.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/scim+json": {"schema": {"$ref": "#/components/schemas/DisplayNameLookupRequest"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "One current label per distinct visible ID in any order. Unresolved IDs are omitted. An empty items array is a successful result.",
+            "headers": {
+              "Cache-Control": {"required": true, "schema": {"type": "string", "enum": ["no-store"]}},
+              "X-Request-ID": {"required": true, "schema": {"type": "string", "format": "uuid"}}
+            },
+            "content": {"application/scim+json": {"schema": {"$ref": "#/components/schemas/DisplayNameLookupResponse"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "413": {"$ref": "#/components/responses/Error"},
+          "414": {"$ref": "#/components/responses/Error"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "429": {"$ref": "#/components/responses/Throttled"},
+          "503": {"$ref": "#/components/responses/Error"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/scim/v2/ServiceProviderConfig": {
       "get": {
         "operationId": "getServiceProviderConfig",
@@ -436,6 +466,39 @@
       }
     },
     "schemas": {
+      "ResourceID": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+      "DisplayNameLookupRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemas", "ids"],
+        "properties": {
+          "schemas": {
+            "type": "array", "minItems": 1, "maxItems": 1,
+            "items": {"type": "string", "enum": ["https://github.com/zhizhun-tech/memberid#DisplayNameLookupRequest-2.0"]}
+          },
+          "ids": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"$ref": "#/components/schemas/ResourceID"}}
+        }
+      },
+      "DisplayNameLookupResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemas", "items"],
+        "properties": {
+          "schemas": {
+            "type": "array", "minItems": 1, "maxItems": 1,
+            "items": {"type": "string", "enum": ["https://github.com/zhizhun-tech/memberid#DisplayNameLookupResponse-2.0"]}
+          },
+          "items": {
+            "type": "array", "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "displayName"],
+              "properties": {"id": {"$ref": "#/components/schemas/ResourceID"}, "displayName": {"type": "string", "minLength": 1}}
+            }
+          }
+        }
+      },
       "MemberID": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
       "User": {
         "type": "object",

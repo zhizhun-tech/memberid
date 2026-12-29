@@ -54,8 +54,8 @@ func (s *Service) projected(typ scimType, id, displayName string, q scimQuery) s
 	return item
 }
 
-func (s *Service) scimUser(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, data []byte) (any, error) {
-	q, invalid := parseSCIMQuery(r, data, scimUserSchema, false)
+func (s *Service) scimUser(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, body scimPayload) (any, error) {
+	q, invalid := parseSCIMQuery(r, body.data, scimUserSchema, false)
 	if invalid != nil {
 		return nil, invalid
 	}
@@ -66,8 +66,8 @@ func (s *Service) scimUser(r *http.Request, tx pgx.Tx, access identity.SCIMAcces
 	return s.projected(scimUserType, m.MemberID, m.DisplayName, q), nil
 }
 
-func (s *Service) scimUsers(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, data []byte) (any, error) {
-	q, invalid := parseSCIMQuery(r, data, scimUserSchema, true)
+func (s *Service) scimUsers(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, body scimPayload) (any, error) {
+	q, invalid := parseSCIMQuery(r, body.data, scimUserSchema, true)
 	if invalid != nil {
 		return nil, invalid
 	}
@@ -86,8 +86,8 @@ func (s *Service) scimUsers(r *http.Request, tx pgx.Tx, access identity.SCIMAcce
 	return scimList(q.start, total, items), nil
 }
 
-func (s *Service) scimGroup(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, data []byte) (any, error) {
-	q, invalid := parseSCIMQuery(r, data, scimGroupSchema, false)
+func (s *Service) scimGroup(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, body scimPayload) (any, error) {
+	q, invalid := parseSCIMQuery(r, body.data, scimGroupSchema, false)
 	if invalid != nil {
 		return nil, invalid
 	}
@@ -98,8 +98,8 @@ func (s *Service) scimGroup(r *http.Request, tx pgx.Tx, access identity.SCIMAcce
 	return s.projected(scimGroupType, g.ID, g.DisplayName, q), nil
 }
 
-func (s *Service) scimGroups(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, data []byte) (any, error) {
-	q, invalid := parseSCIMQuery(r, data, scimGroupSchema, true)
+func (s *Service) scimGroups(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, body scimPayload) (any, error) {
+	q, invalid := parseSCIMQuery(r, body.data, scimGroupSchema, true)
 	if invalid != nil {
 		return nil, invalid
 	}
@@ -126,8 +126,8 @@ func (s *Service) projectedEnrollment(org identity.EnrolledOrganization, q scimQ
 	return item
 }
 
-func (s *Service) scimEnrolledOrganization(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, data []byte) (any, error) {
-	q, invalid := parseSCIMQuery(r, data, scimEnrollmentSchema, false)
+func (s *Service) scimEnrolledOrganization(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, body scimPayload) (any, error) {
+	q, invalid := parseSCIMQuery(r, body.data, scimEnrollmentSchema, false)
 	if invalid != nil {
 		return nil, invalid
 	}
@@ -138,8 +138,8 @@ func (s *Service) scimEnrolledOrganization(r *http.Request, tx pgx.Tx, access id
 	return s.projectedEnrollment(org, q), nil
 }
 
-func (s *Service) scimEnrolledOrganizations(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, data []byte) (any, error) {
-	q, invalid := parseSCIMQuery(r, data, scimEnrollmentSchema, true)
+func (s *Service) scimEnrolledOrganizations(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, body scimPayload) (any, error) {
+	q, invalid := parseSCIMQuery(r, body.data, scimEnrollmentSchema, true)
 	if invalid != nil {
 		return nil, invalid
 	}
@@ -160,7 +160,7 @@ func (s *Service) scimEnrolledOrganizations(r *http.Request, tx pgx.Tx, access i
 
 const scimCore = "urn:ietf:params:scim:schemas:core:2.0:"
 
-func (s *Service) scimDiscovery(r *http.Request, _ pgx.Tx, _ identity.SCIMAccess, _ []byte) (any, error) {
+func (s *Service) scimDiscovery(r *http.Request, _ pgx.Tx, _ identity.SCIMAccess, _ scimPayload) (any, error) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		return nil, &scimError{400, "invalidSyntax"}

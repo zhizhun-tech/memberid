@@ -29,6 +29,69 @@ Discovery ignores paging and sorting parameters. A filter on discovery
 returns 403. The server does not offer cross-resource searches, bulk
 operations, writes, password management, sorting or entity tags.
 
+## Display name lookup
+
+Use the MemberID extension `POST /scim/v2/DisplayNameLookup` for known IDs
+on an audit page. Request [a directory token](oidc.md#directory-application-access-tokens)
+with `memberid.names.lookup`. For names alone, select the organization that
+registered the calling application. No management or directory grant is
+needed. To include Members or groups, select the organization being read
+and request the corresponding approved scopes in the same token.
+
+| Input ID | When a name is available |
+| --- | --- |
+| Organization | Across organizations, including those that never enrolled the caller. No relationship is returned. |
+| OIDC application registration | The token organization owns or currently enrolls the application. Availability for enrollment alone is insufficient. Blocking sign-in or pausing the target preserves the name. Withdrawal ends external visibility on the next request. |
+| Member | The token organization contains the Member and the token still allows [User lookup](#user-reads). |
+| Group | The token has [Group read](#group-reads) and the token organization currently selects the group for this caller. |
+| Application Identity | The subject belongs to the calling application's owner. Its own subject ID maps to the associated application's name. |
+| Service Account | The subject belongs to the calling application's owner. Use the account ID and its own name. A direct client ID or host ID cannot stand in for the account. |
+
+For example, a publisher's backend can request the token for a customer that
+granted Member lookup. It sees applications enrolled by that customer and
+the customer's Members. Only the publisher's local service subjects are visible.
+
+```http
+POST /scim/v2/DisplayNameLookup HTTP/1.1
+Host: id.example.test
+Authorization: Bearer <directory-access-token>
+Content-Type: application/scim+json
+Accept: application/scim+json
+
+{
+  "schemas": ["https://github.com/zhizhun-tech/memberid#DisplayNameLookupRequest-2.0"],
+  "ids": [
+    "11111111-1111-4111-8111-111111111111",
+    "22222222-2222-4222-8222-222222222222",
+    "33333333-3333-4333-8333-333333333333"
+  ]
+}
+```
+
+With just the name scope, an organization and an enrolled application
+resolve. The third ID, a Member, is omitted.
+
+```json
+{
+  "schemas": ["https://github.com/zhizhun-tech/memberid#DisplayNameLookupResponse-2.0"],
+  "items": [
+    {"id": "11111111-1111-4111-8111-111111111111", "displayName": "City Library"},
+    {"id": "22222222-2222-4222-8222-222222222222", "displayName": "Loan Desk"}
+  ]
+}
+```
+
+Send only these two fields and no query parameters. Supply 1–100 canonical
+lowercase UUIDv4 strings before deduplication. The UTF-8 body limit is 16 KiB.
+An invalid ID or count fails the request with 400. Each distinct input ID
+uses one [lookup](#errors-and-limits) regardless of visibility.
+
+Match by ID in any order. Each visible ID occurs once. Unknown, hidden,
+retired, unsupported and unnamed targets are omitted alike. A successful
+response with no matches contains `"items": []`. A store failure returns 503.
+Fall back to the original ID. Names can change or coincide. Preserve names
+captured at event time and keep access decisions independent of labels.
+
 ## User reads
 
 | Method and path | Required scope |
@@ -133,8 +196,8 @@ Request `memberid.enrollments.read` with that owner's ID as
 `memberid_organization`. Use `GET /EnrolledOrganizations/{id}`,
 `GET /EnrolledOrganizations` or `POST /EnrolledOrganizations/.search`.
 
-Registration enrolls the owner automatically. Its Application Identity
-alone grants no SCIM scope. The result includes the owner once and only this
+Registration enrolls the owner automatically. Looking up an organization's
+name grants no access to enrollment details. The result includes the owner once and only this
 client's current enrolled consumers. An external management assignment alone
 does not add an organization. A consumer appears even before the first sign-in and while sign-in
 is blocked. Withdrawal removes it on the next read, including for previously
@@ -236,7 +299,7 @@ returns 403. Both include a Bearer challenge. For an authorized lookup,
 missing, retired, unselected and foreign IDs share the same 404. An unavailable authorization
 store returns 503. All protocol responses set `Cache-Control: no-store`.
 
-Each issuer process uses one-minute budgets shared by all three types. GET collection
+Each issuer process uses one-minute budgets shared by all directory operations. GET collection
 and POST search share one budget, including count-only calls.
 
 | Operations | Per client | Per organization | Per process |

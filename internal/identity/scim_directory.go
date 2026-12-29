@@ -4,7 +4,50 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type DirectoryName struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+}
+
+// Each permanent ID has a single kind. Select names from the owning records
+// without turning the registry, a client ID or a hosting path into a directory.
+func SCIMDisplayNames(ctx context.Context, tx pgx.Tx, access SCIMAccess, ids []pgtype.UUID) ([]DirectoryName, error) {
+	if !access.Allows(SCIMNameLookup) {
+		return nil, ErrForbidden
+	}
+	args := scimClientArgs(access)
+	args["owner"] = ParseKey[Organization](access.OwnerOrganizationID)
+	args["members"] = access.Allows(SCIMMemberLookup)
+	args["groups"] = access.Allows(SCIMGroupRead)
+	args["ids"] = ids
+	// The token organization selects applications, Members and groups. Only
+	// the caller's registration owner can supply local service subjects.
+	rows, err := tx.Query(ctx, `WITH names(id, display_name) AS (
+ SELECT id,display_name FROM organizations WHERE id=ANY(@ids)
+ UNION ALL
+ SELECT c.client_id,c.display_name FROM oidc_clients c
+ JOIN oidc_organization_application_policies p ON p.client_id=c.client_id
+ WHERE p.organization_id=@org AND c.client_id=ANY(@ids)
+ UNION ALL
+ SELECT id,display_name FROM members WHERE @members AND organization_id=@org AND id=ANY(@ids)
+ UNION ALL
+ SELECT d.id,d.display_name`+selectedSCIMGroups+` AND @groups AND d.id=ANY(@ids)
+ UNION ALL
+ SELECT i.id,c.display_name FROM management_application_identities i JOIN oidc_clients c ON c.client_id=i.client_id
+ JOIN resource_ids app ON app.id=c.client_id AND NOT app.retired
+ WHERE i.organization_id=@owner AND i.id=ANY(@ids)
+ UNION ALL
+ SELECT id,display_name FROM service_accounts WHERE organization_id=@owner AND status<>'retired' AND id=ANY(@ids)
+) SELECT n.id::text,n.display_name FROM names n JOIN resource_ids r ON r.id=n.id
+ WHERE NOT r.retired AND n.display_name<>''`, args)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[DirectoryName])
+}
 
 // SCIMUser reads only the public directory projection in the authorization
 // snapshot. Membership alone determines visibility, independent of login.

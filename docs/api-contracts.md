@@ -4,7 +4,8 @@
 [organization and Member operations](management-api.md#organizations-and-members-under-apiv1)
 and [application management](management-api.md#oidc-and-saml-under-apiv1)
 use the live management listener. The [Admin Portal BFF](portal-bff.md) serves
-its own browser contract. The issuer serves [SCIM discovery, Users, Groups and EnrolledOrganizations](scim.md).
+its own browser contract. The issuer serves [SCIM discovery, Users, Groups and EnrolledOrganizations](scim.md)
+and [known-ID display names](scim.md#display-name-lookup).
 The SCIM checks compare the real routes with the contract and exercise the
 generated client over HTTPS with an isolated database.
 

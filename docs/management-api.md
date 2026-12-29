@@ -505,6 +505,10 @@ takes a snapshot of existing DingTalk connections. GET or PUT
 
 ## Directory grants under /api/v1
 
+The [display name lookup](scim.md#display-name-lookup) scope has no
+management setting. This page's existing grants control the optional
+Member and Group results. Only `enrollmentRead` reveals enrollment details.
+
 Use `/api/v1/organizations/{organizationId}/directory-grants` for both the
 organization's list and the application's detail view. Authenticate as a
 Member administrator of that organization or a platform administrator acting
@@ -517,7 +521,7 @@ describe the same four operations.
 | Request relative to the collection | Result |
 | --- | --- |
 | GET collection | Configured or pending grants, including disabled clients, in client ID order. Pass an exclusive `after` from `nextAfter` and a `limit` of 1–100 (default 50). Optional filters are `clientId`, `status` (`active`, `inactive`, `pendingReview`) and configured `permission` (`lookup`, `read`, `groupDirectoryRead`, `enrollmentRead`). Full read also matches lookup. |
-| GET `/{clientId}` | Current grant and review information. Start from application inventory for an eligible owned or enrolled client with no settings. It initially has all rights off and revision zero. Unknown and hidden pairs return 404. |
+| GET `/{clientId}` | Current grant and review information. Start from application inventory for an eligible owned or enrolled client with no settings. It initially has all configurable grants off and revision zero. Unknown and hidden pairs return 404. |
 | PUT `/{clientId}` | Replace all applicable directory settings. Administrator and provider assignments remain independent. |
 | POST `/{clientId}/migration-decisions` | Resolve one pending historical record. The original evidence is retained. |
 
@@ -2185,8 +2189,10 @@ access. Changing the external default or withdrawing publication preserves
 owner use. The owner cannot withdraw through the external enrollment route.
 
 The owner's Application Identity has a stable subject separate from its
-sign-in activation. It starts without an assignment, directory rights,
-service access, trust, API permissions, consent or offline access.
+sign-in activation. It starts without an assignment, administrator-granted
+directory permissions, service access, trust, API permissions, consent or
+offline access. An eligible backend may explicitly request
+[known-ID name lookup](scim.md#display-name-lookup).
 Credential rotation and sign-in policy changes preserve the subject.
 External administrators enroll their organizations explicitly. First
 login, consent and management assignments cannot enroll an organization.
