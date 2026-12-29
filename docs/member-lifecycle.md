@@ -39,9 +39,13 @@ to determine which Member a verified return concerns. Matching alone cannot
 lift a departure block. Reusing the same Member can preserve a downstream
 account even after MemberID has removed its own assignments.
 
-The [employment change decisions](directory-synchronization.md#employment-changes-and-access)
-explain why assignments can survive a departure that MemberID never observes
-and how to handle a delayed notice after a verified return.
+Administrators should [review access on return](directory-synchronization.md#employment-changes-and-access).
+They cannot assume that previous assignments will survive or disappear.
+
+### Current behavior
+
+If a departure and return both happen between checks and MemberID observes
+only continued employment, existing assignments can remain in place.
 
 On a confirmed authoritative departure, one transaction snapshots and removes all group memberships, direct application selections and management assignments, including the last administrator. It revokes affected grants, retires sessions and prevents pending issuance. Shared phone authentication may still serve an unrelated Member. The departed Member cannot reuse that old authentication on return. Permanent Member IDs, subjects and audit history remain. Duplicate notifications cannot replace an outstanding snapshot. Follow [administrator recovery](administration.md#availability-and-audit) if needed.
 
@@ -52,6 +56,24 @@ Each connection has two independent switches, both initially off. `autoCreateMem
 - **Ordinary rehire** closes the snapshot. Current policies apply, including applications open to all eligible Members. No previous discretionary assignment or credential returns.
 - **Mistaken departure** requires explicit selection by an administrator after verification. Preview the surviving groups, their current applications, direct selections and skipped counts. A deleted group, removed application or withdrawn enrollment loses its restore entry. Current policy and enrollment must still match. A changed review requires a fresh preview. Committing closes the snapshot, including unselected entries. Management roles always need a new appointment.
 - A manual pause, temporary outage or disabled connection never initiates departure cleanup.
+
+### Simplifying departure and return
+
+**Accepted, pending implementation.** Keep existing assignments, including
+administrator roles, when the authoritative source reports a departure.
+This lets one return workflow handle both genuine and mistaken departures
+without taking a snapshot or asking administrators to restore selections.
+
+The departure still blocks the Member and retires dependent access. A
+departed administrator cannot exercise the role and does not count as an
+available administrator. Other authorized administrators can remove
+assignments, including that role, while the Member is away. On verified
+reactivation, current assignments and policies apply. With automatic
+reactivation enabled, a returning Member could therefore regain
+management access without a new appointment.
+
+Keeping assignments is the simplest choice for the current data model.
+Future designs can handle assignments differently under the same rehire policy.
 
 ## Administration
 
