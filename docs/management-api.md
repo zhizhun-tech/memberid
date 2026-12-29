@@ -1894,6 +1894,11 @@ Fresh initialization creates the enabled system organization with a generated or
 
 #### Administrator access review
 
+See [INV-004](invariants.md#inv-004) for the distinction between managing
+one's own Member and directly revoking one's own administrator assignment.
+The [lifecycle guide](member-lifecycle.md#administration) covers the current
+limitation on changing one's own employment authority.
+
 **Client migration.** Retire handling of `last_administrator`. A Member's direct attempt to remove their own assignment with `PUT /api/v1/organizations/{organizationId}/members/{memberId}/administrator` returns 403 `self_revocation` regardless of the number of other administrators. No confirmation overrides this rule. Otherwise authorized operations can leave zero available administrators.
 
 When a role removal, manual block (including immutable updates) or binding revocation would end the caller's current management access or remove the last available administrator, the server returns HTTP 409 before committing. The same review applies to disabling a populated organization or a provider with active bindings, and to deleting a provider. The response has this shape.

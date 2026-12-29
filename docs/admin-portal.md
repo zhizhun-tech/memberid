@@ -102,7 +102,9 @@ the application publisher.
   connection blocks all sign-in methods for the Member. To [change the
   source](member-lifecycle.md#administration), another administrator selects
   **MemberID 管理员** or a verified connection under **在职状态以谁为准**,
-  previews the impact and confirms the change.
+  previews the impact and confirms the change. The portal still hides these
+  controls on the acting administrator's own Member
+  ([#929](https://github.com/zhizhun-tech/memberid/issues/929)).
   With an enabled external authority you can preview **重新入职** or
   **纠正误判** even when the source still shows **离职**. Confirmation checks
   that employee with the authority. A failed check keeps the restriction.
