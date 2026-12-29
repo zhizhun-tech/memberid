@@ -105,31 +105,31 @@ func TestSCIMLimits(t *testing.T) {
 	for c := range 5 {
 		a.ClientID = fmt.Sprint(c)
 		for range 60 {
-			if l.take(now, a, "listUsers") != 0 {
+			if l.take(now, a, "listUsers", 1) != 0 {
 				t.Fatal("premature throttle")
 			}
 		}
 		a.OrganizationID = "two"
 		for _, op := range []string{"searchUsers", "searchDirectoryGroups", "listDirectoryGroups", "listEnrolledOrganizations", "searchEnrolledOrganizations"} {
-			if l.take(now, a, op) != 60 {
+			if l.take(now, a, op, 1) != 60 {
 				t.Fatal("changed organization or POST bypassed client limit", op)
 			}
 		}
 		a.OrganizationID = "one"
 	}
 	a.ClientID = "new"
-	if l.take(now.Add(500*time.Millisecond), a, "listUsers") != 60 || l.take(now, a, "getUser") != 0 || l.take(now, a, "listSchemas") != 0 {
+	if l.take(now.Add(500*time.Millisecond), a, "listUsers", 1) != 60 || l.take(now, a, "getUser", 1) != 0 || l.take(now, a, "listSchemas", 1) != 0 {
 		t.Fatal("organization cap or independent budgets")
 	}
-	if l.take(now.Add(time.Minute), a, "listUsers") != 0 {
+	if l.take(now.Add(time.Minute), a, "listUsers", 1) != 0 {
 		t.Fatal("limit never reset")
 	}
 	for range 300 {
-		if l.take(now.Add(time.Minute), a, "getDirectoryGroup") != 0 {
+		if l.take(now.Add(time.Minute), a, "getDirectoryGroup", 1) != 0 {
 			t.Fatal("group lookup counted against another budget")
 		}
 	}
-	if l.take(now.Add(time.Minute), a, "getUser") != 60 || l.take(now.Add(time.Minute), a, "getEnrolledOrganization") != 60 {
+	if l.take(now.Add(time.Minute), a, "getUser", 1) != 60 || l.take(now.Add(time.Minute), a, "getEnrolledOrganization", 1) != 60 {
 		t.Fatal("lookup cap bypassed by switching resource types")
 	}
 }

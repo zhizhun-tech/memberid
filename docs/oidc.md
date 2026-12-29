@@ -400,15 +400,25 @@ can still succeed until expiry. See the [verification contract](#service-token-v
 
 The issuer reserves its exact `/scim/v2` resource for the
 [read-only SCIM directory](scim.md). Token issuance, introspection, revocation,
-SCIM discovery, Users, Groups and [EnrolledOrganizations](scim.md#enrolled-organization-reads)
+SCIM discovery, [display name lookup](scim.md#display-name-lookup), Users,
+Groups and [EnrolledOrganizations](scim.md#enrolled-organization-reads)
 support this audience.
 The token grants no management or UserInfo access.
 
 Use an ordinary confidential Member application with Client Credentials
-enabled. An administrator must grant each permission in the organization
-being read. The organization must own or explicitly enroll the application.
-Blocking interactive sign-in leaves an enrolled backend eligible. Registration,
-enrollment and sign-in alone grant no directory access.
+enabled. The organization must own or explicitly enroll the application.
+Blocking interactive sign-in leaves an enrolled backend eligible.
+
+For known IDs, request `scope=memberid.names.lookup` explicitly using the
+calling application's owner as `memberid_organization`. Its existing
+Application Identity can get this scope without an assignment. No other
+scope is implied. For mixed reads, select the owner or an enrolled customer
+and add the approved Member or Group scopes, for example
+`scope=memberid.names.lookup memberid.members.lookup`. Each additional
+permission requires its existing administrator grant. Earlier tokens keep
+their original scopes. Revoke a Member or Group grant independently of
+name lookup. Withdrawing the caller's enrollment ends its directory tokens
+for that customer, including after re-enrollment.
 
 Authenticate with `client_secret_basic` or the registered [signed method](#signed-client-authentication) at `POST /oauth/token`. Send a
 form-encoded body. This example shows decoded values for one known-ID lookup.
@@ -426,6 +436,7 @@ or unapproved scope rejects the whole request.
 
 | Scope | Authorized directory operation |
 | --- | --- |
+| `memberid.names.lookup` | Resolve current names for known IDs within the [visibility rules](scim.md#display-name-lookup) |
 | `memberid.members.lookup` | Read a Member by permanent ID |
 | `memberid.members.read` | Look up, search and enumerate Members |
 | `memberid.groups.read` | Read selected groups without rosters |

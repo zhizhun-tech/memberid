@@ -65,7 +65,11 @@ func (s *storage) ClientCredentialsTokenRequest(ctx context.Context, id string, 
 	default:
 		return nil, oidc.ErrInvalidTarget()
 	}
-	assigned, err := s.service.store.AssignedApplicationIdentity(ctx, id, org)
+	resolve := s.service.store.AssignedApplicationIdentity
+	if slices.Equal(scopes, []string{identity.SCIMNameLookup}) {
+		resolve = s.service.store.OwnerDirectoryIdentity
+	}
+	assigned, err := resolve(ctx, id, org)
 	if errors.Is(err, identity.ErrNotFound) {
 		return nil, oidc.ErrUnauthorizedClient()
 	}

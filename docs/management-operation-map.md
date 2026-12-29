@@ -471,6 +471,10 @@ and SCIM errors. Record operation, outcome, tenant, client, request ID and time.
 The [issuer profile](scim.md#migrating-directory-readers) also supports
 collection GET and discovery. Existing management tokens cannot cross audiences.
 
+[#930](https://github.com/zhizhun-tech/memberid/issues/930) adds the issuer-only
+[`lookupDisplayNames`](scim.md#display-name-lookup) operation at
+`POST /scim/v2/DisplayNameLookup`. It has no management predecessor.
+
 ## Caller map
 
 ### Portal and issuer

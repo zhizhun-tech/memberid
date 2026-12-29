@@ -9,19 +9,44 @@ display their name. An application with a separately approved picker can
 search the whole organization. A publisher can discover its own customers
 without gaining access to those customers' Members.
 
+## Known-ID display names
+
+**Implemented** for [#930](https://github.com/zhizhun-tech/memberid/issues/930).
+Audit readers often have IDs from several kinds of resource. One
+[DisplayNameLookup](scim.md#display-name-lookup) request resolves them
+without requiring search or a route to management. The permanent registry
+keeps IDs distinct. The operation reads the original records and omits
+unavailable names. Retain the original IDs and any historical snapshots.
+
+The application must request `memberid.names.lookup` explicitly. Its owner
+enrollment supplies the subject even when there are no administrator grants.
+This scope gives access to organization names across organizations without
+revealing enrollment details. Application labels use current enrollment
+in the token organization. Local service subjects use the caller's owner
+instead, so a publisher serving another organization cannot read that
+customer's service identities. Member and Group labels still require the
+corresponding grants and scopes in the token organization.
+
+Keep the two organization IDs in the same live read snapshot. Optional
+grants can end while the name scope remains valid. End directory tokens
+on withdrawal of the caller's enrollment and include unassigned owners
+in client invalidation. Re-enrollment or reactivation cannot restore
+invalidated tokens. Existing tokens gain no scope. See the
+[HTTPS tests](../internal/oidcprovider/scim_names_integration_test.go).
+
 ## Approval model
 
 Use the existing organization and client identifiers. Each organization
 either owns the application or explicitly enrolls it. A backend without
-interactive redirects can enroll with sign-in blocked. Client Credentials
-enables authentication only. Enrolling, signing in, enabling Client
-Credentials and selecting visible groups each confer zero directory rights
-on their own. Avoid separate public, private or background grants.
+interactive redirects can enroll with sign-in blocked. Apart from the
+explicit name scope above, directory capabilities require the following
+administrator grants. Enrollment, sign-in and group selection alone grant
+none of them.
 
 | Management setting | Granting administrator | Requested OAuth scope | Maximum disclosure |
 | --- | --- | --- | --- |
 | `memberAccess: none` | Organization being read | None | None |
-| `memberAccess: lookup` | Organization being read | `memberid.members.lookup` | One known Member ID and name |
+| `memberAccess: lookup` | Organization being read | `memberid.members.lookup` | Known Member IDs and names without search |
 | `memberAccess: read` | Organization being read | `memberid.members.read` or the narrower lookup scope | Lookup, search and enumerate all existing Members in that organization |
 | `groupDirectoryRead` | Organization being read | `memberid.groups.read` | IDs and names of currently selected groups, including empty groups |
 | `enrollmentRead` | Application owner only | `memberid.enrollments.read` | The owner and current explicit consumers of this client, with ID, name and relationship |
@@ -62,7 +87,7 @@ Bind the token to one organization, application subject, client, issuer and
 exact SCIM audience. Require an explicit nonempty set of approved scopes.
 Reject excess scopes and a second resource. Issue no ID Token or Refresh
 Token. Cap lifetime at ten minutes. Store the grant generation for each
-authorized capability with the issued token. Support client introspection and
+administrator-granted capability with the issued token. Support client introspection and
 revocation. A management bearer token never works at SCIM or vice versa.
 
 For every request verify the token and current client, organization,

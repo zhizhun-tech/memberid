@@ -122,11 +122,17 @@ func DecodeID(id string, kind Kind) (ResourceUUID, bool) {
 	if !knownKind(kind) {
 		return ResourceUUID{}, false
 	}
+	raw := ParseResourceUUID(id)
+	return raw.Bytes, raw.Valid
+}
+
+// ParseResourceUUID validates a permanent ID before its kind is known.
+func ParseResourceUUID(id string) pgtype.UUID {
 	raw := ParseRuntimeUUID(id)
 	if !raw.Valid || !ResourceUUID(raw.Bytes).isUUIDv4() {
-		return ResourceUUID{}, false
+		return pgtype.UUID{}
 	}
-	return raw.Bytes, true
+	return raw
 }
 
 func validV1ID(id string, kind Kind) bool {

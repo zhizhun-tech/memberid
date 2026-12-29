@@ -577,7 +577,11 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 		}
 		// Management and SCIM tokens issued before the pause stay invalid.
 		if action == "credential.rotate" || previous.Enabled && !registration.Enabled || removedCredentials {
-			if _, err := tx.Exec(ctx, "UPDATE management_application_identities i SET revision=revision+1,token_floor=revision+1 WHERE client_id=$1 AND "+applicationIdentityHasGrant, keyOf[OIDCApplication](id)); err != nil {
+			// Name lookup can outlive every optional grant, including for an
+			// owner identity that has never been assigned a directory grant.
+			if _, err := tx.Exec(ctx, `UPDATE management_application_identities i SET revision=revision+1,token_floor=revision+1
+ WHERE client_id=$1 AND (`+applicationIdentityHasGrant+` OR EXISTS (
+ SELECT FROM management_application_tokens t WHERE t.identity_id=i.id AND t.scim_scopes IS NOT NULL))`, keyOf[OIDCApplication](id)); err != nil {
 				return err
 			}
 		}
