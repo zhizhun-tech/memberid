@@ -241,6 +241,10 @@ func (directory *DingTalkDirectory) persistObservation(ctx context.Context, app 
 		} {
 			var id string
 			if err := tx.QueryRow(ctx, lock.query, lock.id).Scan(&id); err != nil {
+				// A binding release can remove the mapping during the directory call.
+				if errors.Is(err, pgx.ErrNoRows) {
+					return ErrConflict
+				}
 				return storageError(err)
 			}
 		}
