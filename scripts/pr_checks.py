@@ -51,6 +51,37 @@ def package_tests(directory):
             yield from declarations(source)[0]
 
 
+def local_helpers(path, helpers, old_helpers, previous):
+    """Keep private helper chains local only when no reference escapes the file."""
+    private = re.compile(r"func (?:\([^)\n]+\) )?([a-z]\w*)\(")
+    names = set()
+    for block in set(helpers) ^ set(old_helpers):
+        match = private.match(block)
+        if not match or match[1] == "init":
+            return False
+        names.add(match[1])
+    if not names:
+        return False
+    # Follow callers in both versions. A method can also be used implicitly
+    # through an interface, so count its name in any declaration as a reference.
+    while True:
+        reference = re.compile(r"\b(?:" + "|".join(names) + r")\b")
+        before = len(names)
+        for block in helpers + old_helpers:
+            if reference.search(block):
+                match = private.match(block)
+                if not match or match[1] == "init":
+                    return False
+                names.add(match[1])
+        if len(names) == before:
+            break
+    for sibling in path.parent.glob("*.go"):
+        if sibling != path and reference.search(sibling.read_text(encoding="utf-8")):
+            return False
+    return not any(reference.search(source) for name, source in previous.items()
+                   if Path(name).parent == path.parent and Path(name) != path)
+
+
 def integration_tests(paths, previous, database_changed):
     selected = {}
 
@@ -103,10 +134,12 @@ def integration_tests(paths, previous, database_changed):
         directory = path.parent.as_posix()
         tests, helpers = declarations(current)
         old_tests, old_helpers = declarations(old)
-        if helpers != old_helpers:
-            add(directory, package_tests(directory))
-        else:
+        if helpers == old_helpers:
             add(directory, [test for test, body in tests.items() if old_tests.get(test) != body])
+        elif tests and "TestMain" not in tests and local_helpers(path, helpers, old_helpers, previous):
+            add(directory, tests)
+        else:
+            add(directory, package_tests(directory))
     return {directory: sorted(names) for directory, names in sorted(selected.items()) if names}
 
 
