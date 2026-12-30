@@ -116,6 +116,8 @@ Every PR gets title, metadata and full-history secret checks with the checksum-v
 
 Full CI runs nightly at 19:17 UTC (03:17 Asia/Shanghai the following day) and on demand. It tests the selected SHA image, both supported platforms, race detection, PostgreSQL integration and the packaged SAML upgrade and recovery rehearsal. Maintainers monitor Actions failure notifications and fix failures on main. Before confirming any version tag, verify [staging acceptance](docs/releases.md#staging-acceptance) for the selected commit and immutable image digest. The release workflow can dispatch missing Full CI and GitLab checks. The maintainer verifies staging separately.
 
+For runtime, queue time and failure trends, open **Insights → Actions Performance Metrics** in the repository. **Actions Usage Metrics** shows runner minutes. In each Full CI run, the PostgreSQL job summary separates provisioning, cluster startup and Go test wall time. It lists package durations and the 20 slowest top-level tests, including their subtests in each duration. Package times can overlap. Use the job log for individual timings and failure details.
+
 Before committing, inspect the full staged diff and verify the configured human author and committer. Run the staged secret scan; do not bypass hooks. Before publication, review public text, Git metadata, configuration, examples, and build output for private information. Automated secret scanning does not establish that all sensitive information has been removed.
 
 ## Licensing

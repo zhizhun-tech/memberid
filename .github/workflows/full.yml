@@ -138,7 +138,9 @@ jobs:
       - name: Install reviewed Node LTS
         run: sh scripts/ci-node.sh
       - name: Select native PostgreSQL 18
-        run: sh scripts/ci-postgres.sh
+        run: |
+          sh scripts/ci-postgres.sh
+          echo "PostgreSQL 18 provisioning took ${SECONDS} s." >> "$GITHUB_STEP_SUMMARY"
       - name: Test with disposable PostgreSQL
         run: sh scripts/test-integration.sh
 

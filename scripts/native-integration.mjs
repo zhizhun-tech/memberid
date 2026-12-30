@@ -17,8 +17,13 @@ function interrupt() {
 process.on("SIGINT", interrupt);
 process.on("SIGTERM", interrupt);
 try {
+  const started = performance.now();
   cluster = await startPostgres(directory, { profile });
-  const env = { ...cluster.env, MEMBERID_TEST_DATABASE_URL: cluster.url };
+  const env = {
+    ...cluster.env,
+    MEMBERID_TEST_DATABASE_URL: cluster.url,
+    MEMBERID_PG_START_SECONDS: ((performance.now() - started) / 1000).toFixed(2),
+  };
   if (interrupted) {
     process.exitCode = 1;
   } else {

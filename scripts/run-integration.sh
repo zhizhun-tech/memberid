@@ -13,5 +13,9 @@ else
   # suite can exceed 20m with fresh schemas and real password hashing under -race.
   race=-race
   if [ "$(go env GOOS)" = windows ] && [ "$(go env CGO_ENABLED)" = 0 ]; then race=; fi
-  go test $race -tags="$tags" -timeout=35m ./...
+  set -- $race -tags="$tags" -timeout=35m
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -n "${MEMBERID_PG_START_SECONDS:-}" ]; then
+    exec python3 -B scripts/full_integration.py "$@"
+  fi
+  go test "$@" ./...
 fi
