@@ -48,7 +48,7 @@ definitions and ACLs. The services check the schema version, reject owner
 or mixed credentials and check key role differences at startup. These checks
 cannot audit all PostgreSQL privileges or role memberships.
 
-Reapply the grants after the schema 62 upgrade and before starting either
+Reapply the grants after the schema 63 upgrade and before starting either
 service. Management configures directory mappings. Both services record
 profile checks and write mapped email, display names and work fields during employment checks. Only
 Identity receives and deduplicates DingTalk and Feishu events.

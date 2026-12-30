@@ -74,8 +74,9 @@ audiences are the resource UUIDs.
 
 ## Repeat the versioned recovery rehearsal
 
-Use two source trees, the archived `0.13.0` tag
-(`d540691ce6689f3af1e5f4e038186478d12242a6`) and the current checkout.
+Use the current checkout and one released source tree per rehearsal.
+Use `0.17.0` (`1dcf0965b7361a4164372443954d59d657249ca3`) for the released
+schema 62 or `0.13.0` (`d540691ce6689f3af1e5f4e038186478d12242a6`) for schema 59.
 In each tree set `OUT` to a different private absolute output directory.
 On Windows append `.exe` to the four binary paths when building and running.
 
@@ -86,14 +87,19 @@ go build -o "$OUT/issuer" ./cmd/memberid-identity
 ```
 
 From the current checkout supply those directories as `OLD` and `CURRENT`,
-and the archived source root as `SOURCE59`.
+and the archived source root as `SOURCE`.
 
 ```sh
 node dev/test_service_upgrade.mjs "$OLD/operator" "$OLD/issuer" \
-  "$CURRENT/operator" "$CURRENT/issuer" "$SOURCE59/scripts/runtime-grants.sql"
+  "$CURRENT/operator" "$CURRENT/issuer" "$SOURCE/scripts/runtime-grants.sql"
 ```
 
-The [rehearsal](../dev/test_service_upgrade.mjs) now expects schema 61 to retire session-only grants and remove the registration flag. Reuse must fail after both upgrades. The client can still sign in without renewal. The edit revision advances once. Run the same script with the original executable for the intermediate recovery.
+The [rehearsal](../dev/test_service_upgrade.mjs) verifies continued renewal
+and fresh sign-in across 62 → 63. From 59, the schema 61 cutover retires
+session-only renewal and advances the client revision once. Signing in
+without renewal still works. For either source, the test restores the
+backup with the original executables, checks that recovery cleanup
+invalidates the original token, signs in again and repeats the upgrade.
 
 The earlier schema 60 run used each version's runtime
 grants. An existing login renewed after upgrade. The original executable

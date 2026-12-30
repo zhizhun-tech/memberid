@@ -201,6 +201,7 @@ func TestDatabaseUpgradeAtomicFailureAndRetry(t *testing.T) {
 	for source, want := range map[int]string{
 		59: "d04bbd2d3d651c3d2299121c738ffee951f369d6122a569faec2e9bf519897af",
 		60: "01cc8a58ace79fbee104f64b267cd334b209ed09bdbb9f979ea46af735a07edd",
+		61: "b63fef8c25fe131888059e8039420d38e531344f518cfbf7bd9abe78ca63061e",
 	} {
 		if err := store.pool.QueryRow(t.Context(), "SELECT migration_sha256 FROM database_upgrades WHERE from_version=$1", source).Scan(&checksum); err != nil || checksum != want {
 			t.Fatalf("frozen migration from %d: got %s, want %s: %v", source, checksum, want, err)
@@ -260,6 +261,103 @@ func TestSchema61BrowserInventoryUpgrade(t *testing.T) {
 	}
 	if err := db.QueryRow(ctx, evidence).Scan(&after); err != nil || before != after {
 		t.Fatal("upgrade changed email, sessions, pending sign-ins or grants", err)
+	}
+}
+
+func TestSchema62DirectoryUpgrade(t *testing.T) {
+	ctx, dsn := t.Context(), schema53Database(t)
+	db := recoveryConnection(t, dsn)
+	prepared, err := syntheticBackup(ctx, "", 53)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		return applyDatabaseMigrations(ctx, tx, 53, 62, prepared)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, recoveryData(62)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO administrators(organization_id,member_id) SELECT organization_id,id FROM members;
+		INSERT INTO member_groups(id,organization_id,display_name) VALUES(gen_random_uuid(),system_organization_id(),'Team');
+		INSERT INTO member_group_memberships(organization_id,group_id,member_id)
+		SELECT g.organization_id,g.id,m.id FROM member_groups g JOIN members m ON m.organization_id=g.organization_id;`); err != nil {
+		t.Fatal(err)
+	}
+	const evidence = `SELECT jsonb_build_array(
+		(SELECT jsonb_agg(to_jsonb(m) ORDER BY id) FROM members m),
+		(SELECT jsonb_agg(to_jsonb(b)-'last_departure_revision' ORDER BY id) FROM member_auth_factor_bindings b),
+		(SELECT jsonb_agg(to_jsonb(a) ORDER BY member_id) FROM administrators a),
+		(SELECT jsonb_agg(to_jsonb(g) ORDER BY member_id) FROM member_group_memberships g),
+		(SELECT jsonb_agg(to_jsonb(s) ORDER BY id) FROM authentication_sessions s),
+		(SELECT jsonb_agg(to_jsonb(g) ORDER BY id) FROM oidc_grants g),
+		(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM oidc_access_tokens t)
+	)::text`
+	var before, after string
+	if err := db.QueryRow(ctx, evidence).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, db)
+	plan, err := InspectDatabase(ctx, dsn)
+	if err != nil || plan.CurrentVersion != 62 || plan.TargetVersion != SchemaVersion || !plan.UpgradeRequired {
+		t.Fatal("released 62 requires migration", plan, err)
+	}
+	if result, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil || !result.Upgraded || result.CurrentVersion != SchemaVersion {
+		t.Fatal(result, err)
+	}
+	if result, err := UpgradeDatabase(ctx, dsn, nil); err != nil || result.Upgraded {
+		t.Fatal("retry", result, err)
+	}
+	s, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	if err := s.pool.QueryRow(ctx, evidence).Scan(&after); err != nil || before != after {
+		t.Fatal("changed identities, assignments or access", err)
+	}
+	assertFreshSchema(t, s)
+	org, err := s.CreateOrganization(ctx, OperatorPrincipal(), "Migrated directory")
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor, factor := administratorMember(t, s, org.ID, 88)
+	principal := administratorActor(t, s, actor, factor).Principal()
+	_, management := testdb.RuntimeRoles(t, dsn, s.pool)
+	if management != "" {
+		s, err = Open(ctx, management)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+	}
+	if _, err := NewManagementService(s, nil, nil, time.Hour).DirectorySync(ctx, principal, org.ID, ""); err != nil {
+		t.Fatal("directory review after migration", err)
+	}
+}
+
+func TestSchema62RejectsDivergentBuild(t *testing.T) {
+	for _, test := range []struct{ name, change string }{
+		{"fresh", "ALTER TABLE member_departures RENAME TO previous_departures"},
+		{"upgraded", "INSERT INTO database_upgrades(from_version,to_version,migration_sha256,backup_id,backup_sha256) VALUES(61,62,repeat('0',64),'fixture',repeat('1',64))"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, dsn := t.Context(), schema53Database(t)
+			db := recoveryConnection(t, dsn)
+			for _, step := range []string{upgrade54, upgrade55, upgrade56, upgrade57, upgrade58, upgrade59, upgrade60, upgrade61, upgrade62, test.change} {
+				if _, err := db.Exec(ctx, step); err != nil {
+					t.Fatal(err)
+				}
+			}
+			closeUpgradeFixture(t, db)
+			if _, err := InspectDatabase(ctx, dsn); err == nil || !strings.Contains(err.Error(), "schema 62 differs") {
+				t.Fatal("accepted divergent schema", err)
+			}
+			if _, err := UpgradeDatabase(ctx, dsn, nil); err == nil || !strings.Contains(err.Error(), "schema 62 differs") {
+				t.Fatal("unexpected upgrade decision", err)
+			}
+		})
 	}
 }
 

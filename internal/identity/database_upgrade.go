@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const SchemaVersion = 62
+const SchemaVersion = 63
 
 // The two-int key space is separate from existing bigint initialization,
 // administration and worker locks. MID identifies this maintenance namespace.
@@ -168,6 +168,9 @@ var upgrade61 string
 //go:embed migrations/0062_browser_sign_ins.sql
 var upgrade62 string
 
+//go:embed migrations/0063_directory_sync.sql
+var upgrade63 string
+
 var upgrade54 = directory54 + "\n" + lifecycle54
 
 // The historical decoder is isolated from live, generated UUID projections.
@@ -246,6 +249,20 @@ func databasePlan(ctx context.Context, db queryer) (DatabasePlan, error) {
 	}
 	if count != 1 {
 		return plan, ErrSchemaRequired
+	}
+	// Development builds after 0.17.0 retired member_departures while
+	// still reporting 62. Fresh installations have no migration receipt.
+	if plan.CurrentVersion == 62 {
+		var released bool
+		err := db.QueryRow(ctx, `SELECT to_regclass('public.member_departures') IS NOT NULL AND NOT EXISTS (
+			SELECT FROM database_upgrades WHERE to_version=62 AND (from_version<>61 OR migration_sha256<>$1))`,
+			fmt.Sprintf("%x", sha256.Sum256([]byte(upgrade62)))).Scan(&released)
+		if err != nil {
+			return plan, err
+		}
+		if !released {
+			return plan, errors.New("schema 62 differs from the released definition: preserve the installation and review its upgrade history")
+		}
 	}
 	plan.Supported = plan.CurrentVersion >= 26 && plan.CurrentVersion <= SchemaVersion
 	// Frozen sources need a stable 52 checkpoint for offline planning. Never
@@ -454,6 +471,7 @@ func applyDatabaseMigrations(ctx context.Context, tx pgx.Tx, from, to int, prepa
 		{59, 60, upgrade60},
 		{60, 61, upgrade61},
 		{61, 62, upgrade62},
+		{62, 63, upgrade63},
 	} {
 		if migration.from < from || migration.to > to {
 			continue

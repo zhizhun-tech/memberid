@@ -1,4 +1,4 @@
-// Exercise a real schema 59 installation and its matching executable after
+// Exercise a released schema 59 or 62 installation and its matching executable after
 // recovery. Only local disposable clusters and loopback HTTP are used.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -32,10 +32,10 @@ function run(binary, args, environment, input) {
 }
 const sql = (cluster, input) => run("psql", ["-X", "-qAt", "-v", "ON_ERROR_STOP=1"], cluster.env, input);
 const version = (cluster) => Number(sql(cluster, "SELECT version FROM memberid_schema"));
-const snapshot = (cluster, upgraded = false) => sql(cluster, `
+const snapshot = (cluster, revised = false) => sql(cluster, `
   SELECT root_member_id FROM installation_identities;
   SELECT id FROM members ORDER BY id;
-  SELECT client_id,revision - ${upgraded ? 1 : 0},registration->>'secret_sha256' FROM oidc_clients ORDER BY client_id;
+  SELECT client_id,revision - ${revised ? 1 : 0},registration->>'secret_sha256' FROM oidc_clients ORDER BY client_id;
   SELECT id,actor,action,organization_id FROM management_events ORDER BY id;`);
 
 function browser() {
@@ -93,10 +93,12 @@ async function serve(cluster, binary, directory, exercise) {
 
 function upgrade(cluster, directory, backup) {
   const destination = ["--backup-directory", backup];
-  run(operator, ["database", "upgrade", "--maintenance-confirmed", "--directory", directory, ...destination], env(cluster));
+  const result = JSON.parse(run(operator, ["database", "upgrade", "--maintenance-confirmed", "--directory", directory, ...destination], env(cluster)));
+  assert.equal(result.upgraded, true, "released database was incorrectly treated as current");
   run(operator, ["database", "backup-check", ...destination], env(cluster));
   run(operator, ["database", "check"], env(cluster));
-  assert.equal(version(cluster), 62);
+  assert.equal(version(cluster), 63);
+  assert.equal(sql(cluster, "SELECT count(*) FROM directory_profile_checks"), "0");
   assert.equal(sql(cluster, "SELECT count(*) FROM service_grants"), "0");
 }
 
@@ -107,16 +109,18 @@ try {
   const old = (...args) => run(oldOperator, args, env(source));
   old("config", "init", "--directory", home, "--issuer", issuer, "--allow-loopback-http-issuer");
   old("database", "init", "--initial-root-password-file", file("initial"));
-  assert.equal(version(source), 59);
+  const originalVersion = version(source);
+  assert.ok([59, 62].includes(originalVersion), "expected a schema 59 or 62 source");
+  const legacy = originalVersion === 59;
   const registration = JSON.parse(old("client", "register", "--directory", home, "--profile", "web",
     "--reference", "library", "--name", "Library", "--redirect", callback, "--resource", issuer + "/management",
-    "--session-refresh", "--preauthorized", "--secret-file", file("secret")));
+    legacy ? "--session-refresh" : "--refresh", "--preauthorized", "--secret-file", file("secret")));
   const credentials = { client_id: registration.clientId, client_secret: read("secret") };
   const account = { username: "root", password: read("initial"),
     member: sql(source, "SELECT root_member_id FROM installation_identities"),
     organization: sql(source, "SELECT system_organization_id()") };
   const signIn = () => signInTokens(browser(), issuer, credentials, callback, account,
-    { scope: "openid memberid.management", resource: issuer + "/management", memberid_organization: account.organization });
+    { scope: legacy ? "openid memberid.management" : "openid memberid.management offline_access", resource: issuer + "/management", memberid_organization: account.organization });
   const refresh = async (value, status, expectedError = "invalid_grant") => {
     const basic = Buffer.from(credentials.client_id + ":" + credentials.client_secret).toString("base64");
     const result = await browser()(issuer + "/oauth/token", { grant_type: "refresh_token", refresh_token: value },
@@ -138,14 +142,20 @@ try {
   assert.ok(Number(sql(source, "SELECT count(*) FROM management_events")) > 0);
   const backup = file("before");
   upgrade(source, home, backup);
-  assert.ok(snapshot(source, true) === before, "upgrade changed an identity, credential or historical actor");
+  assert.ok(snapshot(source, legacy) === before, "upgrade changed an identity, credential or historical actor");
   const checkCutover = async (token) => {
+    if (!legacy) {
+      check(await refresh(token, 200));
+      check(await signIn());
+      return;
+    }
     await refresh(token, 400, "unauthorized_client");
     const online = await signIn();
     assert.ok(online.access_token && !online.refresh_token, "retired policy gained offline access");
   };
   await serve(source, identity, home, () => checkCutover(original.refresh_token));
-  console.log("Verified schema 59 upgrade, retirement of session renewal and access-only login");
+  console.log(legacy ? "Verified schema 59 upgrade, retirement of session renewal and access-only login"
+    : "Verified schema 62 upgrade, continued renewal and new login");
 
   restored = await startPostgres(file("restored"));
   run("pg_restore", ["--dbname=postgres", "--exit-on-error", "--single-transaction", "--no-owner", "--no-acl",
@@ -154,7 +164,7 @@ try {
   cpSync(join(backup, "installation"), copy, { recursive: true });
   run(oldOperator, ["config", "check", "--directory", copy], env(restored));
   run(oldOperator, ["database", "check"], env(restored));
-  assert.equal(version(restored), 59);
+  assert.equal(version(restored), originalVersion);
   assert.ok(snapshot(restored) === before, "recovery changed retained records");
   const config = JSON.parse(read("installation/memberid.json"));
   for (const name of [config.signingKeyFile, config.publicKeysFile, config.secretsFile]) {
@@ -167,9 +177,9 @@ try {
   });
   check(fresh);
   upgrade(restored, copy, file("next"));
-  assert.ok(snapshot(restored, true) === before, "subsequent upgrade changed retained records");
+  assert.ok(snapshot(restored, legacy) === before, "subsequent upgrade changed retained records");
   await serve(restored, identity, copy, () => checkCutover(fresh.refresh_token));
-  console.log("Verified original version restore, old renewal rejection, fresh login, independent upgrade and rejection of former renewal");
+  console.log("Verified original version restore, old renewal rejection, fresh login and independent upgrade");
 } finally {
   try {
     restored?.stop();
