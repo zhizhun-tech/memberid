@@ -43,7 +43,7 @@ func TestFeishuDirectoryScope(t *testing.T) {
 		{`"is_resigned":false`, "", true},
 	} {
 		payload = `{"code":0,"data":{"employees":[{"base_info":{"employee_id":"ou_test",` + tc.fields + `},"work_info":{"job_number":"123"}}]}}`
-		field := directory.Username{Source: "jobNumber"}
+		field := directory.Fields{Source: "jobNumber"}
 		e, err := c.Employee(t.Context(), "cli_example", "synthetic", "ou_test", &field)
 		if (err != nil || e.Frozen || e.Departed) != tc.denied || e.Waiting != tc.waiting || field.Value != "123" {
 			t.Fatal(tc, e, err)

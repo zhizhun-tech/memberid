@@ -162,6 +162,24 @@ ALTER TABLE feishu_memberships
     ADD COLUMN pending_check text NOT NULL DEFAULT '' CHECK (pending_check IN ('','verify','departure'));
 CREATE INDEX feishu_pending_checks ON feishu_memberships(attempted_at,binding_id) WHERE pending_check<>'';
 
+-- Email is an attribute. Matching addresses carry no identity or authority.
+DROP INDEX member_email_organization_address;
+
+CREATE TABLE directory_profile_mappings (
+    provider_id uuid PRIMARY KEY REFERENCES resource_ids(id),
+    revision bigint NOT NULL CHECK (revision>0),
+    email_source text NOT NULL CHECK (email_source IN ('none','email','enterpriseEmail'))
+);
+
+CREATE TABLE directory_profile_checks (
+    binding_id uuid NOT NULL REFERENCES member_auth_factor_bindings(id),
+    field text NOT NULL,
+    mapping_revision bigint NOT NULL,
+    started_at timestamptz NOT NULL,
+    status text NOT NULL CHECK (status IN ('synced','unavailable','invalid')),
+    PRIMARY KEY (binding_id,field)
+);
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 62;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 62);

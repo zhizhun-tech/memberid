@@ -31,7 +31,7 @@ func (b batchDingTalk) SearchEmployees(_ context.Context, _, _, _, _ string, n i
 	}
 	return nil
 }
-func (b batchDingTalk) VerifyMember(_ context.Context, _, _, _, id string, field *directory.Username) (dingtalk.Member, error) {
+func (b batchDingTalk) VerifyMember(_ context.Context, _, _, _, id string, field *directory.Fields) (dingtalk.Member, error) {
 	field.Value = b.names[id]
 	return dingtalk.Member{UserID: id, UnionID: id, DisplayName: "Alex"}, nil
 }
@@ -57,7 +57,7 @@ func (b *batchFeishu) SearchEmployees(_ context.Context, _, _, _, token string) 
 	}
 	return items, next, nil
 }
-func (b *batchFeishu) Employee(_ context.Context, _, _, id string, field *directory.Username) (feishu.Employee, error) {
+func (b *batchFeishu) Employee(_ context.Context, _, _, id string, field *directory.Fields) (feishu.Employee, error) {
 	field.Value = b.names[id]
 	return feishu.Employee{OpenID: id, Name: "Alex", Waiting: b.waiting}, nil
 }

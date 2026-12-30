@@ -284,7 +284,7 @@ The initial profile in [issue #99](https://github.com/zhizhun-tech/memberid/issu
 
 The [dependency inventory](third-party-components.md#saml-idp-and-xml-signatures) records the pinned upstream SAML implementation, XML dependencies, reviewed licenses, retained notices, and advisory reachability limits. [Startup tests](../internal/identityserver/saml_integration_test.go) and HTTP admission tests cover configuration gating. Shared SAML/OIDC tests retain separate protocol transactions and the existing OIDC identity/session contract.
 
-[NameID mappings](saml-nameid.md) extend the initial persistent allocation with an explicit unspecified format and operator-provisioned legacy values. [Explicit forward upgrades and recovery](database-upgrades.md) start at schema 26. [Administrator-managed email](member-email.md) is an optional extension with its own authority and release rules.
+[NameID mappings](saml-nameid.md) extend the initial persistent allocation with an explicit unspecified format and operator-provisioned legacy values. [Explicit forward upgrades and recovery](database-upgrades.md) start at schema 26. [Member email](member-email.md) is an optional extension with its own authority and release rules.
 
 ## Boundaries and validation
 

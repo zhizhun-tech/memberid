@@ -142,6 +142,9 @@ func (service *ManagementService) DeleteProvider(ctx context.Context, principal 
 				}
 			}
 		}
+		if _, err := tx.Exec(ctx, "DELETE FROM directory_profile_mappings WHERE provider_id=$1", id); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE organization_id=$1 AND provider_id=$2", keyOf[Organization](org), id); err != nil {
 			return err
 		}

@@ -154,6 +154,11 @@ ID are fixed. Create another source for a new application. Where at most one
 DingTalk connection exists, **钉钉应用凭据** can configure it or rotate only
 its credential.
 
+On a saved source, **成员邮箱** selects local management, directory email or
+enterprise email. The mapping applies to all Members whose employment is
+managed by that source. Member details show the [effective source and sync
+outcome](member-email.md). Correct a mapped email in the upstream directory.
+
 For [Feishu events](feishu.md#directory-events), edit the saved source and
 select **接收飞书通讯录事件** after verifying permissions. Clear it for polling only.
 For Feishu or [DingTalk HTTP delivery](dingtalk.md#https-delivery), edit the saved

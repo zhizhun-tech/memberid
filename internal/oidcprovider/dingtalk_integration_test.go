@@ -35,7 +35,7 @@ type testDingTalk struct {
 func (provider *testDingTalk) CheckAuthorization(context.Context, string, string, string) error {
 	return provider.authorizationError
 }
-func (provider *testDingTalk) Login(_ context.Context, corp, client, secret, code string, field *directory.Username) (dingtalk.Member, error) {
+func (provider *testDingTalk) Login(_ context.Context, corp, client, secret, code string, field *directory.Fields) (dingtalk.Member, error) {
 	provider.calls.Add(1)
 	if field != nil && field.Source == "jobNumber" {
 		field.Value = provider.jobNumber
@@ -49,7 +49,7 @@ func (provider *testDingTalk) Login(_ context.Context, corp, client, secret, cod
 	return dingtalk.Member{UnionID: "example-union", UserID: "example-employee", DisplayName: "Example Member", DepartmentIDs: []string{"17"}}, nil
 }
 
-func (provider *testDingTalk) VerifyMember(context.Context, string, string, string, string, *directory.Username) (dingtalk.Member, error) {
+func (provider *testDingTalk) VerifyMember(context.Context, string, string, string, string, *directory.Fields) (dingtalk.Member, error) {
 	provider.directoryCalls.Add(1)
 	if provider.directoryBefore != nil {
 		provider.directoryBefore()

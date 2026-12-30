@@ -5,7 +5,7 @@ For planned changes to organization principals and registered API access in
 
 An organization owns its Members. Each Member has a stable identifier that is independent of display names, contact attributes, and authentication-factor changes. A person who participates in two organizations has two Members. There is no global User record.
 
-[Administrator-managed email](member-email.md) is a separate, revisioned attribute. It is not a verified authentication factor or account-binding key. Matching addresses never merge Members; equal addresses in different organizations remain separate identities.
+[Member email](member-email.md) is a separate, revisioned attribute. Members can share an address even within one organization. Email grants no sign-in or account-binding authority.
 
 ## Identifiers
 

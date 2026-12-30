@@ -1,37 +1,69 @@
-# Administrator-managed Member email
+# Member email
 
-MemberID stores one administrator-managed email attribute per Member and can release it through SAML and OIDC under independent policies. It is an organization-owned directory assertion, not proof of mailbox ownership, an authentication factor, a binding, or an account identifier. Member IDs, OIDC subjects, and persistent SAML NameIDs remain independent of the value.
-
-**Accepted, pending implementation in [#325](https://github.com/zhizhun-tech/memberid/issues/325).**
-Email will follow the [primary source's field mappings](directory-synchronization.md#primary-source-and-profile-fields).
-Local and synchronized addresses may repeat within an organization.
-The sections below describe the current behavior.
+MemberID stores one unverified address per Member. Independent SAML and OIDC policies govern disclosure. An address grants no authority over a mailbox or another account. Member IDs, OIDC subjects and persistent SAML NameIDs are independent of this value.
 
 ## Authority and provenance
 
-The only supported source is `administrator`. Platform administrators can manage any organization; organization administrators can manage only their own. Admin Portal operations resolve current management authority and require the separate `organizations/{organizationId}/members/{memberId}/email` permission. Ordinary Members, account self-service, and external authentication callbacks cannot update the value. Protected local operator commands retain installation authority. The management API checks the acting Member or application identity.
+**Implemented.** Email follows the [primary source](directory-synchronization.md#primary-source-and-profile-fields).
+The local source is `administrator`. With a mapping, `source` is `dingtalk`
+or `feishu`. The current employment binding selects the application. This
+also applies when the employee has no email. A secondary sign-in cannot
+change the value. To resume local editing, remove the mapping on the
+connection or return the Member to local management. Both retain the
+last address. A departure alone says nothing about mailbox ownership.
 
-Reads return `address`, `source`, `mailboxVerified`, `revision`, `updatedBy`, and `updatedAt`. `mailboxVerified` is always `false`: no verification message is sent, and callers cannot supply a source or verification flag. `updatedBy` is the acting Member or application identity ID, `installation-operator` for a protected operator, or the historical `installation-manager`. The source is reported even for an empty address; it describes the supported authority, not an existing mailbox assertion. A never-configured value has revision zero, empty `updatedBy`, and null `updatedAt`.
+On the saved connection choose the directory email (`email`) or enterprise
+mailbox (`org_email` on DingTalk and `enterprise_email` on Feishu).
+This choice affects all Members managed by the connection, including new
+hires. Check downstream account matching before enabling it. An explicit
+empty string clears the field. Omission, null, unreadable or invalid data
+preserves the previous value. Correct mapped data at its source.
+
+MemberID uses compatible reads during provisioning, sign-in, return
+verification, event checks and periodic membership checks. A change of
+mapping or primary connection takes effect for editing immediately.
+The next successful read supplies the value. No separate 24-hour wait or
+per-Member email request is required. An optional field error alone does
+not deny admission. A result from a superseded mapping or binding cannot
+replace the new value.
+
+The managed record includes `address`, `source`, `mailboxVerified`,
+`revision`, `updatedBy` and `updatedAt`. For mapped email, `providerId`
+identifies the connection, `sourceField` identifies the selected field
+and `syncStatus` reports `pending`, `synced`, `unavailable` or `invalid`.
+This status describes the field on the latest processed profile read.
+Source availability and failed membership checks are separate diagnostics.
+`mailboxVerified` remains false. `updatedBy` identifies the editing actor
+or `directory` for a synchronized change. An unset address starts at
+revision zero with empty `updatedBy` and null `updatedAt`.
+
+Platform administrators can manage any organization and organization
+administrators can manage their own. The management API checks the acting
+Member or application identity's email permission. Self-service has no
+write access. Local operator commands respect the same field ownership.
 
 Every effective change records the actor, organization, Member, previous address/revision, resulting value/provenance, and timestamp in the management audit. Attribute and audit commit together; an audit failure rolls back the change. Management history contains personal data and requires appropriate access, backup, and retention controls. Authentication events do not include email values.
-
-Provider contact/profile changes and login methods cannot replace this source. There is no fallback to upstream email, phone numbers, or synthetic addresses.
 
 ## Values and updates
 
 The supported profile is one ASCII address of at most 254 bytes, with an unquoted local part of at most 64 bytes and a DNS-style domain containing a dot. Display names, comments, lists, quoted local parts, domain literals, whitespace, and internationalized local parts are rejected. Internationalized domains must use ASCII A-labels. Domain casing is normalized; local-part casing is preserved. No DNS, delivery, or mailbox-ownership check is performed.
 
-Only one Member in an organization may hold a given nonempty address. Conflict comparison is conservatively case-insensitive, including the local part. Duplicates return `409 email_taken` without changing either Member. Equal addresses in different organizations are allowed and never merge those identities. This constraint establishes neither global ownership nor permission to associate downstream accounts.
+Members can share the same address within an organization or across
+organizations. A downstream service that requires unique addresses can
+reject a shared mailbox or select the wrong account. Use stable account
+identifiers and coordinate any address changes with those services.
 
 Writes require both `address` and the inspected current `revision`. Empty address explicitly clears the attribute while preserving revision history. Effective updates increment the revision; identical values with the correct revision return the current record. Stale revisions return `409 conflict`, including recreation of a cleared value with revision zero. After an uncertain response, inspect the current record before another intentional write.
 
-Changing or clearing an address releases its current uniqueness reservation. Reassignment may affect SPs that use email as identity: coordinate downstream accounts before changing it. Retired email addresses are not reserved as permanent identifiers. An update does not revoke sessions or recall an already issued assertion.
+An update does not revoke sessions or recall an already issued assertion.
 
 ## Management interfaces
 
-The Admin Portal Member detail shows **受管邮箱** (Managed email), the administrator source, and unverified mailbox status. Administrators can set, replace, or clear the value; the dialog warns about downstream account association. Changes appear in the Member's operation history. The current record is `email` in the authorized Member detail response. Writes use `PUT /api/v1/organizations/{organizationId}/members/{memberId}/email` with the normal Origin and CSRF checks.
+Member detail shows the address, its source and the latest field outcome.
+Administrators can edit a local value. A mapped value is read-only. Changes
+appear in the Member's operation history.
 
-The management API supports `GET` and `PUT /api/v1/organizations/{organizationId}/members/{memberId}/email` using the caller’s management access token. PUT accepts exactly this replacement shape:
+The management API supports `GET` and `PUT /api/v1/organizations/{organizationId}/members/{memberId}/email` using the caller’s management access token. Local updates use this replacement shape.
 
 ```json
 {"address":"member@example.test","revision":0}
@@ -61,6 +93,6 @@ The [UserInfo contract](oidc.md#managed-email-through-userinfo) uses the same ma
 
 MemberID stores email separately from Members and authentication factors. Startup rejects incompatible schemas without automatic migration or data deletion. [Explicit forward upgrades](database-upgrades.md) start at schema 26.
 
-Focused checks cover mailbox input, management and self-service boundaries, organization isolation, duplicate/stale/concurrent writes, audit rollback, and issuance locking. HTTP tests cover current-value release, missing attributes, stable NameID after edits, equal addresses on independent Members, and phone/password/DingTalk/Feishu reuse without unauthorized OIDC email disclosure. [Independent consumer acceptance](saml-interop.md) exercises the packaged CLI and checks omitted, released, changed, and cleared email at the SP. Upstreams are synthetic; mailbox delivery, real-provider email authority, and automatic downstream account association are not claimed.
+Focused checks cover mailbox input, management and self-service boundaries, organization isolation, shared addresses, stale and concurrent writes, audit rollback, and issuance locking. HTTP tests cover current-value release, missing attributes, stable NameID after edits, equal addresses on independent Members, and phone/password/DingTalk/Feishu reuse without unauthorized OIDC email disclosure. [Independent consumer acceptance](saml-interop.md) exercises the packaged CLI and checks omitted, released, changed, and cleared email at the SP. Upstreams are synthetic; mailbox delivery, real-provider email authority, and automatic downstream account association are not claimed.
 
-On 2026-11-16, Chrome validation on a disposable HTTPS deployment confirmed administrator sign-in, duplicate-address feedback, setting and clearing email, re-assignment, before/after audit display, and the SP Email checkbox persisting after save. The temporary deployment and its database were removed after acceptance.
+Before shared addresses were introduced, Chrome validation on 2026-11-16 on a disposable HTTPS deployment confirmed administrator sign-in, duplicate-address feedback, setting and clearing email, re-assignment, before/after audit display, and the SP Email checkbox persisting after save. The temporary deployment and its database were removed after acceptance.

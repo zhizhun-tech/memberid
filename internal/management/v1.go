@@ -179,8 +179,6 @@ func (w *v1Writer) failure(err error) {
 		problem(w, http.StatusNotFound, "not_found")
 	case errors.Is(err, identity.ErrPasswordUsernameTaken):
 		problem(w, http.StatusConflict, "username_taken")
-	case errors.Is(err, identity.ErrMemberEmailTaken):
-		problem(w, http.StatusConflict, "email_taken")
 	case errors.Is(err, identity.ErrVerifiedDomainRequired):
 		problem(w, http.StatusConflict, "verified_domain_required")
 	case errors.Is(err, identity.ErrConflict):

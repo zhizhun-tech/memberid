@@ -129,7 +129,7 @@ leaves earlier approvals intact.
 
 Expanding a disclosure requires new authority. Previous `email` approvals
 cannot authorize future email release. A stored value or a mapping such
-as [administrator-managed SAML email](member-email.md) cannot extend OIDC
+as [managed SAML email](member-email.md) cannot extend OIDC
 consent or establish mailbox ownership. Applications requiring email-based
 provisioning must use an explicit account-linking or provisioning process.
 

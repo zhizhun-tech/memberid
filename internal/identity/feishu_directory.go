@@ -14,7 +14,7 @@ import (
 
 type feishuDirectory interface {
 	SearchEmployees(context.Context, string, string, string, string) ([]feishu.Employee, string, error)
-	Employee(context.Context, string, string, string, *directory.Username) (feishu.Employee, error)
+	Employee(context.Context, string, string, string, *directory.Fields) (feishu.Employee, error)
 }
 
 type feishuSource struct {
@@ -143,7 +143,7 @@ func (s *ManagementService) provisionFeishu(ctx context.Context, p Principal, or
 
 	timeout, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	field := directory.Username{Source: src.UsernameSource}
+	field := directoryFields(ctx, s.store.pool, src.ID, src.UsernameSource)
 	employee, err := src.directory.Employee(timeout, src.ClientID, src.secret, pick.User, &field)
 	if err != nil {
 		return result, err
@@ -240,6 +240,9 @@ func (s *ManagementService) provisionFeishu(ctx context.Context, p Principal, or
 			_, err = tx.Exec(ctx, `UPDATE members SET creation_source='external',creation_provider_id=$2,authority_kind='external',authority_binding_id=$3 WHERE id=$1`, member.ID, id, b.ID)
 		}
 		if err != nil {
+			return err
+		}
+		if err := applyDirectoryProfile(ctx, tx, b.ID, &field); err != nil {
 			return err
 		}
 		result.Created = true

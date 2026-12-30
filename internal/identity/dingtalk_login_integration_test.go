@@ -18,7 +18,7 @@ import (
 
 type loginDingTalkFunc func(context.Context, string, string, string, string) (dingtalk.Member, error)
 
-func (fn loginDingTalkFunc) Login(ctx context.Context, corp, client, secret, code string, _ *directory.Username) (dingtalk.Member, error) {
+func (fn loginDingTalkFunc) Login(ctx context.Context, corp, client, secret, code string, _ *directory.Fields) (dingtalk.Member, error) {
 	return fn(ctx, corp, client, secret, code)
 }
 

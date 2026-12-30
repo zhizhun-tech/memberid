@@ -1,41 +1,66 @@
 // Package directory contains shared DingTalk and Feishu transport and field handling.
 package directory
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
-// A selected field must occur once and contain a string. Malformed optional
-// values must not turn a valid membership check into a provider outage.
+// Field distinguishes an explicit empty string from absent, null, malformed
+// or repeated properties. Optional data must not break a membership check.
 type Field struct {
-	dst  *string
-	seen bool
+	username *string
+	profile  **string
+	seen     bool
 }
 
 func (f *Field) UnmarshalJSON(raw []byte) error {
-	if f.dst == nil {
+	if f.username == nil && f.profile == nil {
 		return nil
 	}
-	if f.seen || json.Unmarshal(raw, f.dst) != nil {
-		*f.dst = ""
+	var value *string
+	if f.seen || json.Unmarshal(raw, &value) != nil {
+		value = nil
 	}
 	f.seen = true
+	if f.profile != nil {
+		*f.profile = value
+	}
+	if f.username != nil {
+		*f.username = ""
+		if value != nil {
+			*f.username = *value
+		}
+	}
 	return nil
 }
 
-type Username struct {
-	Source string
-	Value  string
+// Fields selects independent values from the same directory response.
+// Source and Value belong to the initial username rule.
+type Fields struct {
+	Source, Value string
+	Revision      int64
+	Started       time.Time
+	EmailSource   string
+	Email         *string
 }
 
-func (u *Username) Select(job, email, enterprise *Field) {
+func (u *Fields) Select(job, email, enterprise *Field) {
 	if u == nil {
 		return
 	}
 	switch u.Source {
 	case "jobNumber":
-		job.dst = &u.Value
+		job.username = &u.Value
 	case "email":
-		email.dst = &u.Value
+		email.username = &u.Value
 	case "enterpriseEmail":
-		enterprise.dst = &u.Value
+		enterprise.username = &u.Value
+	}
+	switch u.EmailSource {
+	case "email":
+		email.profile = &u.Email
+	case "enterpriseEmail":
+		enterprise.profile = &u.Email
 	}
 }

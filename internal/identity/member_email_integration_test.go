@@ -46,8 +46,8 @@ func TestMemberEmailAuthorityConflictsAndAudit(t *testing.T) {
 		t.Fatal("cross-organization matching contacts must remain possible", err)
 	}
 	input.Address = "member@example.test"
-	if _, err := service.PutMemberEmail(t.Context(), principal, org.ID, admin.ID, input); !errors.Is(err, ErrMemberEmailTaken) {
-		t.Fatal("ambiguous active email", err)
+	if _, err := service.PutMemberEmail(t.Context(), principal, org.ID, admin.ID, input); err != nil {
+		t.Fatal("shared mailbox rejected", err)
 	}
 	input.Address = "changed@example.test"
 	if _, err := service.PutMemberEmail(t.Context(), principal, org.ID, member.ID, input); !errors.Is(err, ErrConflict) {

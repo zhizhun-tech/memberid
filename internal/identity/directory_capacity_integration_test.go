@@ -36,7 +36,7 @@ func (p *sampleDirectory) CheckAuthorization(ctx context.Context, client, secret
 func (p *sampleDirectory) Login(_ context.Context, client, _, _, code, _ string) (feishu.Profile, error) {
 	return feishu.Profile{TenantKey: client, OpenID: code, Name: "Synthetic"}, nil
 }
-func (p *sampleDirectory) Membership(ctx context.Context, _, _, id string, field *directory.Username) (bool, error) {
+func (p *sampleDirectory) Membership(ctx context.Context, _, _, id string, field *directory.Fields) (bool, error) {
 	if field == nil {
 		p.lookups.Add(1)
 	}
@@ -47,7 +47,7 @@ func (p *sampleDirectory) Membership(ctx context.Context, _, _, id string, field
 	}
 	return p.visible.Load() && (id == "sample-1" || id == "sample-2"), nil
 }
-func (p *sampleDirectory) VerifyMember(ctx context.Context, _, _, _, id string, field *directory.Username) (dingtalk.Member, error) {
+func (p *sampleDirectory) VerifyMember(ctx context.Context, _, _, _, id string, field *directory.Fields) (dingtalk.Member, error) {
 	departed, err := p.Membership(ctx, "", "", id, field)
 	if err != nil {
 		return dingtalk.Member{}, err
@@ -73,7 +73,7 @@ func sampleFeishuSource(t *testing.T, apps *FeishuApplications, org Organization
 
 type skewedFeishu struct{ sampleDirectory }
 
-func (p *skewedFeishu) Membership(_ context.Context, _, _, id string, _ *directory.Username) (bool, error) {
+func (p *skewedFeishu) Membership(_ context.Context, _, _, id string, _ *directory.Fields) (bool, error) {
 	p.lookups.Add(1)
 	return p.visible.Load() && (id == "sample-901" || id == "sample-900"), nil
 }

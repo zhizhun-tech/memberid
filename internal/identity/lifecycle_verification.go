@@ -34,7 +34,8 @@ func (s *ManagementService) verifyReturn(ctx context.Context, org, id string, so
 		if err != nil {
 			return nil, err
 		}
-		member, departed, err := s.dingTalk.lookupEmployee(ctx, provider, app, snapshot)
+		fields := selectedFields(ctx, s.store.pool, source.ProviderID)
+		member, departed, err := s.dingTalk.lookupEmployee(ctx, provider, app, snapshot, fields)
 		if errors.Is(err, dingtalk.ErrAuthorizationDenied) {
 			return nil, ErrProviderUnavailable
 		}
@@ -65,7 +66,10 @@ func (s *ManagementService) verifyReturn(ctx context.Context, org, id string, so
 			if err := recordDingTalkPresence(ctx, tx, id, app.ProviderID, snapshot.employeeID, member, at); err != nil {
 				return err
 			}
-			return writeEmployment(ctx, tx, source.BindingID, at, false)
+			if err := writeEmployment(ctx, tx, source.BindingID, at, false); err != nil {
+				return err
+			}
+			return applyDirectoryProfile(ctx, tx, source.BindingID, fields)
 		}, nil
 	case "feishu":
 		if s.feishu == nil {
@@ -80,7 +84,8 @@ func (s *ManagementService) verifyReturn(ctx context.Context, org, id string, so
 			snapshot.factorStatus != "active" || org == s.store.systemOrganizationID {
 			return nil, ErrIneligible
 		}
-		waiting, departed, err := s.feishu.lookupMembership(ctx, snapshot)
+		fields := selectedFields(ctx, s.store.pool, source.ProviderID)
+		waiting, departed, err := s.feishu.lookupMembership(ctx, snapshot, fields)
 		if errors.Is(err, feishu.ErrPermissionDenied) || errors.Is(err, feishu.ErrMembershipUnknown) {
 			return nil, ErrProviderUnavailable
 		}
@@ -103,7 +108,10 @@ func (s *ManagementService) verifyReturn(ctx context.Context, org, id string, so
  VALUES($1,$2,false,'') ON CONFLICT(binding_id) DO UPDATE SET checked_at=$2,departed=false,waiting=''`, source.BindingID, at); err != nil {
 				return err
 			}
-			return writeEmployment(ctx, tx, source.BindingID, at, false)
+			if err := writeEmployment(ctx, tx, source.BindingID, at, false); err != nil {
+				return err
+			}
+			return applyDirectoryProfile(ctx, tx, source.BindingID, fields)
 		}, nil
 	default:
 		return nil, ErrIneligible

@@ -12,7 +12,7 @@ import (
 )
 
 type DingTalkLoginProvider interface {
-	Login(context.Context, string, string, string, string, *directory.Username) (dingtalk.Member, error)
+	Login(context.Context, string, string, string, string, *directory.Fields) (dingtalk.Member, error)
 }
 
 // DingTalkLoginContext binds an attempt to current policy revisions; it is not authentication evidence.
@@ -46,7 +46,7 @@ type DingTalkLoginProof struct {
 	verifier        *DingTalkVerifier
 	application     DingTalkApplication
 	member          dingtalk.Member
-	username        string
+	fields          directory.Fields
 	startedAt       time.Time
 	authenticatedAt time.Time
 }
@@ -105,7 +105,7 @@ func (verifier *DingTalkVerifier) Verify(ctx context.Context, login DingTalkLogi
 	}
 	timeout, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	field := directory.Username{Source: app.UsernameSource}
+	field := directoryFields(ctx, verifier.applications.store.pool, app.ProviderID, app.UsernameSource)
 	order, err := directoryObservation(ctx, verifier.applications.store.pool)
 	if err != nil {
 		return DingTalkLoginProof{}, err
@@ -125,7 +125,7 @@ func (verifier *DingTalkVerifier) Verify(ctx context.Context, login DingTalkLogi
 	// authentication time and proof deadline retain whole-second precision.
 	return DingTalkLoginProof{
 		order: order, verifier: verifier, application: app.DingTalkApplication, member: member,
-		username: field.Value, startedAt: startedAt, authenticatedAt: verifier.now().UTC(),
+		fields: field, startedAt: startedAt, authenticatedAt: verifier.now().UTC(),
 	}, nil
 }
 
@@ -164,7 +164,7 @@ func (verifier *DingTalkVerifier) admit(ctx context.Context, tx pgx.Tx, proof Di
 	if proof.verifier != verifier || !proof.validAt(verifier.now()) {
 		return MemberAdmission{}, ErrIneligible
 	}
-	result, err := verifier.applications.resolveEmployee(ctx, tx, proof.application, proof.member, proof.username, proof.authenticatedAt, proof.order, target, nil)
+	result, err := verifier.applications.resolveEmployee(ctx, tx, proof.application, proof.member, proof.fields, proof.authenticatedAt, proof.order, target, nil)
 	if err != nil {
 		return MemberAdmission{}, err
 	}
@@ -187,7 +187,7 @@ type resolvedEmployee struct {
 
 // Both first login and directory provisioning serialize on the same organization and source.
 // Directory evidence never yields a Verification or consumes a system admission approval.
-func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, tx pgx.Tx, app DingTalkApplication, employee dingtalk.Member, username string, observedAt time.Time, order int64, target *dingTalkLinkTarget, check *provisioningCheck) (resolvedEmployee, error) {
+func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, tx pgx.Tx, app DingTalkApplication, employee dingtalk.Member, fields directory.Fields, observedAt time.Time, order int64, target *dingTalkLinkTarget, check *provisioningCheck) (resolvedEmployee, error) {
 	directoryOnly := check != nil
 	organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns()+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](app.OrganizationID)))
 	if err != nil {
@@ -326,7 +326,7 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 			return resolvedEmployee{}, err
 		}
 		memberID = createdMember.ID
-		assigned, err = review.assign(ctx, tx, current.Provider(), app.OrganizationID, memberID, username)
+		assigned, err = review.assign(ctx, tx, current.Provider(), app.OrganizationID, memberID, fields.Value)
 		if err != nil {
 			return resolvedEmployee{}, err
 		}
@@ -365,6 +365,9 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 	}
 	if recordConfirmation {
 		if err = recordEmployment(ctx, tx, bound.ID, observedAt, false, created); err != nil {
+			return resolvedEmployee{}, err
+		}
+		if err = applyDirectoryProfile(ctx, tx, bound.ID, &fields); err != nil {
 			return resolvedEmployee{}, err
 		}
 	}

@@ -20,7 +20,7 @@ type Member struct {
 
 // Login exchanges a browser authorization code and independently verifies corporation membership.
 // Upstream access and refresh credentials never leave this transport.
-func (client *Client) Login(ctx context.Context, corpID, clientID, secret, code string, username *directory.Username) (Member, error) {
+func (client *Client) Login(ctx context.Context, corpID, clientID, secret, code string, username *directory.Fields) (Member, error) {
 	if !ValidCredentials(corpID, clientID, secret) || !validValue(code, 4096) {
 		return Member{}, ErrUnavailable
 	}
@@ -43,7 +43,7 @@ func (client *Client) Login(ctx context.Context, corpID, clientID, secret, code 
 
 // VerifyMember obtains current directory evidence for an already known provider subject.
 // An unavailable lookup does not establish that the person left the organization.
-func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret, unionID string, username *directory.Username) (Member, error) {
+func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret, unionID string, username *directory.Fields) (Member, error) {
 	if !ValidCredentials(corpID, clientID, secret) || !validValue(unionID, 512) {
 		return Member{}, ErrUnavailable
 	}

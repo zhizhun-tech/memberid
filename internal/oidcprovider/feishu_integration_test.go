@@ -36,7 +36,7 @@ type testFeishu struct {
 	membershipResult     func(string, string) (bool, error)
 }
 
-func (provider *testFeishu) Membership(ctx context.Context, clientID, secret, openID string, field *directory.Username) (bool, error) {
+func (provider *testFeishu) Membership(ctx context.Context, clientID, secret, openID string, field *directory.Fields) (bool, error) {
 	provider.membershipCalls.Add(1)
 	if field != nil && field.Source == "jobNumber" {
 		field.Value = provider.jobNumber

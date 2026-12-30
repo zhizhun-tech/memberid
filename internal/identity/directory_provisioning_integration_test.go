@@ -29,7 +29,7 @@ func (p *provisioningProvider) SearchEmployees(_ context.Context, _, _, _, _ str
 	visit(0, dingtalk.DirectoryEmployee{UserID: "example-employee", UnionID: "example-union", Name: "Example"})
 	return nil
 }
-func (p *provisioningProvider) VerifyMember(_ context.Context, _, _, _, _ string, field *directory.Username) (dingtalk.Member, error) {
+func (p *provisioningProvider) VerifyMember(_ context.Context, _, _, _, _ string, field *directory.Fields) (dingtalk.Member, error) {
 	if field != nil && field.Source == "jobNumber" {
 		field.Value = p.jobNumber
 	}

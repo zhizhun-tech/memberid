@@ -11,7 +11,7 @@ import (
 )
 
 type DingTalkDirectoryProvider interface {
-	VerifyMember(context.Context, string, string, string, string, *directory.Username) (dingtalk.Member, error)
+	VerifyMember(context.Context, string, string, string, string, *directory.Fields) (dingtalk.Member, error)
 }
 
 type DingTalkDirectory struct {

@@ -28,7 +28,7 @@ func (p *testFeishu) SearchEmployees(_ context.Context, _, _, q, page string) ([
 	}
 	return []feishu.Employee{{OpenID: "ou_example", Name: "Example", Names: []string{"小明"}, JobNumber: "00123", Title: "Engineer", Department: "Development"}, {OpenID: "ou_other", Name: "Example"}}, "more", nil
 }
-func (p *testFeishu) Employee(_ context.Context, _, _, id string, field *directory.Username) (feishu.Employee, error) {
+func (p *testFeishu) Employee(_ context.Context, _, _, id string, field *directory.Fields) (feishu.Employee, error) {
 	if p.directoryBefore != nil {
 		p.directoryBefore()
 	}

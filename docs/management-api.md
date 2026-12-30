@@ -206,6 +206,12 @@ They do not grant directory read access to a downstream application.
   settings change use `PUT …/providers/{kind}/{providerId}` with the original
   tenant and client, the reviewed settings and `expectedRevision`. Omit
   `clientSecret` to preserve the stored credential.
+- To map [Member email](member-email.md), include `profileMapping` in the
+  provider PUT. Pass `revision` from the listed mapping or zero for first
+  setup, and `email` set to `email`, `enterpriseEmail` or `none` (local).
+  Omit the object to keep the current settings. The mapping revision is
+  independent of the provider and callback revisions. Changes apply to
+  existing and new Members managed by this connection.
 - For a saved DingTalk or Feishu application with an HTTPS issuer, use
   `directoryCallbackUrl` from the list for [DingTalk](dingtalk.md#https-delivery)
   or [Feishu](feishu.md#directory-events) event delivery.
@@ -1978,7 +1984,7 @@ attribute can authorize a binding.
 
 `GET /api/v1/organizations/{organizationId}/members/{memberId}/email` returns the current email record, including an unset record at revision zero. `PUT` at the same resource accepts required `address` and expected `revision`; empty address clears. The [managed email contract](member-email.md) defines its authority, provenance and validation rules.
 
-Email writes commit with their audit event and reject an address already assigned to another Member in that organization with 409 `email_taken`. Stale revisions return 409 `conflict`. Same-value writes at the current revision are no-ops. Missing or cleared addresses are omitted from SAML assertions and OIDC UserInfo. These values are administrator assertions, not mailbox-control verification, login identifiers, or automatic account links. Clients cannot submit provenance or verification fields.
+Members may share addresses. Writes commit with their audit event. A stale revision or a directory-managed field returns 409 `conflict`. Same-value writes at the current revision are no-ops. Missing or cleared addresses are omitted from SAML assertions and OIDC UserInfo. Local and synchronized addresses are unverified and carry no login or linking authority. Clients cannot submit provenance or verification fields.
 
 ## SAML NameID for an enrolled organization
 
