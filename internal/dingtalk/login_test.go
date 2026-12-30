@@ -209,6 +209,9 @@ func TestDingTalkWorkFields(t *testing.T) {
 		if err != nil || *calls != len(replies)-2 || fields.EmployeeID == nil || *fields.EmployeeID != "001" || fields.Value != "001" || fields.JobTitle == nil || *fields.JobTitle != "Analyst" || fields.HireDate == nil || *fields.HireDate != "2024-01-01T00:00:00Z" {
 			t.Fatal(tc, err)
 		}
+		if strings.Contains(tc.reply, "60011") != reflect.DeepEqual(fields.DeniedFields, []string{"department"}) {
+			t.Fatal("department permission", tc)
+		}
 		if tc.want == "?" && fields.Department != nil || tc.want != "?" && (fields.Department == nil || *fields.Department != tc.want) {
 			t.Fatal("wrong department", tc)
 		}

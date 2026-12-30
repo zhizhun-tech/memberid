@@ -297,6 +297,33 @@ field. Only its UUID reservation and historical audit evidence remain.
 Reusing a key always creates an empty field with a new UUID. This deletion
 rule is settled even if the ownership model changes.
 
+### Directory sync review
+
+Under `/api/v1/organizations/{organizationId}`, administrators can use
+[these operations](management-operation-catalog.md) to review current
+problems. The Admin Portal uses the same paths under `/bff/v1` with
+its usual session, CSRF and write review checks.
+
+- GET `/directory-sync` returns up to 50 non-departed Members with
+  mapped field problems or no login username. Pass `nextAfter` as
+  `after` for the next page. Each problem identifies the affected field,
+  mapped source and current reason. A pending read, confirmed empty
+  optional value, invalid input and unavailable value are distinct.
+  Explicit permission denials and throttling have separate reasons.
+  Unmapped fields stay local and have no sync problem.
+- POST `/members/{memberId}/directory-sync` for a ready primary binding.
+  Copy `bindingId`, `mappingRevision` and `usernameSource` from the row
+  and select one `action`. A conflict requires another review. On a
+  provider error, check the connection and reload the list before retrying.
+
+| Action | Result |
+| --- | --- |
+| `retryProfile` | Read all mapped fields. `retried` means the read completed. Review the refreshed list for unresolved fields. Audit the administrator request as `member.profile.retry` and record changed values under the existing directory audit rules. |
+| `fillUsername` | Apply the [username rule](#initial-directory-usernames) to a fresh read for a Member still missing a username. Return `assigned`, `missing`, `invalid` or `taken`. A successful assignment uses the existing login-name audit and creates no password. |
+
+Neither operation reactivates a Member or renews employment evidence.
+A later regular check can resolve a field independently of the review.
+
 ### Member work profile
 
 Use GET and PUT on
@@ -1824,7 +1851,7 @@ On the provider create and update routes for DingTalk and Feishu, set `usernameS
 
 Grant the application directory access to the employee and read permission for the chosen field. Enterprise addresses also require a provisioned mailbox. DingTalk third-party enterprise applications can omit both email fields. Check [DingTalk employee details](https://open.dingtalk.com/document/development/query-user-details) and [Feishu contacts](https://open.feishu.cn/document/server-docs/contact-v3/user/get) for field access.
 
-First sign-in and explicit provisioning apply the rule only to a new Member. Use 1–64 ASCII letters, numbers, dots, hyphens or underscores starting with a letter or number. Store lowercase. Never use a fallback, append suffixes, update a reused Member, match accounts, issue a password or verify a mailbox. Missing, unreadable, invalid or occupied names leave the username unset by default. Strict mode rejects the entire creation. Authentication events distinguish `usernameMissing`, `usernameInvalid` and `usernameTaken` without recording source values. A later job number requires explicit assignment. See [SAML mapping](saml.md#username-mapping).
+First sign-in and explicit provisioning apply the rule only to a new Member. Use 1–64 ASCII letters, numbers, dots, hyphens or underscores starting with a letter or number. Store lowercase. Never use a fallback, append suffixes, update a reused Member, match accounts, issue a password or verify a mailbox. Missing, unreadable, invalid or occupied names leave the username unset by default. Strict mode rejects the entire creation. Authentication events distinguish `usernameMissing`, `usernameInvalid` and `usernameTaken` without recording source values. A later job number requires [explicit assignment](#directory-sync-review). See [SAML mapping](saml.md#username-mapping).
 
 An administrator can POST the provider ID and selection to `/api/v1/organizations/{organizationId}/dingtalk-directory/preview`. A preview may report `reuse`, a proposed `username`, or a `usernameIssue` (`missing`, `invalid`, `taken`) with `rejectCreation` when applicable. It reserves nothing. The final request rechecks the employee and uniqueness and reports a nonfatal assignment failure in `usernameIssue`. Directory search never returns the proposed name or source address.
 

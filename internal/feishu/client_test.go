@@ -182,6 +182,7 @@ func TestTransportFailureStaysUnavailable(t *testing.T) {
 func TestFeishuWorkFields(t *testing.T) {
 	for _, tc := range []struct{ members, want string }{
 		{`"department_ids":["od_a"]`, "Design"},
+		{`"department_ids":["od_a"]`, "denied"},
 		{`"department_ids":["od_b","od_a"],"orders":[{"department_id":"od_b","is_primary_dept":false},{"department_id":"od_a","is_primary_dept":true}]`, "Design"},
 		{`"department_ids":["od_a","od_b"]`, "?"},
 		{`"department_ids":["od_a","od_b"],"orders":[{"department_id":"od_a","is_primary_dept":true}]`, "?"},
@@ -199,6 +200,9 @@ func TestFeishuWorkFields(t *testing.T) {
 			case 2:
 				return response(200, `{"code":0,"data":{"user":{"open_id":"ou_example","employee_no":"0002","job_title":"","join_time":1704067200,"status":{"is_resigned":false,"is_activated":true,"is_frozen":false,"is_exited":false,"is_unjoin":false},`+tc.members+`}}}`), nil
 			default:
+				if tc.want == "denied" {
+					return response(403, `{"code":99991672}`), nil
+				}
 				if tc.want != "Design" || r.URL.Path != "/open-apis/contact/v3/departments/od_a" || r.Header.Get("Authorization") != "Bearer example-token" {
 					t.Fatal("unexpected department request", tc)
 				}
@@ -209,6 +213,12 @@ func TestFeishuWorkFields(t *testing.T) {
 		left, err := c.Membership(t.Context(), "cli_example", "example-secret", "ou_example", &fields)
 		if err != nil || left || fields.EmployeeID == nil || *fields.EmployeeID != "0002" || fields.JobTitle == nil || *fields.JobTitle != "" || fields.HireDate == nil || *fields.HireDate != "2024-01-01T00:00:00Z" {
 			t.Fatal(tc, err)
+		}
+		if tc.want == "denied" {
+			if fields.Department != nil || len(fields.DeniedFields) != 1 || fields.DeniedFields[0] != "department" {
+				t.Fatal("department permission", tc)
+			}
+			continue
 		}
 		if tc.want == "?" && fields.Department != nil || tc.want != "?" && (fields.Department == nil || *fields.Department != tc.want) {
 			t.Fatal("department", tc)

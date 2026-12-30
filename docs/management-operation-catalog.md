@@ -223,6 +223,8 @@ and `M`. Source and test references are indexed by row ID below.
 | M8 | `POST /api/v1/M/password/reset` with an empty JSON object | `M/password` | `update` | Platform | Admin Portal write; retain the username and revoke the Member's grants and password-authenticated SSO sessions. |
 | M9 | `PUT /api/v1/M/login-name` with `expectedUsername` and `username` | `M/loginName` | `create` when expected is empty, otherwise `update` | Platform; own organization admin | First assignment works without a password. Rename checks the expected name and releases it immediately. |
 | M10 | `PUT /api/v1/M/email`; `GET`/`PUT /api/v1/M/email`; `memberid-operator member email inspect/set` | `M/email` | `get` on read; `update` on write | Admin Portal and API: Platform or own organization admin; CLI: operator | Admin Portal write or installation checkpoint; local field ownership, expected revision and atomic audit. Self-service is denied. |
+| M11 | `GET /api/v1/O/directory-sync` | `O/members` and `O/providers` | `list` on both | Platform or own organization admin | Current field outcomes and missing usernames. No raw directory data. |
+| M12 | `POST /api/v1/M/directory-sync` | `O/providers` and `M`, plus the [action targets](management-api.md#directory-sync-review) | `list` and `get`, plus `update` on `M`, `M/email` and `M/work-profile` for retry, or `create` on `M/loginName` for first assignment | Platform or own organization admin | Recheck authority after the directory read. |
 
 Both password operations return the username and generated password in a
 non-cacheable response after commit. Member detail and operation history do

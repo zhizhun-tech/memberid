@@ -178,6 +178,7 @@ CREATE TABLE directory_profile_checks (
     field text NOT NULL,
     mapping_revision bigint NOT NULL,
     started_at timestamptz NOT NULL,
+    failure_reason text NOT NULL DEFAULT '',
     status text NOT NULL CHECK (status IN ('synced','unavailable','invalid')),
     PRIMARY KEY (binding_id,field)
 );

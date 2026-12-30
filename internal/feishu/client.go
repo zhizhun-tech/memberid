@@ -198,7 +198,7 @@ func (client *Client) Membership(ctx context.Context, clientID, secret, openID s
 		username.HireDate = directory.HireTimestamp(result.Data.User.Joined, time.Second)
 	}
 	if username.Wants("department") {
-		username.Department = client.primaryDepartment(ctx, token, result.Data.User.Departments, result.Data.User.Orders)
+		username.Department = client.primaryDepartment(ctx, token, result.Data.User.Departments, result.Data.User.Orders, username)
 	}
 	return false, nil
 }
@@ -258,7 +258,7 @@ func (client *Client) request(ctx context.Context, method, endpoint, contentType
 	return res.StatusCode
 }
 
-func (client *Client) primaryDepartment(ctx context.Context, token string, rawIDs, rawOrders json.RawMessage) *string {
+func (client *Client) primaryDepartment(ctx context.Context, token string, rawIDs, rawOrders json.RawMessage, fields *directory.Fields) *string {
 	var ids []string
 	if json.Unmarshal(rawIDs, &ids) != nil || ids == nil {
 		return nil
@@ -314,6 +314,9 @@ func (client *Client) primaryDepartment(ctx context.Context, token string, rawID
 	lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	status := client.request(lookup, http.MethodGet, "https://open.feishu.cn/open-apis/contact/v3/departments/"+url.PathEscape(primary)+"?department_id_type=open_department_id", "", nil, token, &reply)
+	if reply.Code != nil && (*reply.Code == 41050 || *reply.Code == 99991672) {
+		fields.DeniedFields = append(fields.DeniedFields, "department")
+	}
 	dept := reply.Data.Department
 	if status != http.StatusOK || reply.Code == nil || *reply.Code != 0 || dept.ID != primary || dept.Name == "" {
 		return nil

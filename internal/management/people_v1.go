@@ -138,6 +138,18 @@ func (h *Handler) identityRoutes(prefix string) {
 	register("POST "+prefix+"/eligibility", h.eligibility)
 	register("POST "+prefix+"/organizations/{organizationId}/member-eligibility", h.memberEligibility)
 	h.memberEmailRoutes(prefix)
+	h.routes.HandleFunc("GET "+prefix+"/organizations/{organizationId}/directory-sync", WithQuery(func(w http.ResponseWriter, r *http.Request) {
+		value, err := h.service.DirectorySync(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.URL.Query().Get("after"))
+		respond(w, http.StatusOK, value, err)
+	}, "after"))
+	register("POST "+prefix+"/organizations/{organizationId}/members/{memberId}/directory-sync", func(w http.ResponseWriter, r *http.Request) {
+		var input identity.SyncRequest
+		if !DecodeRequest(w, r, &input) {
+			return
+		}
+		value, err := h.service.RecoverDirectorySync(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"), input)
+		respond(w, http.StatusOK, value, err)
+	})
 	h.memberWorkProfileRoutes(prefix)
 	h.memberFieldRoutes(prefix)
 	lifecycle := prefix + "/organizations/{organizationId}/members/{memberId}/lifecycle"
