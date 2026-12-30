@@ -24,6 +24,7 @@ const usernameSources = {
   email: "邮箱",
   enterpriseEmail: "企业邮箱",
 }
+const workLabels = { employeeId: "工号", department: "主部门", jobTitle: "职位", employeeHireDate: "入职日期" }
 const nameSources = { none: "本地管理", name: "通讯录姓名", englishName: "英文名" }
 const emailSources = { none: "本地管理", email: "通讯录邮箱", enterpriseEmail: "企业邮箱" }
 const authorization: Record<string, string> = {
@@ -192,6 +193,7 @@ function Settings({
     <>
       <p>成员姓名　{nameSources[item.profileMapping?.displayName ?? "none"]}</p>
       <p>成员邮箱　{emailSources[item.profileMapping?.email ?? "none"]}</p>
+      <p>同步工作资料　{item.profileMapping?.workFields?.map((field) => workLabels[field]).join("、") || "无"}</p>
       <p>
         初始用户名　{usernameSources[item.usernameSource]}{" "}
         {item.rejectMissingUsername && " · 缺失时拒绝创建"}
@@ -262,8 +264,11 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
   const [nameSource, setNameSource] = useState<keyof typeof nameSources>(
     item?.profileMapping?.displayName ?? "none"
   )
-  const profileMapping = { revision: item?.profileMapping?.revision ?? 0, email, displayName: nameSource }
+  const savedFields = item?.profileMapping?.workFields ?? []
+  const [workFields, setWorkFields] = useState<(keyof typeof workLabels)[]>(savedFields)
+  const profileMapping = { revision: item?.profileMapping?.revision ?? 0, email, displayName: nameSource, workFields }
   const changedMapping =
+    workFields.length !== savedFields.length || workFields.some((key) => !savedFields.includes(key)) ||
     email !== (item?.profileMapping?.email ?? "none") ||
     nameSource !== (item?.profileMapping?.displayName ?? "none")
   const [usernameSource, select] = useState<Provider["usernameSource"]>(
@@ -300,7 +305,7 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
             {body.clientId} · {body.tenantId}
           </p>
           <Settings item={{ ...body, profileMapping }} />
-          {changedMapping && (email !== "none" || nameSource !== "none") && (
+          {changedMapping && (workFields.length > 0 || email !== "none" || nameSource !== "none") && (
             <Alert type="warning" title="同步可能覆盖由此身份源管理的成员资料。" />
           )}
           {replaceCallback && <Alert type="warning" title="保存后仅新回调凭据有效。请同步更新企业应用的事件订阅配置。" />}
@@ -421,6 +426,18 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
                 value={email}
                 onChange={setEmail}
                 options={Object.entries(emailSources).map(([value, label]) => ({ value, label }))}
+              />
+            </label>
+          )}
+          {item && (
+            <label className="people-label">
+              同步工作资料
+              <Select
+                mode="multiple"
+                value={workFields}
+                placeholder="全部本地管理"
+                onChange={setWorkFields}
+                options={Object.entries(workLabels).map(([value, label]) => ({ value, label }))}
               />
             </label>
           )}

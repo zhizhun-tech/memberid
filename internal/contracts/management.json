@@ -5636,6 +5636,16 @@
         "additionalProperties": false,
         "required": ["employeeId", "department", "jobTitle", "employeeHireDate", "revision"],
         "properties": {
+          "sync": {
+            "type": "object", "readOnly": true, "additionalProperties": false,
+            "description": "GET only. Only fields managed by the primary connection are listed.",
+            "properties": {
+              "employeeId": { "$ref": "#/components/schemas/FieldSync" },
+              "department": { "$ref": "#/components/schemas/FieldSync" },
+              "jobTitle": { "$ref": "#/components/schemas/FieldSync" },
+              "employeeHireDate": { "$ref": "#/components/schemas/FieldSync" }
+            }
+          },
           "employeeId": {
             "type": "string",
             "maxLength": 256
@@ -8150,6 +8160,11 @@
         "required": ["revision", "email"],
         "properties": {
           "revision": { "type": "integer", "format": "int64", "minimum": 0, "description": "Use the listed mapping revision, or zero for first setup." },
+          "workFields": {
+            "type": "array", "uniqueItems": true,
+            "description": "List mapped work fields. Omit to keep the current selection. An empty list returns all work fields to local management.",
+            "items": { "type": "string", "enum": ["employeeId", "department", "jobTitle", "employeeHireDate"] }
+          },
           "displayName": { "type": "string", "enum": ["none", "name", "englishName"], "description": "Use englishName only on Feishu. Omit to keep the current mapping." },
           "email": { "type": "string", "enum": ["none", "email", "enterpriseEmail"] }
         }

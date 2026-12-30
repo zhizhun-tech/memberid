@@ -123,7 +123,7 @@ func (store *Store) Providers(ctx context.Context, organizationID string) ([]Pro
 	if _, err := store.Organization(ctx, ParseKey[Organization](organizationID)); err != nil {
 		return nil, err
 	}
-	rows, err := store.pool.Query(ctx, `SELECT provider_id,type,display_name,tenant_id,client_id,enabled,auto_create_members,auto_reactivate_members,username_source,reject_missing_username,authorization_status,providers.revision,created_at,callback_revision,events_enabled,coalesce(mapping.revision,0),coalesce(mapping.email_source,'none'),coalesce(mapping.display_name_source,'none')
+	rows, err := store.pool.Query(ctx, `SELECT provider_id,type,display_name,tenant_id,client_id,enabled,auto_create_members,auto_reactivate_members,username_source,reject_missing_username,authorization_status,providers.revision,created_at,callback_revision,events_enabled,coalesce(mapping.revision,0),coalesce(mapping.email_source,'none'),coalesce(mapping.display_name_source,'none'),mapping.work_fields
  FROM (
  SELECT provider_id,'dingtalk' AS type,display_name,corp_id AS tenant_id,client_id,enabled,auto_create_members,auto_reactivate_members,username_source,reject_missing_username,authorization_status,revision,created_at,callback_revision,false AS events_enabled
  FROM dingtalk_applications WHERE organization_id=$1
@@ -139,7 +139,7 @@ func (store *Store) Providers(ctx context.Context, organizationID string) ([]Pro
 	for rows.Next() {
 		var item Provider
 		var mapping ProfileMapping
-		if err := rows.Scan(&item.ID, &item.Type, &item.DisplayName, &item.TenantID, &item.ClientID, &item.Enabled, &item.AutoCreateMembers, &item.AutoReactivateMembers, &item.UsernameSource, &item.RejectMissingUsername, &item.AuthorizationStatus, &item.Revision, &item.CreatedAt, &item.CallbackRevision, &item.DirectoryEventsEnabled, &mapping.Revision, &mapping.Email, &mapping.DisplayName); err != nil {
+		if err := rows.Scan(&item.ID, &item.Type, &item.DisplayName, &item.TenantID, &item.ClientID, &item.Enabled, &item.AutoCreateMembers, &item.AutoReactivateMembers, &item.UsernameSource, &item.RejectMissingUsername, &item.AuthorizationStatus, &item.Revision, &item.CreatedAt, &item.CallbackRevision, &item.DirectoryEventsEnabled, &mapping.Revision, &mapping.Email, &mapping.DisplayName, &mapping.WorkFields); err != nil {
 			return nil, err
 		}
 		if mapping.Revision > 0 {

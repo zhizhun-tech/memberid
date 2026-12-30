@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/directory"
 )
@@ -143,6 +144,10 @@ func (client *Client) Membership(ctx context.Context, clientID, secret, openID s
 				OpenID          string          `json:"open_id"`
 				Name            directory.Field `json:"name"`
 				English         directory.Field `json:"en_name"`
+				Title           directory.Field `json:"job_title"`
+				Joined          json.RawMessage `json:"join_time"`
+				Departments     json.RawMessage `json:"department_ids"`
+				Orders          json.RawMessage `json:"orders"`
 				JobNumber       directory.Field `json:"employee_no"`
 				Email           directory.Field `json:"email"`
 				EnterpriseEmail directory.Field `json:"enterprise_email"`
@@ -157,6 +162,9 @@ func (client *Client) Membership(ctx context.Context, clientID, secret, openID s
 		} `json:"data"`
 	}
 	var name, english string
+	if username.Wants("jobTitle") {
+		result.Data.User.Title = directory.Optional(&username.JobTitle)
+	}
 	result.Data.User.Name = directory.Text(&name)
 	result.Data.User.English = directory.Text(&english)
 	username.Select(&result.Data.User.JobNumber, &result.Data.User.Email, &result.Data.User.EnterpriseEmail)
@@ -186,6 +194,12 @@ func (client *Client) Membership(ctx context.Context, clientID, secret, openID s
 		return false, ErrMembershipUnknown
 	}
 	username.SelectName(name, english)
+	if username.Wants("employeeHireDate") {
+		username.HireDate = directory.HireTimestamp(result.Data.User.Joined, time.Second)
+	}
+	if username.Wants("department") {
+		username.Department = client.primaryDepartment(ctx, token, result.Data.User.Departments, result.Data.User.Orders)
+	}
 	return false, nil
 }
 
@@ -242,4 +256,67 @@ func (client *Client) request(ctx context.Context, method, endpoint, contentType
 		return 0
 	}
 	return res.StatusCode
+}
+
+func (client *Client) primaryDepartment(ctx context.Context, token string, rawIDs, rawOrders json.RawMessage) *string {
+	var ids []string
+	if json.Unmarshal(rawIDs, &ids) != nil || ids == nil {
+		return nil
+	}
+	var orders []struct {
+		ID      string `json:"department_id"`
+		Primary *bool  `json:"is_primary_dept"`
+	}
+	if len(rawOrders) > 0 && (json.Unmarshal(rawOrders, &orders) != nil || orders == nil) {
+		return nil
+	}
+	if len(ids) == 0 && len(orders) == 0 {
+		return new("")
+	}
+	members := map[string]bool{}
+	for _, id := range ids {
+		if !identifier.MatchString(id) || members[id] {
+			return nil
+		}
+		members[id] = true
+	}
+	var primary string
+	for _, order := range orders {
+		if !members[order.ID] {
+			return nil
+		}
+		delete(members, order.ID)
+		if order.Primary != nil && *order.Primary {
+			if primary != "" {
+				return nil
+			}
+			primary = order.ID
+		}
+	}
+	if len(orders) > 0 && len(members) > 0 {
+		return nil
+	}
+	if primary == "" {
+		if len(ids) != 1 || (len(orders) > 0 && orders[0].Primary != nil) {
+			return nil
+		}
+		primary = ids[0]
+	}
+	var reply struct {
+		Code *int `json:"code"`
+		Data struct {
+			Department struct {
+				ID   string `json:"open_department_id"`
+				Name string `json:"name"`
+			} `json:"department"`
+		} `json:"data"`
+	}
+	lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	status := client.request(lookup, http.MethodGet, "https://open.feishu.cn/open-apis/contact/v3/departments/"+url.PathEscape(primary)+"?department_id_type=open_department_id", "", nil, token, &reply)
+	dept := reply.Data.Department
+	if status != http.StatusOK || reply.Code == nil || *reply.Code != 0 || dept.ID != primary || dept.Name == "" {
+		return nil
+	}
+	return &dept.Name
 }

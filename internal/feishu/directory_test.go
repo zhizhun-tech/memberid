@@ -49,6 +49,24 @@ func TestFeishuDirectoryScope(t *testing.T) {
 			t.Fatal(tc, e, err)
 		}
 	}
+	for _, denied := range []bool{false, true} {
+		errorsJSON := ""
+		if denied {
+			errorsJSON = `"abnormals":[{"id":"ou_test","field_errors":{"base_info.departments.name":1000,"work_info.job_number":1000,"work_info.join_date":1000}}],`
+		}
+		payload = `{"code":0,"data":{` + errorsJSON + `"employees":[{"base_info":{"employee_id":"ou_test","active_status":2,"is_resigned":false,"departments":[{"department_id":"one","name":{"default_value":"Quality"}}],"employee_order_in_departments":[{"department_id":"one"}]},"work_info":{"job_number":"001","job_title":{"job_title_name":{"default_value":""}},"join_date":"2025-02-01"}}]}}`
+		fields := directory.Fields{WorkFields: directory.WorkKeys()}
+		if _, err := c.Employee(t.Context(), "cli_example", "synthetic", "ou_test", &fields); err != nil || fields.JobTitle == nil || *fields.JobTitle != "" {
+			t.Fatal("optional work data", err)
+		}
+		if denied {
+			if fields.EmployeeID != nil || fields.Department != nil || fields.HireDate != nil {
+				t.Fatal("denied field applied")
+			}
+		} else if fields.EmployeeID == nil || *fields.EmployeeID != "001" || fields.Department == nil || *fields.Department != "Quality" || fields.HireDate == nil || *fields.HireDate != "2025-02-01T00:00:00Z" {
+			t.Fatal("missing employee fields")
+		}
+	}
 	for _, tc := range []struct {
 		status  int
 		payload string

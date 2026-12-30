@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/directory"
@@ -12,15 +13,16 @@ import (
 
 // ProfileMapping has a separate revision so an edit cannot retire a sign-in.
 type ProfileMapping struct {
-	Revision    int64  `json:"revision"`
-	Email       string `json:"email"`
-	DisplayName string `json:"displayName,omitempty"`
+	Revision    int64    `json:"revision"`
+	Email       string   `json:"email"`
+	DisplayName string   `json:"displayName,omitempty"`
+	WorkFields  []string `json:"workFields,omitempty"`
 }
 
 // The provider edit holds the organization and application locks.
 func configureMapping(ctx context.Context, tx pgx.Tx, id string, input *ProfileMapping) (before, after *ProfileMapping, err error) {
-	saved := ProfileMapping{DisplayName: "none"}
-	err = tx.QueryRow(ctx, "SELECT revision,email_source,display_name_source FROM directory_profile_mappings WHERE provider_id=$1", id).Scan(&saved.Revision, &saved.Email, &saved.DisplayName)
+	saved := ProfileMapping{DisplayName: "none", WorkFields: []string{}}
+	err = tx.QueryRow(ctx, "SELECT revision,email_source,display_name_source,work_fields FROM directory_profile_mappings WHERE provider_id=$1", id).Scan(&saved.Revision, &saved.Email, &saved.DisplayName, &saved.WorkFields)
 	if err == nil {
 		before = &saved
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -42,19 +44,30 @@ func configureMapping(ctx context.Context, tx pgx.Tx, id string, input *ProfileM
 	if next.DisplayName != "none" && next.DisplayName != "name" && next.DisplayName != "englishName" {
 		return nil, nil, ErrInvalid
 	}
-	if saved == next {
+	if next.WorkFields == nil {
+		next.WorkFields = saved.WorkFields
+	} else {
+		next.WorkFields = slices.Clone(next.WorkFields)
+		slices.Sort(next.WorkFields)
+		for i, key := range next.WorkFields {
+			if !slices.Contains(directory.WorkKeys(), key) || i > 0 && next.WorkFields[i-1] == key {
+				return nil, nil, ErrInvalid
+			}
+		}
+	}
+	if saved.Email == next.Email && saved.DisplayName == next.DisplayName && slices.Equal(saved.WorkFields, next.WorkFields) {
 		return before, before, nil
 	}
 	next.Revision++
-	_, err = tx.Exec(ctx, `INSERT INTO directory_profile_mappings(provider_id,revision,email_source,display_name_source) VALUES($1,$2,$3,$4)
- ON CONFLICT(provider_id) DO UPDATE SET revision=EXCLUDED.revision,email_source=EXCLUDED.email_source,display_name_source=EXCLUDED.display_name_source`, id, next.Revision, next.Email, next.DisplayName)
+	_, err = tx.Exec(ctx, `INSERT INTO directory_profile_mappings(provider_id,revision,email_source,display_name_source,work_fields) VALUES($1,$2,$3,$4,$5)
+ ON CONFLICT(provider_id) DO UPDATE SET revision=EXCLUDED.revision,email_source=EXCLUDED.email_source,display_name_source=EXCLUDED.display_name_source,work_fields=EXCLUDED.work_fields`, id, next.Revision, next.Email, next.DisplayName, next.WorkFields)
 	return before, &next, err
 }
 
 func directoryFields(ctx context.Context, db queryer, provider, username string) directory.Fields {
 	fields := directory.Fields{Source: username}
-	err := db.QueryRow(ctx, `SELECT revision,email_source,display_name_source,clock_timestamp() FROM directory_profile_mappings
- WHERE provider_id=$1 AND (email_source<>'none' OR display_name_source<>'none')`, provider).Scan(&fields.Revision, &fields.EmailSource, &fields.NameSource, &fields.Started)
+	err := db.QueryRow(ctx, `SELECT revision,email_source,display_name_source,work_fields,clock_timestamp() FROM directory_profile_mappings
+ WHERE provider_id=$1 AND (email_source<>'none' OR display_name_source<>'none' OR cardinality(work_fields)>0)`, provider).Scan(&fields.Revision, &fields.EmailSource, &fields.NameSource, &fields.WorkFields, &fields.Started)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		slog.Warn("Directory profile mapping unavailable")
 		return directory.Fields{Source: username}
@@ -89,6 +102,11 @@ func applyDirectoryProfile(ctx context.Context, tx pgx.Tx, binding string, field
 	}
 	if fields.NameSource != "" && fields.NameSource != "none" {
 		if err := applyDirectoryName(ctx, tx, org, member, binding, name, fields); err != nil {
+			return err
+		}
+	}
+	if len(fields.WorkFields) > 0 {
+		if err := applyDirectoryWork(ctx, tx, org, member, binding, fields); err != nil {
 			return err
 		}
 	}

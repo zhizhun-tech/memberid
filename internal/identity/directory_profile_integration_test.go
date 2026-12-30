@@ -5,6 +5,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -32,12 +33,14 @@ type profileDirectory struct {
 	sampleDirectory
 	email         *string
 	name, english string
+	work          directory.Fields
 }
 
 func (p *profileDirectory) Membership(_ context.Context, _, _, _ string, fields *directory.Fields) (bool, error) {
 	if fields != nil {
 		fields.Email = p.email
 		fields.SelectName(p.name, p.english)
+		fields.EmployeeID, fields.Department, fields.JobTitle, fields.HireDate = p.work.EmployeeID, p.work.Department, p.work.JobTitle, p.work.HireDate
 	}
 	return false, nil
 }
@@ -46,6 +49,7 @@ func (p *profileDirectory) VerifyMember(_ context.Context, _, _, _, union string
 	if fields != nil {
 		fields.Email = p.email
 		fields.SelectName(p.name, p.english)
+		fields.EmployeeID, fields.Department, fields.JobTitle, fields.HireDate = p.work.EmployeeID, p.work.Department, p.work.JobTitle, p.work.HireDate
 	}
 	return dingtalk.Member{UnionID: union, UserID: "example-employee"}, nil
 }
@@ -55,6 +59,7 @@ type profileLogin struct{ *profileDirectory }
 func (p profileLogin) Login(_ context.Context, _, _, _, _ string, fields *directory.Fields) (dingtalk.Member, error) {
 	fields.Email = p.email
 	fields.SelectName(p.name, p.english)
+	fields.EmployeeID, fields.Department, fields.JobTitle, fields.HireDate = p.work.EmployeeID, p.work.Department, p.work.JobTitle, p.work.HireDate
 	return dingtalk.Member{UnionID: "example-union", UserID: "example-employee", DisplayName: "Example person"}, nil
 }
 
@@ -80,7 +85,7 @@ func profileEditor(t *testing.T, api *ManagementService, org string, source Prov
 			t.Fatal(err)
 		}
 		for _, item := range items {
-			if item.ID == source.ID && item.ProfileMapping != nil && *item.ProfileMapping == *updated.ProfileMapping {
+			if item.ID == source.ID && item.ProfileMapping != nil && reflect.DeepEqual(item.ProfileMapping, updated.ProfileMapping) {
 				return
 			}
 		}
@@ -195,12 +200,12 @@ func TestFeishuMappedEmail(t *testing.T) {
 func TestDingTalkMappedEmail(t *testing.T) {
 	ctx := t.Context()
 	store, apps, verifier, app := verifierFixture(t)
-	p := &profileDirectory{email: new("work@example.test"), name: "DingTalk Name"}
+	p := &profileDirectory{email: new("work@example.test"), name: "DingTalk Name", work: directory.Fields{EmployeeID: new("0009")}}
 	verifier.provider = profileLogin{p}
 	api := NewManagementService(store, apps, nil, time.Hour)
 	edit := profileEditor(t, api, app.OrganizationID, app.Provider())
 	edit(ProfileMapping{Email: "enterpriseEmail", DisplayName: "englishName"}, ErrInvalid)
-	edit(ProfileMapping{Email: "enterpriseEmail", DisplayName: "name"}, nil)
+	edit(ProfileMapping{Email: "enterpriseEmail", DisplayName: "name", WorkFields: []string{"employeeId"}}, nil)
 	verified, err := admitLogin(ctx, verifier, verifiedLogin(t, verifier, app))
 	if err != nil {
 		t.Fatal(err)
@@ -210,6 +215,9 @@ func TestDingTalkMappedEmail(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := members[0]
+	if work, err := readWorkProfile(ctx, store.pool, app.OrganizationID, m.ID); err != nil || work.EmployeeID != "0009" {
+		t.Fatal("initial work profile", work, err)
+	}
 	checkProfileName(t, store, app.OrganizationID, m.ID, p.name)
 	checkEmail(t, store, app.OrganizationID, m.ID, "dingtalk", "work@example.test", "synced")
 	worker, err := NewDingTalkDirectory(apps, p)
@@ -237,6 +245,7 @@ func TestDingTalkMappedEmail(t *testing.T) {
 	stale := selectedFields(ctx, store.pool, app.ProviderID)
 	stale.Email = new("stale@example.test")
 	stale.DisplayName = "Late Name"
+	stale.EmployeeID = new("late")
 	var binding string
 	if err := store.pool.QueryRow(ctx, "UPDATE members SET authority_kind='local',authority_binding_id=NULL,eligibility_revision=eligibility_revision+1 WHERE id=$1 RETURNING (SELECT id::text FROM member_auth_factor_bindings WHERE member_id=$1 AND provider_id=$2)", m.ID, app.ProviderID).Scan(&binding); err != nil {
 		t.Fatal(err)
@@ -245,6 +254,9 @@ func TestDingTalkMappedEmail(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkProfileName(t, store, app.OrganizationID, m.ID, p.name)
+	if work, err := readWorkProfile(ctx, store.pool, app.OrganizationID, m.ID); err != nil || work.EmployeeID != "0009" {
+		t.Fatal("late source write", work, err)
+	}
 	checkEmail(t, store, app.OrganizationID, m.ID, "administrator", "recent@example.test", "")
 }
 
@@ -316,4 +328,92 @@ func TestMappedDisplayName(t *testing.T) {
 	edit(ProfileMapping{Revision: 1, Email: "none", DisplayName: "none"}, nil)
 	checkProfileName(t, store, org.ID, first, "Recovered")
 	local(first, nil)
+}
+
+func TestMappedWorkProfile(t *testing.T) {
+	ctx := t.Context()
+	store, _, org, key := applicationFixture(t)
+	provider := &profileDirectory{work: directory.Fields{EmployeeID: new("0009"), Department: new("Design"), JobTitle: new("Designer"), HireDate: new("2025-01-02T09:30:00+08:00")}}
+	apps, err := NewFeishuApplications(store, key, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := sampleFeishuSource(t, apps, org, "cli_work")
+	sampleBindings(t, store, org.ID, source.ID, "feishu", 2)
+	var first, secondary string
+	if err := store.pool.QueryRow(ctx, `SELECT max(b.member_id::text) FILTER(WHERE m.authority_binding_id=b.id),max(b.member_id::text) FILTER(WHERE m.authority_binding_id IS NULL) FROM member_auth_factor_bindings b JOIN members m ON m.id=b.member_id WHERE b.provider_id=$1`, source.ID).Scan(&first, &secondary); err != nil {
+		t.Fatal(err)
+	}
+	api := NewManagementService(store, nil, apps, time.Hour)
+	edit := profileEditor(t, api, org.ID, source)
+	actor, factor := administratorMember(t, store, org.ID, 88)
+	principal := administratorActor(t, store, actor, factor).Principal()
+	edit(ProfileMapping{Email: "none", WorkFields: []string{"unknown"}}, ErrInvalid)
+	edit(ProfileMapping{Email: "none", WorkFields: []string{"jobTitle", "jobTitle"}}, ErrInvalid)
+	edit(ProfileMapping{Email: "none", WorkFields: []string{"employeeId", "department", "employeeHireDate"}}, nil)
+	issuer := directoryIdentityStore(t, store)
+	apps, err = NewFeishuApplications(issuer, key, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(member string) WorkProfileDetails {
+		t.Helper()
+		v, err := api.MemberWorkProfile(ctx, principal, org.ID, member)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	refresh := func() WorkProfileDetails {
+		t.Helper()
+		if r, err := apps.ReconcileMemberships(ctx); err != nil || r.Present < 2 {
+			t.Fatal(r, err)
+		}
+		return get(first)
+	}
+	if get(first).Sync["department"].Status != "pending" {
+		t.Fatal("missing initial mapping")
+	}
+	v := refresh()
+	if v.EmployeeID != "0009" || v.Department != "Design" || v.EmployeeHireDate != "2025-01-02T01:30:00Z" || v.JobTitle != "" || len(v.Sync) != 3 || v.Revision != 1 {
+		t.Fatal(v)
+	}
+	entries, err := store.ManagementEvents(ctx, org.ID, first, 0)
+	if err != nil || len(entries) < 1 || entries[0].Actor != "directory" || entries[0].Action != "member.workProfile.update" {
+		t.Fatal("work audit", err)
+	}
+	if other := get(secondary); len(other.Sync) != 0 || other.Revision != 0 {
+		t.Fatal("secondary write")
+	}
+	if _, err := api.PutMemberWorkProfile(ctx, principal, org.ID, secondary, MemberWorkProfile{EmployeeID: v.EmployeeID}); err != nil {
+		t.Fatal("shared job number", err)
+	}
+	local := v.MemberWorkProfile
+	local.JobTitle = "Local"
+	if _, err := api.PutMemberWorkProfile(ctx, principal, org.ID, first, local); err != nil {
+		t.Fatal(err)
+	}
+	local = get(first).MemberWorkProfile
+	local.Department = "Override"
+	if _, err := api.PutMemberWorkProfile(ctx, principal, org.ID, first, local); !errors.Is(err, ErrConflict) {
+		t.Fatal("mapped write", err)
+	}
+	provider.work.Department = nil
+	provider.work.EmployeeID = new("")
+	provider.work.HireDate = new("invalid")
+	v = refresh()
+	if v.Sync["department"].Status != "unavailable" || v.Department != "Design" || v.EmployeeID != "" || v.JobTitle != "Local" || v.Sync["employeeHireDate"].Status != "invalid" || v.EmployeeHireDate == "" {
+		t.Fatal(v)
+	}
+	edit(ProfileMapping{Email: "none", Revision: 1, WorkFields: directory.WorkKeys()}, nil)
+	provider.work.Department = new("Engineering")
+	provider.work.HireDate = new("")
+	v = refresh()
+	if v.Department != "Engineering" || v.JobTitle != "Designer" || v.EmployeeHireDate != "" || v.Sync["department"].Status != "synced" {
+		t.Fatal(v)
+	}
+	edit(ProfileMapping{Email: "none", Revision: 2, WorkFields: []string{}}, nil)
+	if v = refresh(); len(v.Sync) != 0 || v.Department != "Engineering" {
+		t.Fatal(v)
+	}
 }

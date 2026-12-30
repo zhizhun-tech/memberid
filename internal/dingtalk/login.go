@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/directory"
 )
@@ -78,11 +79,17 @@ func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret
 			JobNumber       directory.Field `json:"job_number"`
 			Email           directory.Field `json:"email"`
 			EnterpriseEmail directory.Field `json:"org_email"`
+			Title           directory.Field `json:"title"`
+			Hired           json.RawMessage `json:"hired_date"`
+			Orders          json.RawMessage `json:"dept_order_list"`
 			Departments     json.RawMessage `json:"dept_id_list"`
 		} `json:"result"`
 	}
 	var name string
 	detail.Result.Name = directory.Text(&name)
+	if username.Wants("jobTitle") {
+		detail.Result.Title = directory.Optional(&username.JobTitle)
+	}
 	username.Select(&detail.Result.JobNumber, &detail.Result.Email, &detail.Result.EnterpriseEmail)
 	info, err = client.request(ctx, http.MethodPost, "https://oapi.dingtalk.com/topapi/v2/user/get?access_token="+url.QueryEscape(applicationToken), map[string]string{"userid": mapping.Result.UserID}, "", false, &detail)
 	if err != nil {
@@ -95,7 +102,14 @@ func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret
 		return Member{}, ErrIdentityConflict
 	}
 	username.SelectName(name, "")
-	return Member{UnionID: unionID, UserID: detail.Result.UserID, DisplayName: name, DepartmentIDs: departments(detail.Result.Departments)}, nil
+	ids := departments(detail.Result.Departments)
+	if username.Wants("employeeHireDate") {
+		username.HireDate = directory.HireTimestamp(detail.Result.Hired, time.Millisecond)
+	}
+	if username.Wants("department") {
+		username.Department = client.primaryDepartment(ctx, applicationToken, ids, detail.Result.Orders)
+	}
+	return Member{UnionID: unionID, UserID: detail.Result.UserID, DisplayName: name, DepartmentIDs: ids}, nil
 }
 
 // Missing or malformed optional attributes do not invalidate otherwise verified membership.
@@ -115,4 +129,40 @@ func departments(raw json.RawMessage) []string {
 		result = append(result, strconv.FormatInt(id, 10))
 	}
 	return result
+}
+
+// dept_order_list ranks an employee within a department. It cannot pick
+// between departments, but it can reveal an incomplete membership list.
+func (client *Client) primaryDepartment(ctx context.Context, token string, ids []string, raw json.RawMessage) *string {
+	if ids == nil || len(ids) > 1 {
+		return nil
+	}
+	var orders []struct {
+		ID int64 `json:"dept_id"`
+	}
+	if len(raw) > 0 && (json.Unmarshal(raw, &orders) != nil || orders == nil) {
+		return nil
+	}
+	for _, order := range orders {
+		if len(ids) != 1 || strconv.FormatInt(order.ID, 10) != ids[0] {
+			return nil
+		}
+	}
+	if len(ids) == 0 {
+		return new("")
+	}
+	id, _ := strconv.ParseInt(ids[0], 10, 64)
+	var reply struct {
+		Result struct {
+			ID   int64  `json:"dept_id"`
+			Name string `json:"name"`
+		} `json:"result"`
+	}
+	lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	_, err := client.request(lookup, http.MethodPost, "https://oapi.dingtalk.com/topapi/v2/department/get?access_token="+url.QueryEscape(token), map[string]int64{"dept_id": id}, "", false, &reply)
+	if err != nil || reply.Result.ID != id || reply.Result.Name == "" {
+		return nil
+	}
+	return &reply.Result.Name
 }

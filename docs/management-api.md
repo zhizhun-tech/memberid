@@ -210,7 +210,9 @@ They do not grant directory read access to a downstream application.
   provider PUT. Pass `revision` from the listed mapping or zero for first
   setup, and `email` set to `email`, `enterpriseEmail` or `none` (local).
   Set `displayName` to `name`, `englishName` (Feishu only) or `none`.
-  Omitting `displayName` preserves its current mapping. Member details
+  Select any [work profile](#member-work-profile) keys in `workFields`.
+  Omit a selection to preserve it. An empty array restores local work
+  profile editing. Omitting `displayName` preserves its current mapping. Member details
   include `displayNameSync` with provider ID, source field and sync status
   when a mapping applies. A local name change then returns a conflict.
   Omit the object to keep the current settings. The mapping revision is
@@ -321,7 +323,10 @@ preserves the revision. The `member.workProfile.update` audit event records
 the actor, organization, Member, changed field names and revision transition
 without copying the profile values.
 
-Administrators currently maintain these values locally. Employee IDs
+GET includes a read-only `sync` entry for each mapped field, with
+`providerId`, `sourceField` and the current status. Omit `sync` on PUT
+and send unchanged values for mapped fields. A local change to a mapped
+field returns 409. Administrators edit unmapped fields locally. Employee IDs
 preserve leading zeros and may repeat. Never use them to identify or link
 accounts. Department names do not assign groups. Hire dates do not
 activate Members.
@@ -331,11 +336,9 @@ activate Members.
 | SAML | No default attribute changes. Only explicitly configured sources may be released. |
 | OIDC | No new ID Token or UserInfo claims, including under `profile`. |
 | SCIM | No additional User attributes. Potential mappings to enterprise `employeeNumber`, enterprise `department` and core `title` are deferred. No hire-date mapping is assumed. |
-| Directory sources | No import, synchronization or outbound provisioning. |
+| Directory sources | [Primary connection mappings](directory-synchronization.md#work-profile-sources) can update selected fields. No outbound provisioning. |
 
-**Accepted, pending implementation in [#941](https://github.com/zhizhun-tech/memberid/issues/941).**
-The four work profile fields will follow the [primary source mappings](directory-synchronization.md#primary-source-and-profile-fields).
-The department field will hold a single primary department name.
+The department field holds one primary department name.
 
 ## Signed-in Member access
 

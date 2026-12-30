@@ -28,6 +28,8 @@ GRANT SELECT ON directory_profile_mappings TO :"identity_role", :"management_rol
 GRANT INSERT, UPDATE, DELETE ON directory_profile_mappings TO :"management_role";
 GRANT SELECT, INSERT, UPDATE ON directory_profile_checks TO :"identity_role", :"management_role";
 GRANT DELETE ON directory_profile_checks TO :"management_role";
+GRANT INSERT, UPDATE (employee_id, department, job_title, employee_hire_date, revision)
+    ON member_work_profiles TO :"identity_role";
 GRANT INSERT, UPDATE (address, revision, updated_by, updated_at) ON member_emails TO :"identity_role";
 
 -- Both services record employment evidence. Only management edits assignments.
