@@ -93,7 +93,7 @@ func TestPeopleV1(t *testing.T) {
 	call("PUT", path+"/email", local, email, 200)
 	call("PUT", path+"/email", local, email, 409)
 	call("GET", path+"/lifecycle", local, "", 200)
-	call("POST", path+"/lifecycle/preview", local, `{"action":"correct","groupIds":[],"clientIds":[]}`, 409)
+	call("POST", path+"/lifecycle/preview", local, `{"action":"correct","groupIds":[],"clientIds":[]}`, 400)
 	call("PUT", path+"/lifecycle", local, `{"action":"assign","authority":"local"}`, 400)
 
 	if _, err := f.store.Database().Exec(ctx, "UPDATE members SET external_departure=true,manual_block=true WHERE id=$1", person["id"]); err != nil {

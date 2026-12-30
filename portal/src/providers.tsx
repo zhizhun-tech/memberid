@@ -367,6 +367,9 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
           <Checkbox checked={autoReactivateMembers} onChange={(e) => reactivate(e.target.checked)}>
             核实重新入职后自动解除离职限制
           </Checkbox>
+          {autoReactivateMembers && (
+            <Alert type="warning" title="成员可能在人工复核前恢复访问，包括仍保留的管理员权限。" />
+          )}
         </>
       )}
       <Callbacks directory={directory} kind={kind} />

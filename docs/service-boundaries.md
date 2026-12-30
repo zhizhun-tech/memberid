@@ -61,8 +61,8 @@ Management needs column-level updates to queue logout on existing bindings
 (`logged_out_at` and `next_attempt_at` on `oidc_logout_sessions`). It cannot
 read password digests, insert token records or read Admin Portal sessions with
 these grants. Both services need current policy, provider reconciliation
-and departure handling. Departure removes dependent memberships and
-administrator access. Only management can add administrators. Some
+and departure handling. Departure blocks access and retains assignments.
+Only management can add or revoke administrators. Some
 [PostgreSQL row locks](https://www.postgresql.org/docs/18/sql-select.html)
 require column-level update privileges even on a read path.
 

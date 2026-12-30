@@ -388,6 +388,38 @@ func TestFeishuReturningEmployeePreservesLocalRevocations(t *testing.T) {
 	}
 }
 
+func TestFeishuSecondaryDepartureInvalidatesEarlierProof(t *testing.T) {
+	ctx := t.Context()
+	f, provider, id, page := feishuAccountFixture(t)
+	result := f.call(f.browser, "GET", startFeishuAccount(f, page, id), nil, nil)
+	f.status(result, 200)
+	apps := f.service.feishu
+	_, login, err := apps.LoginSource(ctx, f.member.OrganizationID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof, err := apps.Verify(ctx, login, f.server.URL+feishuCallbackPath, "synthetic-code", config.RandomSecret())
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.membershipDeparted.Store(true)
+	if _, err := apps.ReconcileMemberships(ctx); err != nil {
+		t.Fatal(err)
+	}
+	assertFeishuDeparture(t, f, false)
+	provider.membershipDeparted.Store(false)
+	if err := verifyFeishuReturn(t, f, apps, id); err != nil {
+		t.Fatal(err)
+	}
+	err = pgx.BeginFunc(ctx, f.store.Database(), func(tx pgx.Tx) error {
+		_, err := apps.Admit(ctx, tx, proof)
+		return err
+	})
+	if err == nil {
+		t.Fatal("secondary return revived a proof from before departure")
+	}
+}
+
 func TestFeishuDepartureBeforeLoginAndFinalAdmission(t *testing.T) {
 	for _, when := range []string{"before login", "during directory I/O", "before admission"} {
 		t.Run(when, func(t *testing.T) {

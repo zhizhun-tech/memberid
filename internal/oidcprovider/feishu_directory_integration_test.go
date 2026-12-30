@@ -145,8 +145,8 @@ func TestFeishuDirectoryPending(t *testing.T) {
 					t.Fatal(err)
 				}
 				var protected bool
-				if err := db.QueryRow(ctx, `SELECT external_departure AND EXISTS(SELECT FROM departed_group_memberships WHERE member_id=$1) AND NOT EXISTS(SELECT FROM member_group_memberships WHERE member_id=$1) FROM members WHERE id=$1`, member).Scan(&protected); err != nil || !protected {
-					t.Fatal("lost withdrawal snapshot", err)
+				if err := db.QueryRow(ctx, `SELECT external_departure AND EXISTS(SELECT FROM member_group_memberships WHERE member_id=$1) FROM members WHERE id=$1`, member).Scan(&protected); err != nil || !protected {
+					t.Fatal("lost withdrawal restriction or assignment", err)
 				}
 				return
 			}

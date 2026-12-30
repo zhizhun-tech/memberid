@@ -86,6 +86,15 @@ ALTER TABLE service_tokens
         ELSE member_id IS NOT NULL AND key_id IS NOT NULL AND
             num_nonnulls(initiating_client_id,source_id,delegation_id)=0 END);
 
+-- Historical selections are not active assignments. The existing departure
+-- audit events, employment evidence and Member restrictions remain intact.
+DROP TABLE departed_api_scope_members, departed_application_admissions,
+    departed_group_memberships, member_departures;
+
+-- A secondary departure interrupts that binding's proofs, even after return.
+ALTER TABLE member_auth_factor_bindings
+    ADD COLUMN last_departure_revision bigint NOT NULL DEFAULT 0;
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 62;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 62);

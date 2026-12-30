@@ -18,6 +18,7 @@ type feishuMembershipSnapshot struct {
 }
 
 type feishuMembershipEligibility struct {
+	lastDepartureRevision                                                         int64
 	organizationID, providerID, memberID, bindingID, bindingStatus                string
 	factorID, factorStatus, openID, tenantKey, clientID                           string
 	organizationRevision, memberRevision, providerRevision, authorizationRevision int64
@@ -29,7 +30,7 @@ type feishuMembershipEligibility struct {
 func readFeishuMembership(ctx context.Context, db queryer, bindingID string, lock bool) (feishuMembershipSnapshot, error) {
 	var value feishuMembershipSnapshot
 	query := `SELECT o.id,a.provider_id,m.id,b.id::text,b.status,f.id,f.status,f.subject,a.tenant_key,a.client_id,
- b.employment_revision,b.employment_departed,o.lifecycle_revision,m.eligibility_revision,a.revision,a.authorization_revision,a.enabled,a.authorization_status,coalesce(fm.waiting,'')
+ b.employment_revision,b.last_departure_revision,b.employment_departed,o.lifecycle_revision,m.eligibility_revision,a.revision,a.authorization_revision,a.enabled,a.authorization_status,coalesce(fm.waiting,'')
  FROM member_auth_factor_bindings b
  LEFT JOIN feishu_memberships fm ON fm.binding_id=b.id
  JOIN members m ON m.id=b.member_id AND m.organization_id=b.organization_id
@@ -42,7 +43,7 @@ func readFeishuMembership(ctx context.Context, db queryer, bindingID string, loc
 	}
 	err := db.QueryRow(ctx, query, bindingID).Scan(ScanKey[Organization](&value.organizationID), &value.providerID, ScanKey[Member](&value.memberID), &value.bindingID, &value.bindingStatus,
 		ScanKey[Factor](&value.factorID), &value.factorStatus, &value.openID, &value.tenantKey, &value.clientID,
-		&value.employmentRevision, &value.departed, &value.organizationRevision, &value.memberRevision, &value.providerRevision, &value.authorizationRevision, &value.enabled, &value.authorizationStatus, &value.waiting)
+		&value.employmentRevision, &value.lastDepartureRevision, &value.departed, &value.organizationRevision, &value.memberRevision, &value.providerRevision, &value.authorizationRevision, &value.enabled, &value.authorizationStatus, &value.waiting)
 	return value, storageError(err)
 }
 

@@ -29,13 +29,11 @@ export function ChooseMember({
   organizationId,
   choose,
   selected = [],
-  excludeDeparted = false,
   label = "选择成员",
 }: Scope & {
   choose: (value: Entry) => void
   selected?: Entry[]
   label?: string
-  excludeDeparted?: boolean
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -47,7 +45,6 @@ export function ChooseMember({
             workspace={workspace}
             organizationId={organizationId}
             selected={selected}
-            excludeDeparted={excludeDeparted}
             choose={(entry) => {
               setOpen(false)
               choose(entry)
@@ -64,8 +61,7 @@ function MemberList({
   organizationId,
   choose,
   selected,
-  excludeDeparted,
-}: Scope & { choose: (entry: Entry) => void; selected: Entry[]; excludeDeparted: boolean }) {
+}: Scope & { choose: (entry: Entry) => void; selected: Entry[] }) {
   const [filter, search] = useState("")
   const cursor = useCursor()
   const { data, status } = useRead(
@@ -106,10 +102,7 @@ function MemberList({
                 />
                 <Button
                   aria-label={"选择 " + row.displayName}
-                  disabled={
-                    (excludeDeparted && row.blockSources?.includes("externalDeparture")) ||
-                    selected.some((it) => it.id === row.id)
-                  }
+                  disabled={selected.some((it) => it.id === row.id)}
                   onClick={() => choose({ id: row.id, displayName: row.displayName })}
                 >
                   选择

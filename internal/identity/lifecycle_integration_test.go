@@ -5,6 +5,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,71 +123,63 @@ func TestLifecycleReturnOnDemand(t *testing.T) {
 }
 
 func TestLifecycleDingTalkChangedUserID(t *testing.T) {
-	for _, action := range []string{"rehire", "correct"} {
-		t.Run(action, func(t *testing.T) {
-			ctx := t.Context()
-			store, apps, dir, verifier, app, member := reconciliationFixture(t)
-			org := member.OrganizationID
-			api := NewManagementService(store, apps, nil, time.Hour)
-			admin := groupAdmin(t, store, org, 70)
-			group, err := api.CreateGroup(ctx, admin, org, "Field", "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := api.SetGroupMember(ctx, admin, org, group.ID, member.ID, 1, true); err != nil {
-				t.Fatal(err)
-			}
-			stale := verifiedLogin(t, verifier, app)
-			if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, "leave", "user_leave_org", 1)); err != nil {
-				t.Fatal(err)
-			}
-			returning := verifiedLogin(t, verifier, app)
-			returning.member.UserID = "new-employee"
-			if _, err := admitLogin(ctx, verifier, returning); !errors.Is(err, ErrNotFound) {
-				t.Fatal("automatic reactivation disabled", err)
-			}
-			dir.provider = directoryDingTalkFunc(func(_ context.Context, _, _, _, union string) (dingtalk.Member, error) {
-				if union != returning.member.UnionID {
-					t.Fatal("wrong UnionID", union)
-				}
-				return returning.member, nil
-			})
-			apps.checker = testDingTalkChecks{apps.checker, dir.provider}
-			change := LifecycleChange{Action: action}
-			if action == "correct" {
-				change.GroupIDs = []string{group.ID}
-				change.ClientIDs = []string{}
-			}
-			review, err := api.ChangeLifecycle(ctx, admin, org, member.ID, change, false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			change.Confirmation = review.Confirmation
-			if _, err := api.ChangeLifecycle(ctx, admin, org, member.ID, change, true); err != nil {
-				t.Fatal("confirm return with new UserID", err)
-			}
-			var assigned bool
-			if err := store.pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM member_group_memberships WHERE member_id=$1 AND group_id=$2)", member.ID, group.ID).Scan(&assigned); err != nil || assigned != (action == "correct") {
-				t.Fatal("group selection", assigned, err)
-			}
-			if result, err := dir.Reconcile(ctx, org); err != nil || result.Present != 1 {
-				t.Fatal("current mapping unavailable to reconciliation", result, err)
-			}
-			stale.member.UserID = returning.member.UserID
-			if _, err := admitLogin(ctx, verifier, stale); !errors.Is(err, ErrStaleVerification) {
-				t.Fatal("revived pre-departure proof", err)
-			}
-			fresh := verifiedLogin(t, verifier, app)
-			fresh.member.UserID = returning.member.UserID
-			verified, err := admitLogin(ctx, verifier, fresh)
-			if err != nil {
-				t.Fatal(err)
-			}
-			members, err := store.EligibleMembers(ctx, verified.Factor.ID)
-			if err != nil || len(members) != 1 || members[0].ID != member.ID {
-				t.Fatal("changed Member or subject", members, err)
-			}
-		})
+	ctx := t.Context()
+	store, apps, dir, verifier, app, member := reconciliationFixture(t)
+	org := member.OrganizationID
+	api := NewManagementService(store, apps, nil, time.Hour)
+	admin := groupAdmin(t, store, org, 70)
+	group, err := api.CreateGroup(ctx, admin, org, "Field", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SetGroupMember(ctx, admin, org, group.ID, member.ID, 1, true); err != nil {
+		t.Fatal(err)
+	}
+	stale := verifiedLogin(t, verifier, app)
+	if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, "leave", "user_leave_org", 1)); err != nil {
+		t.Fatal(err)
+	}
+	returning := verifiedLogin(t, verifier, app)
+	returning.member.UserID = "new-employee"
+	if _, err := admitLogin(ctx, verifier, returning); !errors.Is(err, ErrNotFound) {
+		t.Fatal("automatic reactivation disabled", err)
+	}
+	dir.provider = directoryDingTalkFunc(func(_ context.Context, _, _, _, union string) (dingtalk.Member, error) {
+		if union != returning.member.UnionID {
+			t.Fatal("wrong UnionID", union)
+		}
+		return returning.member, nil
+	})
+	apps.checker = testDingTalkChecks{apps.checker, dir.provider}
+	change := LifecycleChange{Action: "rehire"}
+	review, err := api.ChangeLifecycle(ctx, admin, org, member.ID, change, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change.Confirmation = review.Confirmation
+	if _, err := api.ChangeLifecycle(ctx, admin, org, member.ID, change, true); err != nil {
+		t.Fatal("confirm return with new UserID", err)
+	}
+	var assigned bool
+	if err := store.pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM member_group_memberships WHERE member_id=$1 AND group_id=$2)", member.ID, group.ID).Scan(&assigned); err != nil || !assigned {
+		t.Fatal("group selection", assigned, err)
+	}
+	if result, err := dir.Reconcile(ctx, org); err != nil || result.Present != 1 {
+		t.Fatal("current mapping unavailable to reconciliation", result, err)
+	}
+	stale.member.UserID = returning.member.UserID
+	if _, err := admitLogin(ctx, verifier, stale); !errors.Is(err, ErrStaleVerification) {
+		t.Fatal("revived pre-departure proof", err)
+	}
+	fresh := verifiedLogin(t, verifier, app)
+	fresh.member.UserID = returning.member.UserID
+	verified, err := admitLogin(ctx, verifier, fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	members, err := store.EligibleMembers(ctx, verified.Factor.ID)
+	if err != nil || len(members) != 1 || members[0].ID != member.ID {
+		t.Fatal("changed Member or subject", members, err)
 	}
 }
 
@@ -241,7 +234,7 @@ func TestLifecycleDingTalkReturnConflict(t *testing.T) {
 	}
 }
 
-func TestLifecycleDepartureAndCorrection(t *testing.T) {
+func TestLifecycleAssignmentRetention(t *testing.T) {
 	ctx := t.Context()
 	s, apps, dir, _, app, m := reconciliationFixture(t)
 	org := m.OrganizationID
@@ -330,56 +323,49 @@ func TestLifecycleDepartureAndCorrection(t *testing.T) {
 	if err := dir.acceptDirectoryEvent(ctx, app, leave); err != nil {
 		t.Fatal(err)
 	}
-	d := state()
-	if !d.Departed || !d.FormerAdministrator || d.DepartureID == "" || len(d.Groups) != 2 || len(d.Applications) != 3 {
-		t.Fatal(d)
-	}
-	assertAssignments := func(want int) {
+	available := func(want int) {
 		t.Helper()
-		var groups, apps, admins int
-		if err := s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM member_group_memberships WHERE member_id=$1),
-  (SELECT count(*) FROM admission_members WHERE member_id=$1),(SELECT count(*) FROM administrators WHERE member_id=$1)`, m.ID).Scan(&groups, &apps, &admins); err != nil || groups != want || apps != 2*want || admins != 0 {
-			t.Fatal(groups, apps, admins, err)
+		status, err := s.AdministratorStatus(ctx, OperatorPrincipal(), org)
+		if err != nil || status.Available != want {
+			t.Fatal("administrator availability", status, err)
 		}
 	}
-	assertAssignments(0)
-	if err := dir.acceptDirectoryEvent(ctx, app, leave); err != nil || state().DepartureID != d.DepartureID {
-		t.Fatal("lost original snapshot", err)
+	available(0)
+	if err := dir.acceptDirectoryEvent(ctx, app, leave); err != nil || !state().Departed {
+		t.Fatal("duplicate departure", err)
 	}
-	change := LifecycleChange{Action: "correct", GroupIDs: []string{keep}, ClientIDs: []string{client, sp.ID}}
-	if _, err := api.ChangeLifecycle(ctx, p, org, m.ID, change, false); err != nil || !state().Departed {
-		t.Fatal("preview before verification", err)
+	var groups, admissions, admins, events int
+	if err := s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM member_group_memberships WHERE member_id=$1),
+ (SELECT count(*) FROM admission_members WHERE member_id=$1),(SELECT count(*) FROM administrators WHERE member_id=$1),
+ (SELECT count(*) FROM management_events WHERE member_id=$1::uuid::text AND action='member.departure')`, m.ID).Scan(&groups, &admissions, &admins, &events); err != nil || groups != 2 || admissions != 3 || admins != 1 || events != 1 {
+		t.Fatal(groups, admissions, admins, events, err)
 	}
-	if _, err := dir.Reconcile(ctx, org); err != nil || !state().Departed {
-		t.Fatal("reactivated without approval", err)
-	}
+	change := LifecycleChange{Action: "rehire"}
 	review, err := api.ChangeLifecycle(ctx, p, org, m.ID, change, false)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(review.AdmissionAfter) != 3 {
+		t.Fatal(review, err)
 	}
-	if err := api.DeleteGroup(ctx, p, org, drop, 3, 0, ""); err != nil {
-		t.Fatal(err)
+	if _, err := api.SetGroupMember(ctx, p, org, drop, m.ID, 2, false); err != nil {
+		t.Fatal("remove a retained membership", err)
 	}
-	// Re-enrollment cannot recover selections from the former activation.
 	enroll(false)
 	enroll(true)
 	selectSAML(shared.ID, []string{}, []string{})
 	change.Confirmation = review.Confirmation
 	if _, err := api.ChangeLifecycle(ctx, p, org, m.ID, change, true); !errors.Is(err, ErrConflict) {
-		t.Fatal("stale restoration succeeded", err)
+		t.Fatal("stale admission preview", err)
 	}
-	assertAssignments(0)
 	change.Confirmation = ""
 	review, err = api.ChangeLifecycle(ctx, p, org, m.ID, change, false)
-	if err != nil || len(review.AdmissionAfter) != 2 || review.SkippedGroups != 1 || review.SkippedApplications != 1 || len(review.Groups[0].Applications) != 2 {
+	if err != nil || len(review.AdmissionAfter) != 2 {
 		t.Fatal(review, err)
 	}
 	change.Confirmation = review.Confirmation
 	if _, err := api.ChangeLifecycle(ctx, p, org, m.ID, change, true); err != nil {
 		t.Fatal(err)
 	}
-	assertAssignments(1)
-	if got := state(); got.Departed || got.DepartureID != "" || got.Authority != before.Authority {
+	available(1)
+	if got := state(); got.Departed || got.Authority != before.Authority {
 		t.Fatal(got)
 	}
 	if err := CheckMemberAdmission(ctx, s.pool, org, client, m.ID, 0); err != nil {
@@ -397,32 +383,54 @@ func TestLifecycleDepartureAndCorrection(t *testing.T) {
 	if restored, err := allocateNameID(t, s, sp, m.ID); err != nil || restored != original {
 		t.Fatal("changed pairwise NameID", err)
 	}
-	leave.ID = "second"
-	leave.BornTime++
-	if err = dir.acceptDirectoryEvent(ctx, app, leave); err != nil {
+	if err := CheckSAMLAdmission(ctx, s.pool, org, shared.ID, m.ID, order); !errors.Is(err, ErrIneligible) {
+		t.Fatal("return ignored current admission", err)
+	}
+}
+
+func TestLifecycleReturningAdministrator(t *testing.T) {
+	ctx := t.Context()
+	s, apps, dir, verifier, app, m := reconciliationFixture(t)
+	org := m.OrganizationID
+	admin := groupAdmin(t, s, org, 68)
+	service := NewManagementService(s, apps, nil, time.Hour)
+	if err := service.SetAdministrator(ctx, admin, org, m.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = dir.Reconcile(ctx, org); err != nil {
-		t.Fatal(err)
-	}
-	rehire := LifecycleChange{Action: "rehire"}
-	review, err = api.ChangeLifecycle(ctx, p, org, m.ID, rehire, false)
+	verified, err := admitLogin(ctx, verifier, verifiedLogin(t, verifier, app))
 	if err != nil {
 		t.Fatal(err)
 	}
-	rehire.Confirmation = review.Confirmation
-	if _, err = api.ChangeLifecycle(ctx, p, org, m.ID, rehire, true); err != nil {
+	actor := administratorActor(t, s, m, verified.Factor)
+	if _, err := s.pool.Exec(ctx, "UPDATE dingtalk_applications SET auto_reactivate_members=true WHERE provider_id=$1", app.ProviderID); err != nil {
 		t.Fatal(err)
 	}
-	assertAssignments(0)
-	if err := CheckMemberAdmission(ctx, s.pool, org, sp.ID, m.ID, order); !errors.Is(err, ErrIneligible) {
-		t.Fatal("rehire restored SAML selections", err)
-	}
-	if state().DepartureID != "" {
-		t.Fatal("open correction after ordinary rehire")
-	}
-	if err = CheckMemberAdmission(ctx, s.pool, org, client, m.ID, 0); !errors.Is(err, ErrIneligible) {
-		t.Fatal("restored discretionary access", err)
+	for i, revoke := range []bool{false, true} {
+		if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, string(rune('a'+i)), "user_leave_org", int64(i+1))); err != nil {
+			t.Fatal(err)
+		}
+		detail, err := service.Member(ctx, admin, org, m.ID)
+		if err != nil || !detail.Lifecycle.Departed || !slices.Contains(detail.AdministratorIDs, m.ID) {
+			t.Fatal("departure", detail, err)
+		}
+		if _, err := service.Actor(ctx, m.ID, actor.GrantID); !errors.Is(err, ErrManagementSession) {
+			t.Fatal("departed administrator retained access", err)
+		}
+		if revoke {
+			if err := service.SetAdministrator(ctx, admin, org, m.ID, false); err != nil {
+				t.Fatal("revoke during absence", err)
+			}
+		}
+		if _, err := admitLogin(ctx, verifier, verifiedLogin(t, verifier, app)); err != nil {
+			t.Fatal(err)
+		}
+		status, err := s.AdministratorStatus(ctx, OperatorPrincipal(), org)
+		if err != nil || status.Available != 2-i {
+			t.Fatal("current roles on automatic reactivation", status, err)
+		}
+		if _, err := service.Actor(ctx, m.ID, actor.GrantID); !errors.Is(err, ErrManagementSession) {
+			t.Fatal("return revived a management grant", err)
+		}
 	}
 }
 
@@ -496,8 +504,8 @@ func TestLifecycleAPIScopeSelections(t *testing.T) {
 	if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, "departure", "user_leave_org", time.Now().UnixMilli())); err != nil {
 		t.Fatal(err)
 	}
-	if paths(0) == rev {
-		t.Fatal("stale policy revision")
+	if paths(2) != rev {
+		t.Fatal("departure changed assignments")
 	}
 	if _, err := dir.Reconcile(ctx, org); err != nil {
 		t.Fatal(err)
@@ -511,8 +519,8 @@ func TestLifecycleAPIScopeSelections(t *testing.T) {
 	if _, err = service.ChangeLifecycle(ctx, p, org, m.ID, rehire, true); err != nil {
 		t.Fatal(err)
 	}
-	paths(0)
-	if _, err := service.SetGroupMember(ctx, p, org, g.ID, m.ID, 3, true); err != nil {
+	paths(2)
+	if _, err := service.SetGroupMember(ctx, p, org, g.ID, m.ID, 2, false); err != nil {
 		t.Fatal(err)
 	}
 	paths(1)
@@ -698,7 +706,7 @@ func TestLifecycleUpgrade(t *testing.T) {
 	defer s.Close()
 	for _, want := range expected {
 		got, err := readLifecycle(ctx, s.pool, ParseKey[Organization](org), ParseKey[Member](want.id))
-		if err != nil || got.CreationSource != want.creation || got.Authority != want.authority || got.ManualBlock != want.manual || got.Departed != want.departed || got.DepartureID != "" {
+		if err != nil || got.CreationSource != want.creation || got.Authority != want.authority || got.ManualBlock != want.manual || got.Departed != want.departed {
 			t.Fatal(want, got, err)
 		}
 	}
@@ -710,6 +718,53 @@ func TestLifecycleUpgrade(t *testing.T) {
 		if !app.AutoCreateMembers || app.AutoReactivateMembers {
 			t.Fatal(app)
 		}
+	}
+}
+
+func TestLifecyclePendingDepartureUpgrade(t *testing.T) {
+	ctx, dsn := t.Context(), schema53Database(t)
+	db := recoveryConnection(t, dsn)
+	for _, step := range []string{upgrade54, upgrade55, upgrade56, upgrade57, upgrade58, upgrade59, upgrade60, upgrade61} {
+		if _, err := db.Exec(ctx, step); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A pending correction in the previous release has already lost its assignments.
+	if _, err := db.Exec(ctx, `DO $$
+ DECLARE org uuid := gen_random_uuid(); employee uuid := gen_random_uuid();
+ source uuid := gen_random_uuid(); factor uuid := gen_random_uuid();
+ binding uuid := gen_random_uuid(); team uuid := gen_random_uuid();
+ BEGIN
+ INSERT INTO organizations(id,display_name) VALUES(org,'Previous');
+ INSERT INTO feishu_applications(organization_id,provider_id,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext)
+ VALUES(org,source,'Directory',true,'example','example',1,'synthetic');
+ INSERT INTO members(id,organization_id,display_name,external_departure) VALUES(employee,org,'Former',true);
+ INSERT INTO authentication_factors(id,type,provider_id,subject) VALUES(factor,'feishu',source,'example');
+ INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type,provider_id,employment_departed)
+ VALUES(binding,employee,org,factor,'feishu',source,true);
+ UPDATE members SET authority_kind='external',authority_binding_id=binding WHERE id=employee;
+ INSERT INTO member_groups(id,organization_id,display_name) VALUES(team,org,'Former team');
+ INSERT INTO member_departures(member_id,organization_id,binding_id,administrator,group_count,application_count)
+ VALUES(employee,org,binding,true,1,0);
+ INSERT INTO departed_group_memberships VALUES(employee,org,team);
+ INSERT INTO management_events(actor,organization_id,member_id,action,changes)
+ VALUES('employment',org,employee,'member.departure',jsonb_build_object('groupIds',jsonb_build_array(team)));
+ END $$`); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, db)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	db = recoveryConnection(t, dsn)
+	var preserved bool
+	if err := db.QueryRow(ctx, `SELECT m.external_departure AND b.employment_departed
+ AND to_regclass('member_departures') IS NULL
+ AND NOT EXISTS(SELECT FROM administrators WHERE member_id=m.id)
+ AND NOT EXISTS(SELECT FROM member_group_memberships WHERE member_id=m.id)
+ AND EXISTS(SELECT FROM management_events WHERE member_id=m.id::text AND action='member.departure' AND changes ? 'groupIds')
+ FROM members m JOIN member_auth_factor_bindings b ON b.id=m.authority_binding_id WHERE m.display_name='Former'`).Scan(&preserved); err != nil || !preserved {
+		t.Fatal("lost departure evidence or revived an assignment", err)
 	}
 }
 
@@ -787,8 +842,7 @@ func TestLifecycleDepartureDuringRosterChange(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Start a roster change before departure. Cleanup must see the committed
-	// assignment and remove it in the same transaction as its snapshot.
+	// A concurrent departure must block access without losing the roster edit.
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -829,7 +883,11 @@ func TestLifecycleDepartureDuringRosterChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, err := api.MemberLifecycle(ctx, p, m.OrganizationID, m.ID)
-	if err != nil || !state.Departed || len(state.Groups) != 1 || state.Groups[0].ID != group.ID {
+	if err != nil || !state.Departed {
 		t.Fatal(state, err)
+	}
+	var retained bool
+	if err := s.pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM member_group_memberships WHERE member_id=$1 AND group_id=$2)", m.ID, group.ID).Scan(&retained); err != nil || !retained {
+		t.Fatal("lost concurrent membership", err)
 	}
 }

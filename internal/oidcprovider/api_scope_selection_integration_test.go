@@ -155,7 +155,7 @@ func TestAPIScopeSelectionAndIssuance(t *testing.T) {
 	}
 }
 
-func TestAPIScopeSelectionCorrection(t *testing.T) {
+func TestAPIScopeSelectionRehire(t *testing.T) {
 	ctx, f := t.Context(), newAccessFixture(t)
 	org, member := f.member.OrganizationID, f.member.ID
 	provider, apps := enableDingTalk(t, f.fixture, true)
@@ -215,32 +215,20 @@ func TestAPIScopeSelectionCorrection(t *testing.T) {
 		t.Helper()
 		return f.manage("GET", path+"?view=detail", "", 200)["lifecycle"].(map[string]any)
 	}
-	state := lifecycle()
-	choices := state["apiScopes"].([]any)
-	if len(choices) != 2 || state["formerAdministrator"] != true {
+	if state := lifecycle(); state["departed"] != true || state["departureId"] != nil || state["apiScopes"] != nil {
 		t.Fatal(state)
 	}
-	var pick string
-	for _, raw := range choices {
-		item := raw.(map[string]any)
-		if item["scope"] == "read" && item["resourceId"] == r.ID && item["clientId"] == exampleClientID {
-			pick = item["review"].(string)
-		}
-	}
-	body := fmt.Sprintf(`{"action":"correct","groupIds":[%q],"clientIds":[],"apiScopeReviews":[%q]}`, g, pick)
-	stale := preview(body)
-	f.manage("PUT", base+"/groups/"+g, `{"revision":3,"displayName":"Reviewers"}`, 200)
-	commit(body, stale, 409)
+	body := `{"action":"rehire"}`
 	commit(body, preview(body), 200)
-	if current := lifecycle(); current["departureId"] != nil || current["apiScopes"] != nil {
-		t.Fatal("correction left an open snapshot")
+	if current := lifecycle(); current["departed"] != false {
+		t.Fatal("rehire did not lift departure restriction")
 	}
 	var administrator bool
-	if err := f.store.Database().QueryRow(ctx, "SELECT EXISTS(SELECT FROM administrators WHERE member_id=$1)", member).Scan(&administrator); err != nil || administrator {
-		t.Fatal("role restored", err)
+	if err := f.store.Database().QueryRow(ctx, "SELECT EXISTS(SELECT FROM administrators WHERE member_id=$1)", member).Scan(&administrator); err != nil || !administrator {
+		t.Fatal("role lost", err)
 	}
 	if f.introspect(key, old, 200, false)["active"] != false {
-		t.Fatal("retired token active after correction")
+		t.Fatal("retired token active after rehire")
 	}
 	f.expectSelectionError(pending, r.ResourceURI, "", "invalid_grant")
 	f.expectSelectionError(refresh, r.ResourceURI, "", "invalid_grant")
@@ -252,7 +240,7 @@ func TestAPIScopeSelectionCorrection(t *testing.T) {
 		if item["scope"] == "read" {
 			want = 1
 		}
-		if len(item["memberIds"].([]any)) != want || len(item["groupIds"].([]any)) != want {
+		if len(item["memberIds"].([]any)) != 1 || len(item["groupIds"].([]any)) != want {
 			t.Fatal(item)
 		}
 	}
@@ -261,7 +249,5 @@ func TestAPIScopeSelectionCorrection(t *testing.T) {
 	_, _, callbackPath := beginDingTalk(t, f.fixture, exampleClientID, "openid", org)
 	login := f.call(f.browser, "GET", callbackPath, nil, nil)
 	f.status(login, 303)
-	f.selectToken(apiCodeForm(f.apiCode(f.member, read, r.ResourceURI)), r.ResourceURI, "", read)
-	denied, _ := f.scopeLogin(org, write, "", r.ResourceURI)
-	requireAuthorizationError(t, denied, "access_denied")
+	f.selectToken(issue(), r.ResourceURI, "", read+" "+write)
 }

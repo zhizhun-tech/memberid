@@ -217,7 +217,7 @@ func (d *APIDecision) completeSelections(ctx context.Context, tx pgx.Tx, org Org
 	}
 	var valid bool
 	err := tx.QueryRow(ctx, `SELECT
- NOT EXISTS(SELECT unnest($2::uuid[]) EXCEPT SELECT id FROM members WHERE organization_id=$1 AND id=ANY($2) AND NOT external_departure)
+ NOT EXISTS(SELECT unnest($2::uuid[]) EXCEPT SELECT id FROM members WHERE organization_id=$1 AND id=ANY($2))
  AND NOT EXISTS(SELECT unnest($3::uuid[]) EXCEPT SELECT id FROM member_groups WHERE organization_id=$1 AND id=ANY($3))`,
 		org, ParseKeys[Member](members), ParseKeys[MemberGroup](groups)).Scan(&valid)
 	if err != nil {

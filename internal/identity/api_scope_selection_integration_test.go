@@ -263,19 +263,15 @@ func TestAPIScopeSelectionDeparture(t *testing.T) {
 	if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, "departure", "user_leave_org", time.Now().UnixMilli())); err != nil {
 		t.Fatal(err)
 	}
-	check(true, false, false)
-	save(before, ErrConflict, approve)
-	save(get(), ErrNotFound, approve)
+	check(true, false, true)
+	save(before, nil, approve)
 	for _, selection := range []APIScopeSelection{
 		{Scope: "read", Mode: "all"},
 		{"read", "selected", []string{}, []string{}},
 	} {
 		save(get(), nil, APIDecision{Authority: "consumer", Scopes: []string{"read"}, Selections: []APIScopeSelection{selection}})
 	}
-	state, err := svc.MemberLifecycle(ctx, admin, org, m.ID)
-	if err != nil || len(state.APIScopes) != 0 || state.SkippedAPIScopes != 1 {
-		t.Fatal("replaced policy retained a former choice", err)
-	}
+	check(true, false, false)
 	if _, err := dir.Reconcile(ctx, org); err != nil {
 		t.Fatal(err)
 	}
@@ -292,116 +288,4 @@ func TestAPIScopeSelectionDeparture(t *testing.T) {
 	save(before, ErrConflict, approve)
 	save(get(), nil, approve)
 	check(false, false, true)
-}
-
-func TestAPIScopeCorrectionRechecksApprovals(t *testing.T) {
-	ctx := t.Context()
-	s, apps, dir, _, app, m := reconciliationFixture(t)
-	org := m.OrganizationID
-	svc := NewManagementService(s, apps, nil, time.Hour)
-	owner, _ := organizationAndMember(t, s)
-	admin, publisher := groupAdmin(t, s, org, 43), groupAdmin(t, s, owner.ID, 44)
-	seedVerifiedDomain(t, s, owner.ID, "example.test")
-	api, err := svc.CreateAPIResource(ctx, publisher, owner.ID, apiTestIssuer, apiTestInput("https://reports.example.test"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	client, err := svc.CreateOIDCApplication(ctx, publisher, owner.ID, OIDCApplication{
-		DisplayName: "Reports", RedirectURIs: []string{"https://app.example.test/cb"}, Audience: OIDCEnrollable,
-	}, strings.Repeat("a", 64), OIDCURLPolicy{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	enroll := func(enabled bool) {
-		t.Helper()
-		if err := svc.SetOIDCEnablement(ctx, admin, org, client.ClientID, enabled); err != nil {
-			t.Fatal(err)
-		}
-	}
-	enroll(true)
-	save := func(p Principal, id string, edits ...APIDecision) {
-		t.Helper()
-		view, err := svc.APIAccess(ctx, p, id, client.ClientID, api.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := svc.SetAPIAccess(ctx, p, id, client.ClientID, api.ID, APIAccessChange{view.Review, edits}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	both := []string{"publish", "read"}
-	offer, request := APIDecision{Authority: "resource", Scopes: both}, APIDecision{Authority: "client", Scopes: both}
-	save(publisher, owner.ID, offer, request)
-	approve := APIDecision{Authority: "consumer", Scopes: both, Selections: []APIScopeSelection{
-		{"publish", "selected", []string{m.ID}, []string{}}, {"read", "selected", []string{m.ID}, []string{}},
-	}}
-	save(admin, org, approve)
-	if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, "departure", "user_leave_org", time.Now().UnixMilli())); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := dir.Reconcile(ctx, org); err != nil {
-		t.Fatal(err)
-	}
-	choices := func(skipped int) []RecoveryAPIScope {
-		t.Helper()
-		state, err := svc.MemberLifecycle(ctx, admin, org, m.ID)
-		if err != nil || state.SkippedAPIScopes != skipped || len(state.APIScopes) != 2-skipped {
-			t.Fatal(state, err)
-		}
-		return state.APIScopes
-	}
-	change := LifecycleChange{Action: "correct", GroupIDs: []string{}, ClientIDs: []string{}}
-	apply := func(input LifecycleChange, want error) string {
-		t.Helper()
-		review, err := svc.ChangeLifecycle(ctx, admin, org, m.ID, input, input.Confirmation != "")
-		if !errors.Is(err, want) {
-			t.Fatalf("correction: got %v, want %v", err, want)
-		}
-		return review.Confirmation
-	}
-	selectBoth := func() {
-		t.Helper()
-		change.APIScopeReviews, change.Confirmation = nil, ""
-		for _, choice := range choices(0) {
-			change.APIScopeReviews = append(change.APIScopeReviews, choice.Review)
-		}
-		change.Confirmation = apply(change, nil)
-	}
-	selectBoth()
-	// A list edit invalidates the preview, but adding a different path
-	// does not withdraw the approval or end the restricted policy.
-	group, err := svc.CreateGroup(ctx, admin, org, "Readers", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	save(admin, org, APIDecision{Authority: "consumer", Scopes: both, Selections: []APIScopeSelection{
-		{"read", "selected", []string{}, []string{group.ID}},
-	}})
-	apply(change, ErrConflict)
-	selectBoth()
-	save(publisher, owner.ID, APIDecision{Authority: "resource", Scopes: []string{"read"}})
-	save(publisher, owner.ID, offer, request)
-	approve.Selections = []APIScopeSelection{{"publish", "selected", []string{}, []string{}}}
-	save(admin, org, approve)
-	apply(change, ErrConflict)
-	surviving := choices(1)[0]
-	if surviving.Scope != "read" {
-		t.Fatal("withdrawn choice recovered")
-	}
-	change.Confirmation = ""
-	change.APIScopeReviews = []string{surviving.Review, surviving.Review}
-	apply(change, ErrInvalid)
-	change.APIScopeReviews = change.APIScopeReviews[:1]
-	change.Confirmation = apply(change, nil)
-	enroll(false)
-	enroll(true)
-	choices(2)
-	approve.Selections = append(approve.Selections, APIScopeSelection{"read", "selected", []string{}, []string{}})
-	save(admin, org, approve)
-	apply(change, ErrConflict)
-	choices(2)
-	change.APIScopeReviews, change.Confirmation = nil, ""
-	change.Confirmation = apply(change, nil)
-	apply(change, nil)
-	apply(change, ErrConflict)
 }

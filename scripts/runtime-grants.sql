@@ -23,17 +23,15 @@ GRANT SELECT ON memberid_schema, installation_identities, organization_login_slu
 GRANT SELECT, INSERT, UPDATE (retired) ON resource_ids TO :"identity_role", :"management_role";
 GRANT INSERT ON management_events TO :"identity_role", :"management_role";
 
--- Account linking, provider reconciliation and departure cleanup can run in
--- either process. A departure can withdraw authority, never assign a role.
+-- Both services record employment evidence. Only management edits assignments.
 GRANT SELECT, INSERT, UPDATE ON members, authentication_factors, member_auth_factor_bindings,
     feishu_memberships, dingtalk_identities, dingtalk_provisioning_guards TO :"identity_role", :"management_role";
-GRANT SELECT, INSERT, DELETE ON member_departures TO :"identity_role", :"management_role";
-GRANT SELECT, INSERT ON departed_group_memberships, departed_application_admissions,
-    departed_api_scope_members TO :"identity_role", :"management_role";
+REVOKE DELETE ON administrators, member_group_memberships, admission_members,
+    oauth_api_scope_members FROM :"identity_role";
+REVOKE UPDATE (revision) ON member_groups, member_admissions, oauth_api_scope_policies
+    FROM :"identity_role";
 GRANT DELETE ON administrators, member_group_memberships, admission_members,
-    oauth_api_scope_members TO :"identity_role", :"management_role";
-GRANT UPDATE (revision) ON member_groups, member_admissions, oauth_api_scope_policies
-    TO :"identity_role", :"management_role";
+    oauth_api_scope_members TO :"management_role";
 
 GRANT SELECT ON oauth_api_scope_identities TO :"identity_role", :"management_role";
 GRANT INSERT, UPDATE (retired) ON oauth_api_scope_identities TO :"management_role";

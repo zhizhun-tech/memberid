@@ -13,7 +13,7 @@ Changing it can therefore affect both employment and profile data.
 | Observation | Authority for this Member | Any other connection |
 | --- | --- | --- |
 | Verified employee | Refresh the binding's confirmation. A previous departure needs the return policy below. | Refresh this method only. |
-| Explicit departure | Block all methods, record and remove assignments, retire access. | Deny that method and retire access based on it. |
+| Explicit departure | Block all methods, retain assignments, retire access. | Deny that method and retire access based on it. |
 | Administrator disables connection | Suspend all methods immediately, retaining assignments. Require a new positive observation after re-enabling. | Disable only this method. |
 | Administrator deletes connection | Revoke bindings, retire access, change authority to local and set the manual block. An administrator must explicitly unblock. | Revoke bindings and access derived from this connection. |
 | Missing visibility, timeout or ambiguous evidence | Keep existing evidence. Apply the 72-hour limit. | Preserve evidence. The method must still authenticate successfully. |
@@ -40,8 +40,7 @@ The [departure timeline](directory-synchronization.md#access-after-departure) sh
 
 Use the [default matching rules](directory-synchronization.md#default-member-matching-on-return)
 to determine which Member a verified return concerns. Matching alone cannot
-lift a departure block. Reusing the same Member can preserve a downstream
-account even after MemberID has removed its own assignments.
+lift a departure block. Reusing the same Member can preserve a downstream account.
 
 Administrators should [review access on return](directory-synchronization.md#employment-changes-and-access).
 They cannot assume that previous assignments will survive or disappear.
@@ -49,33 +48,28 @@ They cannot assume that previous assignments will survive or disappear.
 **Accepted, pending implementation.** [Choosing a Member on return](directory-synchronization.md#choosing-a-member-on-return)
 will let an organization administrator manage a departed Member's DingTalk
 or Feishu bindings and change the lifecycle authority before reactivation.
-Today the [management service](../internal/identity/lifecycle_management.go#L118-L130)
+Today the [management service](../internal/identity/lifecycle_management.go)
 rejects an authority change while the Member is departed.
-
-### Current behavior
-
-If a departure and return both happen between checks and MemberID observes
-only continued employment, existing assignments can remain in place.
-
-On a confirmed authoritative departure, one transaction snapshots and removes all group memberships, direct application selections and management assignments, including the last administrator. It revokes affected grants, retires sessions and prevents pending issuance. Shared phone authentication may still serve an unrelated Member. The departed Member cannot reuse that old authentication on return. Permanent Member IDs, subjects and audit history remain. Duplicate notifications cannot replace an outstanding snapshot. Follow [administrator recovery](administration.md#availability-and-audit) if needed.
-
-Confirmed departure also removes direct [API scope selections](authorization-boundaries.md#member-eligibility-for-registered-api-scopes) and all paths through the former groups. Empty restricted selections stay closed. A temporary suspension preserves these assignments. Ordinary rehire does not restore them. A new assignment never reactivates a retired code or grant.
-
-Each connection has two independent switches, both initially off. `autoCreateMembers` admits new verified identities at first sign-in where permitted. `autoReactivateMembers` allows a new verified return through the authoritative binding at login or reconciliation to clear its departure block. With the second switch off an administrator must approve the return. A positive notification alone is insufficient. No switch replaces a blocked Member, clears a manual block or restores a revoked binding.
-
-- **Ordinary rehire** closes the snapshot. Current policies apply, including applications open to all eligible Members. No previous discretionary assignment or credential returns.
-- **Mistaken departure** requires explicit selection by an administrator after verification. Preview the surviving groups, their current applications, direct selections and skipped counts. A deleted group, removed application or withdrawn enrollment loses its restore entry. Current policy and enrollment must still match. A changed review requires a fresh preview. Committing closes the snapshot, including unselected entries. Management roles always need a new appointment.
-- A manual pause, temporary outage or disabled connection never initiates departure cleanup.
 
 ### Simplifying departure and return
 
-**Accepted, pending implementation.** Keep existing assignments, including
-administrator roles, when the authoritative source reports a departure.
-This lets one return workflow handle both genuine and mistaken departures
-without taking a snapshot or asking administrators to restore selections.
+**Implemented.** One verified return handles both a new period of employment
+and a mistaken departure. A confirmed authoritative departure blocks the
+Member and retires dependent sessions, grants and pending issuance in the
+same transaction. A shared phone session can still serve another Member.
+The returning Member must authenticate again. Permanent IDs, subjects
+and audit history remain intact.
 
-The departure still blocks the Member and retires dependent access. A
-departed administrator cannot exercise the role and does not count as an
+Each connection has two independent switches, both initially off.
+`autoCreateMembers` admits new identities on verified sign-in where permitted.
+`autoReactivateMembers` allows a verified return at sign-in or reconciliation
+to lift the departure restriction. Otherwise an administrator must approve
+the return. Neither switch lifts a manual block or restores revoked access.
+
+The current implementation retains group memberships, direct application
+admission, API scope selections and administrator assignments.
+
+A departed administrator cannot exercise the role and does not count as an
 available administrator. Other authorized administrators can remove
 assignments, including that role, while the Member is away. On verified
 reactivation, current assignments and policies apply. With automatic
@@ -106,41 +100,24 @@ or Feishu, a later departure from that connection affects only that method
 and access that depends on it. The Member retains the administrator
 assignment and can still use other eligible methods. See [Outcomes](#outcomes).
 
-For a departed Member choose ordinary return or correction. [Periodic checks stop for a departed binding](directory-synchronization.md#detecting-a-return). With an external authority, an administrator can preview either action while the binding still shows departure. Confirmation requires a fresh positive check of the same employee on that authority. A failure leaves the departure and recovery choices intact. Local authority needs no provider check. Keep automatic reactivation off when an administrator must be able to review a potential error before return. Provider changes and lifecycle decisions appear in management history.
+For a departed Member review current assignments before choosing **重新入职**.
+[Periodic checks stop for a departed binding](directory-synchronization.md#detecting-a-return).
+An administrator can preview the return while the external source still shows
+departure. Confirmation requires a fresh positive check of the same employee
+on that authority. A failure leaves the restriction intact. Local authority
+needs no provider check. Disable automatic reactivation when review must come
+first. See [administrator recovery](administration.md#availability-and-audit)
+if no eligible administrator remains.
 
-For the [management API](management-api.md), use `GET /api/v1/organizations/{organizationId}/members/{memberId}/lifecycle`. Send a proposed change to `POST` at that path plus `/preview`. Repeat the same body with the returned `confirmation` at `PUT` on the original path. Only a recently authenticated Member acting as a platform administrator or the applicable organization administrator can preview and commit. The confirmation is bound to actor, target, current evidence and selections. It grants no permission. The `admissionAfter` list shows which enabled OIDC and SAML applications the resulting roster allows, including open applications. Each entry identifies the protocol. Correction can restore surviving direct selections in either protocol. A SAML service provider keeps its pairwise NameID and requires a new request after correction. Authentication policy, manual blocks and other eligibility checks remain independent. A stale review returns a conflict or fails current eligibility checks.
+For the [management API](management-api.md), use `GET /api/v1/organizations/{organizationId}/members/{memberId}/lifecycle`. Send a proposed change to `POST` at that path plus `/preview`. Repeat the same body with the returned `confirmation` at `PUT` on the original path. Only a recently authenticated Member acting as a platform administrator or the applicable organization administrator can preview and commit. The confirmation is bound to actor, target, current evidence and admission preview. It grants no permission. The `admissionAfter` list shows which enabled OIDC and SAML applications the resulting roster allows, including open applications. Each entry identifies the protocol. SAML service providers keep their pairwise NameIDs and require a new request after return. Authentication policy, manual blocks and other eligibility checks remain independent. A stale review returns a conflict or fails current eligibility checks.
 
 | Action | Request fields in addition to `action` |
 | --- | --- |
 | `assign` | `authority` is `local` or a current `sources[].bindingId` belonging to this Member. |
 | `rehire` | None. A local restriction retained during upgrade requires explicit review. |
-| `correct` | Both `groupIds` and `clientIds` arrays, even when empty. Optionally add `apiScopeReviews` for direct API choices. Only entries from the current departure are allowed. |
-
-### Correcting direct API scope selections
-
-Choose **纠正误判，仅恢复勾选项**. Under **直接授予的 API 申请资格**, review
-the client, API, recipient URI and local permission. Select each direct
-assignment to restore. The list starts unchecked. Review group selections
-and application admission separately. A restored group can independently
-qualify the Member under current policy. An API selection cannot override
-application admission, a manual block or consent.
-
-For signed-in administrators, the lifecycle response lists surviving choices
-in `apiScopes` and reports unavailable entries in `skippedApiScopes` when
-nonzero. Pass only the chosen `apiScopes[].review` values in `apiScopeReviews`
-on preview and confirmation. Omission restores none. After a conflict reload
-the Member and review again. The server checks authority, the departure,
-continuous enrollment, all three [approvals](management-api.md#api-access-decisions)
-and current policies again at commit. Editing a restricted list requires a
-fresh preview. Switching to all Members, withdrawing a scope or ending
-enrollment cancels the affected choice. Recreating the same permission
-cannot recover it.
-
-Both ordinary rehire and correction close the snapshot. History records the
-removed permissions, the restored choices and counts of skipped and unselected
-items. Selected Members need fresh authorization. No prior code, grant,
-token or administrator role is restored.
-
 ## Upgrading
+
+See the [pending schema 62 upgrade](database-upgrades.md#retiring-departure-snapshots)
+before upgrading clients or handling unresolved corrections.
 
 The frozen schema 54 migration keeps known local creation local. It uses a reliable external creation record when that verified binding still exists. Without contrary evidence, exactly one verified external binding becomes the authority. Ambiguous, conflicting, revoked and unverified cases fall back to local management. Unknown provenance stays unknown. The migration preserves existing creation settings, initializes automatic reactivation to off, and preserves manual and historical departure restrictions without replaying cleanup or creating recovery rights. It requires no mapping file or separate confirmation. Review locally managed Members after upgrade because a future external departure affects only that login method.

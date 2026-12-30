@@ -13,6 +13,8 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/jackc/pgx/v5"
+	"github.com/zhizhun-tech/memberid/internal/dingtalk"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
@@ -277,6 +279,46 @@ func TestContinuingReplicasAndRotation(t *testing.T) {
 			t.Fatal("incomplete attribution")
 		}
 	}
+}
+
+func TestContinuingSecondaryDeparture(t *testing.T) {
+	ctx := t.Context()
+	f, policy := newContinuingFixture(t)
+	org := f.member.OrganizationID
+	provider, apps := enableDingTalk(t, f.fixture, true)
+	app, err := apps.Inspect(ctx, org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	factor, err := f.store.EnsureFactor(ctx, "dingtalk", app.ProviderID, "example-union")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.BindFactor(ctx, identity.OperatorPrincipal(), org, f.member.ID, factor.ID); err != nil {
+		t.Fatal(err)
+	}
+	proof, err := f.service.dingtalk.Verify(ctx, app.LoginContext(), "synthetic-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, f.store.Database(), func(tx pgx.Tx) error {
+		_, err := f.service.dingtalk.Admit(ctx, tx, proof)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.consentContinuing(policy, "read", "backend", "approve")
+	request := func() url.Values {
+		return f.host.continuingRequest(policy, f.member.ID, f.target.ResourceURI, "read", "backend", nil)
+	}
+	token := f.redeemContinuing(request(), "")
+	provider.directoryError = dingtalk.ErrNotMember
+	result, err := f.directory.Reconcile(ctx, org)
+	if err != nil || result.Departed != 1 {
+		t.Fatal("secondary departure", result, err)
+	}
+	f.host.inspect(token, true)
+	f.redeemContinuing(request(), "")
 }
 
 func TestContinuingMemberIsolation(t *testing.T) {
