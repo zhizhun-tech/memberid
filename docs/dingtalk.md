@@ -259,6 +259,9 @@ Only the elected reconciliation worker opens streams. It checks application conf
    conflicting evidence. Network time and database contention can still
    lead to redelivery.
 
+The URL check can carry the same signature under both `signature` and
+`msg_signature`. MemberID accepts either name or both with the same value.
+It rejects repeated parameters of either name and conflicting values.
 MemberID verifies the signed encrypted request and its application owner,
 then checks the corporation on employee events. A verified `check_url`
 returns encrypted `success` without recording an event. See the [provider

@@ -47,21 +47,47 @@ func TestApplicationCallback(t *testing.T) {
 			t.Fatal(err)
 		}
 		q := parse(wire)
-		event, err := c.Receive(q, wire, app, "tenant")
-		if (err == nil) != test.valid || (event != nil) != test.employee || event != nil && (event.BornTime != 123456 || event.ID != "event" || len(event.UserIDs) != 1 || event.UserIDs[0] != "employee") {
-			t.Fatal(test.name, err)
+		check := func(form string) {
+			t.Helper()
+			event, err := c.Receive(q, wire, app, "tenant")
+			if (err == nil) != test.valid || (event != nil) != test.employee || event != nil && (event.BornTime != 123456 || event.ID != "event" || len(event.UserIDs) != 1 || event.UserIDs[0] != "employee") {
+				t.Fatal(test.name, form, err)
+			}
+			if _, err := c.Receive(q, wire, "different", "tenant"); err == nil {
+				t.Fatal("wrong owner", form)
+			}
 		}
-		if _, err := c.Receive(q, wire, "different", "tenant"); err == nil {
-			t.Fatal("wrong owner")
-		}
-		q.Add("msg_signature", q.Get("signature"))
-		if _, err := c.Receive(q, wire, app, "tenant"); err == nil {
-			t.Fatal("duplicate signature")
-		}
+		check("signature")
+		q.Set("msg_signature", q.Get("signature"))
+		check("both")
 		q.Del("signature")
+		check("msg_signature")
 		q.Set("nonce", "different")
 		if _, err := c.Receive(q, wire, app, "tenant"); err == nil {
 			t.Fatal("wrong signature")
+		}
+	}
+	wire, err := c.seal(app, `{"EventType":"check_url"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := parse(wire)
+	sig := q.Get("signature")
+	for _, test := range []struct {
+		name                    string
+		signature, msgSignature []string
+	}{
+		{"missing", nil, nil},
+		{"matching but invalid", []string{"wrong"}, []string{"wrong"}},
+		{"conflicting alias", []string{sig}, []string{"different"}},
+		{"conflicting signature", []string{"different"}, []string{sig}},
+		{"repeated signature", []string{sig, sig}, nil},
+		{"repeated msg_signature", nil, []string{sig, sig}},
+		{"repeated with alias", []string{sig}, []string{sig, sig}},
+	} {
+		q["signature"], q["msg_signature"] = test.signature, test.msgSignature
+		if _, err := c.Receive(q, wire, app, "tenant"); err == nil {
+			t.Fatal(test.name)
 		}
 	}
 	for _, raw := range []string{"bad", base64.StdEncoding.EncodeToString(make([]byte, 16)), base64.StdEncoding.EncodeToString(make([]byte, 32))} {

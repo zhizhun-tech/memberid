@@ -67,7 +67,13 @@ func (c Callback) open(query url.Values, body []byte, client string) ([]byte, er
 	var envelope struct {
 		Encrypt string `json:"encrypt"`
 	}
-	signature := append(slices.Clone(query["signature"]), query["msg_signature"]...)
+	// DingTalk can send the same signature under both names on URL checks.
+	signature, alias := query["signature"], query["msg_signature"]
+	if len(signature) == 0 {
+		signature = alias
+	} else if len(alias) != 0 && !slices.Equal(signature, alias) {
+		return nil, errCallback
+	}
 	timestamp, nonce := query.Get("timestamp"), query.Get("nonce")
 	if len(signature) != 1 || len(query["timestamp"]) != 1 || len(query["nonce"]) != 1 || !validValue(nonce, 256) || json.Unmarshal(body, &envelope) != nil || envelope.Encrypt == "" {
 		return nil, errCallback
