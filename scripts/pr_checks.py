@@ -116,6 +116,14 @@ def integration_tests(paths, previous, database_changed):
         add("internal/operatorcli", ["TestDatabaseInitRecordsInstalledVersion"])
         add("internal/identity", [name for name in package_tests("internal/identity") if UPGRADE.match(name)])
         add("internal/recovery", ["TestBackupCheckIndependentOfMigrationTarget"])
+    # These pre-cutover fixtures use administrator queries but have no schema prefix.
+    if database_changed or any(path in {
+        "internal/identity/administrators.go", "internal/identity/eligibility.go",
+        "internal/identity/store.go", "internal/identity/oidc_sharing.go",
+        "internal/identity/schema52_fixture.go", "scripts/pr_checks.py",
+    } for path in paths):
+        add("internal/identity", ["TestAPIApprovalAuthorityAndReview", "TestAPIReviewRekey",
+                                  "TestIDAuthenticationRetirement", "TestIDExportDelegation"])
     if any(path.startswith(("internal/portalstore/", "internal/operatorcli/bff", "internal/pgtools/"))
            or path in {"internal/recovery/backup.go", "internal/recovery/portal.go"} for path in paths):
         add("internal/operatorcli", ["TestPortalDatabaseLifecycle"])

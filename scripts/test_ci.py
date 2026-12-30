@@ -26,6 +26,17 @@ class PRChecks(unittest.TestCase):
                      "TestDatabaseUpgradeRecovery"):
             self.assertIn(test, selected)
 
+    def test_historical_administrator_checks_follow_schema_and_query_changes(self):
+        historical = {"TestAPIApprovalAuthorityAndReview", "TestAPIReviewRekey",
+                      "TestIDAuthenticationRetirement", "TestIDExportDelegation"}
+        for path in ("administrators.go", "eligibility.go", "store.go", "oidc_sharing.go",
+                     "schema52_fixture.go", "migrations/0062_browser_sign_ins.sql"):
+            with self.subTest(path=path):
+                selected = json.loads(select(["internal/identity/" + path])["integration"])
+                self.assertLessEqual(historical, set(selected["internal/identity"]))
+        unrelated = json.loads(select(["internal/oidcprovider/login.go"])["integration"])
+        self.assertTrue(historical.isdisjoint(unrelated["internal/identity"]))
+
     def test_portal_database_lifecycle(self):
         for path in ("internal/portalstore/0001_portal.sql", "internal/portalstore/sessions.go",
                      "internal/operatorcli/bff.go", "internal/recovery/backup.go",
