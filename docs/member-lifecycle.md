@@ -113,7 +113,7 @@ For the [management API](management-api.md), use `GET /api/v1/organizations/{org
 | `rehire` | None. A local restriction retained during upgrade requires explicit review. |
 ## Upgrading
 
-See the [pending schema 62 upgrade](database-upgrades.md#retiring-departure-snapshots)
+See the [pending schema 63 upgrade](database-upgrades.md#retiring-departure-snapshots)
 before upgrading clients or handling unresolved corrections.
 
 The frozen schema 54 migration keeps known local creation local. It uses a reliable external creation record when that verified binding still exists. Without contrary evidence, exactly one verified external binding becomes the authority. Ambiguous, conflicting, revoked and unverified cases fall back to local management. Unknown provenance stays unknown. The migration preserves existing creation settings, initializes automatic reactivation to off, and preserves manual and historical departure restrictions without replaying cleanup or creating recovery rights. It requires no mapping file or separate confirmation. Review locally managed Members after upgrade because a future external departure affects only that login method.

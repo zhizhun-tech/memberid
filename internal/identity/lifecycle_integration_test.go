@@ -764,7 +764,7 @@ func TestLifecycleUpgrade(t *testing.T) {
 func TestDirectoryBindingUpgrade(t *testing.T) {
 	ctx, dsn := t.Context(), schema53Database(t)
 	db := recoveryConnection(t, dsn)
-	for _, step := range []string{upgrade54, upgrade55, upgrade56, upgrade57, upgrade58, upgrade59, upgrade60, upgrade61} {
+	for _, step := range []string{upgrade54, upgrade55, upgrade56, upgrade57, upgrade58, upgrade59, upgrade60, upgrade61, upgrade62} {
 		if _, err := db.Exec(ctx, step); err != nil {
 			t.Fatal(err)
 		}
