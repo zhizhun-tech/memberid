@@ -21,6 +21,7 @@ jobs:
     outputs:
       sha: ${{ steps.image.outputs.sha }}
       digest: ${{ steps.image.outputs.digest }}
+      groups: ${{ steps.database.outputs.groups }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,6 +33,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI_SOURCE: ${{ inputs.source }}
         run: python3 -B scripts/full_ci.py >> "$GITHUB_OUTPUT"
+      - id: database
+        name: Select PostgreSQL groups for the tested commit
+        run: python3 -B scripts/integration_shards.py "${{ steps.image.outputs.sha }}" >> "$GITHUB_OUTPUT"
       - name: Test release gates and PR check selection
         run: python3 -B -m unittest discover -s scripts -p 'test_*.py'
 
@@ -123,9 +127,17 @@ jobs:
         run: go test -race ./...
 
   database:
-    name: PostgreSQL integration
+    name: PostgreSQL integration (${{ matrix.group }})
     needs: select
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.select.outputs.groups) }}
     runs-on: ubuntu-24.04
+    outputs:
+      oidc_a_l: ${{ steps.test.outputs.oidc_a_l }}
+      oidc_rest: ${{ steps.test.outputs.oidc_rest }}
+      other: ${{ steps.test.outputs.other }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,6 +154,9 @@ jobs:
           sh scripts/ci-postgres.sh
           echo "PostgreSQL 18 provisioning took ${SECONDS} s." >> "$GITHUB_STEP_SUMMARY"
       - name: Test with disposable PostgreSQL
+        id: test
+        env:
+          MEMBERID_TEST_GROUP: ${{ matrix.group }}
         run: sh scripts/test-integration.sh
 
   passwords:
@@ -158,6 +173,20 @@ jobs:
     permissions:
       statuses: write
     steps:
+      - name: Report the slowest tests across PostgreSQL groups
+        if: needs.database.outputs.oidc_a_l != ''
+        shell: python3 {0}
+        env:
+          TIMINGS: ${{ toJSON(needs.database.outputs) }}
+        run: |
+          import json, os
+          groups = json.loads(os.environ["TIMINGS"])
+          tests = [test for group in groups.values() for test in json.loads(group)]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print("### 20 slowest PostgreSQL tests across all groups\n", file=summary)
+              print("| Top-level test | Seconds |\n| --- | ---: |", file=summary)
+              for seconds, name in sorted(tests, reverse=True)[:20]:
+                  print(f"| `{name}` | {seconds:.3f} |", file=summary)
       - name: Index this successful verification on the tested commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
