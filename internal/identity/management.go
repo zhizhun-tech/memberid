@@ -251,7 +251,8 @@ func updateMember(ctx context.Context, database pgx.Tx, principal *Principal, or
 	if err := managementLock(ctx, database); err != nil {
 		return Member{}, err
 	}
-	if change.DisplayName != nil {
+	// The frozen schema 52 upgrade fixture predates directory mappings.
+	if currentFormat == canonical && change.DisplayName != nil {
 		sync, err := readNameSync(ctx, database, organizationID, memberID)
 		if err != nil {
 			return Member{}, err
