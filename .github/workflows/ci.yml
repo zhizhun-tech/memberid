@@ -52,9 +52,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
+        with: &go-build
           go-version-file: go.mod
           cache: true
+          cache-dependency-path: |
+            go.mod
+            go.sum
+            internal/contracts/generate.go
       - name: Install reviewed Node LTS
         run: sh scripts/ci-node.sh
       - name: Check and build on Linux
@@ -99,9 +103,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: true
+        with: *go-build
       - name: Install reviewed Node LTS
         run: sh scripts/ci-node.sh
       - name: Select native PostgreSQL 18
@@ -176,9 +178,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: true
+        with: *go-build
       - name: Install reviewed Node LTS
         shell: bash
         run: sh scripts/ci-node.sh
