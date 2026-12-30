@@ -3,10 +3,80 @@
 package oidcprovider
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"reflect"
 	"testing"
+
+	"github.com/zhizhun-tech/memberid/internal/identity"
 )
+
+func TestPortalAdministratorAuthority(t *testing.T) {
+	for _, platform := range []bool{false, true} {
+		t.Run(map[bool]string{false: "organization", true: "platform"}[platform], func(t *testing.T) {
+			runPortalAs(t, platform, new(testDingTalk), new(testFeishu), func(f *fixture, portal *httptest.Server, csrf string) {
+				ctx, op, org := t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID
+				_, apps := configureDingTalk(t, f, true, false)
+				app, err := apps.Inspect(ctx, org)
+				if err != nil {
+					t.Fatal(err)
+				}
+				peer, err := f.store.CreateMember(ctx, op, org, "Peer")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, id := range []string{f.member.ID, peer.ID} {
+					factor, err := f.store.EnsureFactor(ctx, "dingtalk", app.ProviderID, "union-"+id)
+					if err != nil {
+						t.Fatal(err)
+					}
+					binding, err := f.store.BindFactor(ctx, op, org, id, factor.ID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					path := "organizations/" + org + "/members/" + id + "/lifecycle"
+					call := func(method, suffix, body string, want int) map[string]any {
+						t.Helper()
+						return portalAction(t, f, portal, method, path+suffix, csrf, body, want)
+					}
+					if _, err = f.store.Database().Exec(ctx, "UPDATE member_auth_factor_bindings SET employment_confirmed_at=clock_timestamp() WHERE id=$1", binding.ID); err != nil {
+						t.Fatal(err)
+					}
+					if id == peer.ID {
+						if err = f.store.SetAdministrator(ctx, op, org, id, true); err != nil {
+							t.Fatal(err)
+						}
+					}
+					before := "local"
+					for _, authority := range []string{binding.ID, "local"} {
+						input := `{"action":"assign","authority":"` + authority + `"`
+						preview := call("POST", "/preview", input+"}", 200)
+						if preview["authority"] != before || preview["change"].(map[string]any)["authority"] != authority {
+							t.Fatal(preview)
+						}
+						call("PUT", "", input+`,"confirmation":"stale"}`, 409)
+						call("PUT", "", input+`,"confirmation":"`+preview["confirmation"].(string)+`"}`, 200)
+						if got := call("GET", "", "", 200); got["authority"] != authority {
+							t.Fatal(got)
+						}
+						events, err := f.store.ManagementEvents(ctx, org, id, 0)
+						if err != nil || len(events) == 0 {
+							t.Fatal(err)
+						}
+						e := events[0]
+						var old, next identity.LifecycleChange
+						if e.Action != "member.lifecycle.assign" || e.Actor != f.member.ID || e.MemberID != id ||
+							json.Unmarshal(e.Previous, &old) != nil || json.Unmarshal(e.Changes, &next) != nil ||
+							old.Authority != before || next.Authority != authority {
+							t.Fatal("authority history", e)
+						}
+						before = authority
+					}
+				}
+			})
+		})
+	}
+}
 
 func TestPortalMemberAccess(t *testing.T) {
 	runPortalBFF(t, func(f *fixture, portal *httptest.Server, csrf string) {

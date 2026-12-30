@@ -87,14 +87,10 @@ authority separately from **创建来源** (how the Member was created).
 Choose **MemberID 管理员** for local management or select a verified
 connection by its display name. Preview the impact and confirm.
 
-**Current limitation.** The management service rejects a change to the
-acting administrator's own lifecycle authority. Another administrator
-must make the change today.
-
-**Accepted under [INV-004](invariants.md#inv-004).**
-[#929](https://github.com/zhizhun-tech/memberid/issues/929) tracks removing
-this restriction in the management service and Admin Portal. The usual
-scope, recent authentication, preview and confirmation checks still apply.
+Platform and organization administrators can change their own authority
+under the same scope, recent authentication, eligibility and confirmation
+checks as for a peer ([INV-004](invariants.md#inv-004)). Management history
+records the actor, target and previous and new authorities.
 If an administrator switches to local management before leaving DingTalk
 or Feishu, a later departure from that connection affects only that method
 and access that depends on it. The Member retains the administrator
