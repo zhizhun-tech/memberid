@@ -30,6 +30,18 @@ type localized struct {
 	Values  map[string]string `json:"i18n_value"`
 }
 
+// Malformed optional translations cannot invalidate employment evidence.
+func (l *localized) UnmarshalJSON(raw []byte) error {
+	type value localized
+	var parsed value
+	if json.Unmarshal(raw, &parsed) == nil {
+		*l = localized(parsed)
+	} else {
+		*l = localized{}
+	}
+	return nil
+}
+
 func (l localized) display() string {
 	if l.Default != "" {
 		return l.Default
@@ -184,6 +196,7 @@ func (c *Client) Employee(ctx context.Context, id, secret, openID string, userna
 	}
 	fields := []string{"base_info.employee_id", "base_info.active_status", "base_info.is_resigned", "work_info.staff_status"}
 	var selected, mail string
+	nameReadable := true
 	if username != nil {
 		fields = append(fields, "base_info.name")
 		selected = map[string]string{"jobNumber": "work_info.job_number", "email": "base_info.email", "enterpriseEmail": "base_info.enterprise_email"}[username.Source]
@@ -224,6 +237,9 @@ func (c *Client) Employee(ctx context.Context, id, secret, openID string, userna
 			return e, &DirectoryError{"identityStatus", ErrUnavailable}
 		}
 		if username != nil {
+			if a.Fields["base_info.name"] != 0 {
+				nameReadable = false
+			}
 			if a.Fields[selected] != 0 {
 				username.Source = ""
 			}
@@ -238,7 +254,10 @@ func (c *Client) Employee(ctx context.Context, id, secret, openID string, userna
 		return e, &DirectoryError{"identityStatus", ErrMembershipUnknown}
 	}
 	e.OpenID = openID
-	e.Name = r.Base.Name.Name.display()
+	if nameReadable {
+		e.Name = r.Base.Name.Name.display()
+		username.SelectName(e.Name, r.Base.Name.Name.Values["en_us"])
+	}
 	e.Departed = *r.Base.Resigned
 	if e.Departed {
 		return e, nil

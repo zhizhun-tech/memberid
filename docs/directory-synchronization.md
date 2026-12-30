@@ -66,13 +66,13 @@ implements both workflows.
 | --- | --- |
 | [Initial login username](management-api.md#initial-directory-usernames) | Implemented. An optional rule uses a job number or the local part of an email address at creation. |
 | [Managed email](member-email.md) | **Implemented.** Choose the directory email, enterprise mailbox or local management on the primary connection. |
-| [Display name](#primary-source-and-profile-fields) | **Accepted.** Map the name under [#508](https://github.com/zhizhun-tech/memberid/issues/508). |
+| [Display name](#primary-source-and-profile-fields) | **Implemented.** Choose the directory name or, on Feishu, the English name. |
 | [Employee ID, primary department, job title and hire date](management-api.md#member-work-profile) | Administrators maintain these fields locally today. **Accepted.** Sync mapped fields from the primary connection under [#941](https://github.com/zhizhun-tech/memberid/issues/941). |
 | Review sync problems and fill missing login usernames | Pending in [#521](https://github.com/zhizhun-tech/memberid/issues/521). |
 
 ## Primary source and profile fields
 
-**Implemented for email.** Each Member has one primary source
+**Implemented for email and display name.** Each Member has one primary source
 for employment and profile data. It is the existing [employment authority](member-lifecycle.md),
 either MemberID or a verified external binding. Members in the same
 organization can use different primary sources. Other connections can
@@ -93,6 +93,16 @@ mapping rules for employee ID, primary department name, job title and hire
 date. Clear a field only when the source confirms it is empty. Keep the
 last value if the field is unreadable or ambiguous. A profile change alone
 leaves login usernames, employment status and group memberships unchanged.
+
+Display names use the same reads as [email](member-email.md). Select
+the directory name on [DingTalk](https://open.dingtalk.com/document/development/query-user-details)
+or [Feishu](https://open.feishu.cn/document/server-docs/contact-v3/user/get).
+For Feishu, the English option prefers `en_name` or the `en_us`
+[localized name](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/directory-v1/employee/mget)
+when available. A missing translation falls back to the directory name.
+With no usable name, keep the current one or use the existing creation
+fallback. Names can repeat. The current Member name supplies authorized
+OIDC and SAML attributes under the existing disclosure settings.
 
 Members in one organization may share an [email address](member-email.md).
 An address alone establishes neither identity nor control of a mailbox.

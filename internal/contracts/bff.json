@@ -6745,6 +6745,7 @@
         "required": ["revision", "email"],
         "properties": {
           "revision": { "type": "integer", "format": "int64", "minimum": 0, "description": "Use the listed mapping revision, or zero for first setup." },
+          "displayName": { "type": "string", "enum": ["none", "name", "englishName"], "description": "Use englishName only on Feishu. Omit to keep the current mapping." },
           "email": { "type": "string", "enum": ["none", "email", "enterpriseEmail"] }
         }
       },
@@ -7099,11 +7100,22 @@
         "required": ["providerId", "selection"],
         "properties": {"providerId": {"$ref": "#/components/schemas/ResourceID"}, "selection": {"type": "string"}}
       },
+      "FieldSync": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "sourceField", "status"],
+        "properties": {
+          "providerId": { "$ref": "#/components/schemas/ResourceID" },
+          "sourceField": { "type": "string" },
+          "status": { "type": "string", "enum": ["pending", "synced", "unavailable", "invalid"] }
+        }
+      },
       "MemberDetail": {
         "type": "object",
         "additionalProperties": false,
         "required": ["member", "lifecycle", "bindings", "administratorIds", "email"],
         "properties": {
+          "displayNameSync": { "$ref": "#/components/schemas/FieldSync" },
           "member": {"$ref": "#/components/schemas/Member"},
           "lifecycle": {"$ref": "#/components/schemas/MemberLifecycle"},
           "bindings": {"type": "array", "items": {"$ref": "#/components/schemas/ManagementBinding"}},
