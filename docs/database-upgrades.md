@@ -81,6 +81,21 @@ The following hypothetical example starts at frozen schema 52.
 | RC 2 | Transform stored data | Freeze `54 → 55`. |
 | Stable promotion of RC 2 | Promote the same build | Reuse 55. |
 
+### Checking frozen migrations
+
+[The migration check](../scripts/check_migrations.py) uses published Beta, RC
+and stable release receipts to find the highest frozen version of each
+database independently. It verifies the corresponding Git tag against the
+recorded commit. Drafts, tags alone, Alpha builds and snapshots do not
+establish a published baseline. Missing baseline evidence blocks validation.
+
+The check compares file paths and contents for the core migration directory,
+the schema 26 fixture, the core base schema and the BFF SQL files.
+Keep frozen files unchanged. Put new work in the next numbered step.
+The check cannot detect changes in Go migration logic or prove that
+installations upgrade successfully. Keep the populated upgrade and
+recovery rehearsals.
+
 ### Verifying candidate databases
 
 Use the [release and staging records](releases.md#staging-acceptance) to identify the installed and proposed builds. Compare `database_upgrades.migration_sha256` with the SHA-256 of the exact SQL each step executes. For example, the `37 → 38` step joins two embedded scripts with an additional LF byte. For a fresh installation with an empty ledger, use the installation record and the installing build's embedded SQL in `internal/identity/database.go` and `internal/identity/database_upgrade.go` to establish the definition for that version. The current `upgrade-plan` compares version numbers. Operators must check provenance and compatibility separately.

@@ -1,4 +1,5 @@
 #!/bin/sh
 set -eu
 git diff --cached --check
+python3 -B scripts/check_migrations.py --staged
 gitleaks git --pre-commit --staged --redact --no-banner --no-color

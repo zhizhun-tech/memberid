@@ -11,6 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from check_migrations import check_published
 from ci_image import api, from_release, from_run
 from full_ci import FULL, GITLAB, attempt_url, validated_run
 from release_version import VERSION, git, plan, tags
@@ -113,6 +114,7 @@ def main():
         raise ValueError("Cannot establish the database schema of the selected build")
     schema = int(schema_match[1])
     components = component_metadata(sha, schema)
+    check_published(repo, sha)
     if mode != "promote":
         for name in rolling:
             rolling_release = from_release(repo, name)

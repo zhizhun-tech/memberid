@@ -86,15 +86,24 @@ def from_run(repo, source):
     return sha, receipt["digest"]
 
 
+def release_receipt(release, name):
+    block = re.match(r"```json\n([^\n]+)\n```", release["body"].replace("\r\n", "\n"))
+    if not block:
+        raise ValueError(f"Missing release receipt for {name}")
+    receipt = json.loads(block[1])
+    if receipt["version"] != name:
+        raise ValueError(f"Release receipt disagrees with {name}")
+    return receipt
+
+
 def from_release(repo, name):
     release = api(f"repos/{repo}/releases/tags/{name}")
     if release is None:
         return None
-    block = re.match(r"```json\n([^\n]+)\n```", release["body"].replace("\r\n", "\n"))
-    if not block or release["draft"] or release["prerelease"] != ("-rc." in name):
-        raise ValueError("Existing release has an unexpected format or state")
-    receipt = json.loads(block[1])
-    if (receipt["version"] != name or receipt["commit"] != git("rev-parse", name + "^{commit}")
+    if release["draft"] or release["prerelease"] != ("-rc." in name):
+        raise ValueError("Existing release has an unexpected state")
+    receipt = release_receipt(release, name)
+    if (receipt["commit"] != git("rev-parse", name + "^{commit}")
             or not DIGEST.fullmatch(receipt["digest"]) or receipt["image"] != f"ghcr.io/{repo}@{receipt['digest']}"):
         raise ValueError("Release record, Git tag and image reference must agree")
     return receipt
