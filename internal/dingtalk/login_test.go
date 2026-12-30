@@ -173,12 +173,12 @@ func TestSelectedDirectoryField(t *testing.T) {
 		responses := loginResponses()
 		responses[4] = strings.Replace(responses[4], `"name":`, tc.fields+`,"name":`, 1)
 		client, _ := loginTransport(t, responses)
-		field := directory.Fields{Source: tc.source, EmailSource: "enterpriseEmail"}
+		field := directory.Fields{Source: tc.source, EmailSource: "enterpriseEmail", NameSource: "name"}
 		_, err := client.Login(t.Context(), "example-corp", "example-client", "synthetic-secret", "synthetic-code", &field)
 		if tc.source == "email" && (field.Email == nil || *field.Email != "other@example.com") {
 			t.Fatal("profile used username source")
 		}
-		if err != nil || field.Value != tc.want {
+		if err != nil || field.Value != tc.want || field.DisplayName == "" {
 			t.Fatal(tc.source, err)
 		}
 	}

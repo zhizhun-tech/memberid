@@ -12,14 +12,15 @@ import (
 
 // ProfileMapping has a separate revision so an edit cannot retire a sign-in.
 type ProfileMapping struct {
-	Revision int64  `json:"revision"`
-	Email    string `json:"email"`
+	Revision    int64  `json:"revision"`
+	Email       string `json:"email"`
+	DisplayName string `json:"displayName,omitempty"`
 }
 
 // The provider edit holds the organization and application locks.
 func configureMapping(ctx context.Context, tx pgx.Tx, id string, input *ProfileMapping) (before, after *ProfileMapping, err error) {
-	var saved ProfileMapping
-	err = tx.QueryRow(ctx, "SELECT revision,email_source FROM directory_profile_mappings WHERE provider_id=$1", id).Scan(&saved.Revision, &saved.Email)
+	saved := ProfileMapping{DisplayName: "none"}
+	err = tx.QueryRow(ctx, "SELECT revision,email_source,display_name_source FROM directory_profile_mappings WHERE provider_id=$1", id).Scan(&saved.Revision, &saved.Email, &saved.DisplayName)
 	if err == nil {
 		before = &saved
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -34,20 +35,26 @@ func configureMapping(ctx context.Context, tx pgx.Tx, id string, input *ProfileM
 	if saved.Revision != input.Revision {
 		return nil, nil, ErrConflict
 	}
-	if saved.Email == input.Email {
+	next := *input
+	if next.DisplayName == "" {
+		next.DisplayName = saved.DisplayName
+	}
+	if next.DisplayName != "none" && next.DisplayName != "name" && next.DisplayName != "englishName" {
+		return nil, nil, ErrInvalid
+	}
+	if saved == next {
 		return before, before, nil
 	}
-	next := *input
 	next.Revision++
-	_, err = tx.Exec(ctx, `INSERT INTO directory_profile_mappings(provider_id,revision,email_source) VALUES($1,$2,$3)
- ON CONFLICT(provider_id) DO UPDATE SET revision=EXCLUDED.revision,email_source=EXCLUDED.email_source`, id, next.Revision, next.Email)
+	_, err = tx.Exec(ctx, `INSERT INTO directory_profile_mappings(provider_id,revision,email_source,display_name_source) VALUES($1,$2,$3,$4)
+ ON CONFLICT(provider_id) DO UPDATE SET revision=EXCLUDED.revision,email_source=EXCLUDED.email_source,display_name_source=EXCLUDED.display_name_source`, id, next.Revision, next.Email, next.DisplayName)
 	return before, &next, err
 }
 
 func directoryFields(ctx context.Context, db queryer, provider, username string) directory.Fields {
 	fields := directory.Fields{Source: username}
-	err := db.QueryRow(ctx, `SELECT revision,email_source,clock_timestamp() FROM directory_profile_mappings
- WHERE provider_id=$1 AND email_source<>'none'`, provider).Scan(&fields.Revision, &fields.EmailSource, &fields.Started)
+	err := db.QueryRow(ctx, `SELECT revision,email_source,display_name_source,clock_timestamp() FROM directory_profile_mappings
+ WHERE provider_id=$1 AND (email_source<>'none' OR display_name_source<>'none')`, provider).Scan(&fields.Revision, &fields.EmailSource, &fields.NameSource, &fields.Started)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		slog.Warn("Directory profile mapping unavailable")
 		return directory.Fields{Source: username}
@@ -69,18 +76,26 @@ func applyDirectoryProfile(ctx context.Context, tx pgx.Tx, binding string, field
 	if fields == nil || fields.Revision == 0 {
 		return nil
 	}
-	var org, member string
-	err := tx.QueryRow(ctx, `SELECT m.organization_id::text,m.id::text FROM members m
+	var org, member, name string
+	err := tx.QueryRow(ctx, `SELECT m.organization_id::text,m.id::text,m.display_name FROM members m
  JOIN member_auth_factor_bindings b ON b.member_id=m.id AND b.id=m.authority_binding_id AND b.organization_id=m.organization_id
  JOIN directory_profile_mappings p ON p.provider_id=b.provider_id AND p.revision=$2
- WHERE b.id=$1 AND b.status='active' AND m.authority_kind='external'`, binding, fields.Revision).Scan(&org, &member)
+ WHERE b.id=$1 AND b.status='active' AND m.authority_kind='external'`, binding, fields.Revision).Scan(&org, &member, &name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return applyDirectoryEmail(ctx, tx, org, member, binding, fields)
+	if fields.NameSource != "" && fields.NameSource != "none" {
+		if err := applyDirectoryName(ctx, tx, org, member, binding, name, fields); err != nil {
+			return err
+		}
+	}
+	if fields.EmailSource != "none" {
+		return applyDirectoryEmail(ctx, tx, org, member, binding, fields)
+	}
+	return nil
 }
 
 func recordProfileCheck(ctx context.Context, tx pgx.Tx, binding, field, status string, fields *directory.Fields) (bool, error) {
@@ -114,4 +129,44 @@ func applyDirectoryEmail(ctx context.Context, tx pgx.Tx, org, member, binding st
 		return err
 	}
 	return recordManagementEvent(ctx, tx, managementEventActor{id: "directory"}, org, member, "member.email.update", result, map[string]any{"address": before.Address, "revision": before.Revision})
+}
+
+type FieldSync struct {
+	ProviderID  string `json:"providerId"`
+	SourceField string `json:"sourceField"`
+	Status      string `json:"status"`
+}
+
+func readNameSync(ctx context.Context, db queryer, org, member string) (*FieldSync, error) {
+	var result FieldSync
+	err := db.QueryRow(ctx, `SELECT p.provider_id::text,p.display_name_source,coalesce(c.status,'pending')
+ FROM members m JOIN member_auth_factor_bindings b ON b.id=m.authority_binding_id AND b.member_id=m.id AND b.status='active'
+ JOIN directory_profile_mappings p ON p.provider_id=b.provider_id AND p.display_name_source<>'none'
+ LEFT JOIN directory_profile_checks c ON c.binding_id=b.id AND c.field='displayName' AND c.mapping_revision=p.revision
+ WHERE m.organization_id=$1 AND m.id=$2 AND m.authority_kind='external'`, org, member).Scan(&result.ProviderID, &result.SourceField, &result.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+func applyDirectoryName(ctx context.Context, tx pgx.Tx, org, member, binding, before string, fields *directory.Fields) error {
+	name := fields.DisplayName
+	status := "synced"
+	if name == "" {
+		status = "unavailable"
+	} else if !validText(name, 128) {
+		status = "invalid"
+	}
+	applied, err := recordProfileCheck(ctx, tx, binding, "displayName", status, fields)
+	if err != nil || !applied || status != "synced" || name == before {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE members SET display_name=$3,updated_at=clock_timestamp() WHERE organization_id=$1 AND id=$2`, org, member, name); err != nil {
+		return err
+	}
+	return recordManagementEvent(ctx, tx, managementEventActor{id: "directory"}, org, member, "member.update", MemberChange{DisplayName: &name}, map[string]any{"displayName": before})
 }

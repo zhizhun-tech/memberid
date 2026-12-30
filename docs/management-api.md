@@ -206,9 +206,13 @@ They do not grant directory read access to a downstream application.
   settings change use `PUT …/providers/{kind}/{providerId}` with the original
   tenant and client, the reviewed settings and `expectedRevision`. Omit
   `clientSecret` to preserve the stored credential.
-- To map [Member email](member-email.md), include `profileMapping` in the
+- To map [Member profile fields](directory-synchronization.md#primary-source-and-profile-fields), include `profileMapping` in the
   provider PUT. Pass `revision` from the listed mapping or zero for first
   setup, and `email` set to `email`, `enterpriseEmail` or `none` (local).
+  Set `displayName` to `name`, `englishName` (Feishu only) or `none`.
+  Omitting `displayName` preserves its current mapping. Member details
+  include `displayNameSync` with provider ID, source field and sync status
+  when a mapping applies. A local name change then returns a conflict.
   Omit the object to keep the current settings. The mapping revision is
   independent of the provider and callback revisions. Changes apply to
   existing and new Members managed by this connection.

@@ -38,6 +38,7 @@ type testFeishu struct {
 
 func (provider *testFeishu) Membership(ctx context.Context, clientID, secret, openID string, field *directory.Fields) (bool, error) {
 	provider.membershipCalls.Add(1)
+	field.SelectName("Directory Name", "Mapped Name")
 	if field != nil && field.Source == "jobNumber" {
 		field.Value = provider.jobNumber
 	}
@@ -146,7 +147,7 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 			t.Fatal("provider secret returned to the browser")
 		}
 	}
-	edit := `{"displayName":"Renamed Feishu B","clientId":"cli_second","tenantId":"example-tenant","expectedRevision":1,"enabled":true}`
+	edit := `{"displayName":"Renamed Feishu B","profileMapping":{"revision":0,"email":"none","displayName":"englishName"},"clientId":"cli_second","tenantId":"example-tenant","expectedRevision":1,"enabled":true}`
 	if result := server.request("PUT", base+"/feishu/"+second, edit, 200); result["autoCreateMembers"] != true {
 		t.Fatal("edit reset admission policy")
 	}
@@ -230,6 +231,26 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 	}
 	if calls := provider.calls.Load(); calls != 4 {
 		t.Fatalf("unexpected number of provider code exchanges: %d", calls)
+	}
+
+	info := f.userinfo(tokensB["access_token"].(string))
+	f.status(info, 200)
+	if claims := jsonObject(t, info); claims["name"] != "Mapped Name" || claims["sub"] != memberB {
+		t.Fatal("OIDC mapped name or subject")
+	}
+	sp := enableSAML(t, f)
+	samlLogin := samlPage(t, f, sp)
+	response := verifySAMLResponse(t, f, sp, f.submit(samlLogin.body, "continue", url.Values{"member": {memberB}, "consent": {"yes"}}))
+	var mapped string
+	for _, statement := range response.Assertion.AttributeStatements {
+		for _, attribute := range statement.Attributes {
+			if attribute.Name == "name" && len(attribute.Values) == 1 {
+				mapped = attribute.Values[0].Value
+			}
+		}
+	}
+	if mapped != "Mapped Name" {
+		t.Fatal("SAML mapped name")
 	}
 
 	f.browser = adminBrowser

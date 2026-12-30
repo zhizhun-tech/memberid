@@ -24,6 +24,7 @@ const usernameSources = {
   email: "邮箱",
   enterpriseEmail: "企业邮箱",
 }
+const nameSources = { none: "本地管理", name: "通讯录姓名", englishName: "英文名" }
 const emailSources = { none: "本地管理", email: "通讯录邮箱", enterpriseEmail: "企业邮箱" }
 const authorization: Record<string, string> = {
   verified: "已验证",
@@ -189,6 +190,7 @@ function Settings({
 }) {
   return (
     <>
+      <p>成员姓名　{nameSources[item.profileMapping?.displayName ?? "none"]}</p>
       <p>成员邮箱　{emailSources[item.profileMapping?.email ?? "none"]}</p>
       <p>
         初始用户名　{usernameSources[item.usernameSource]}{" "}
@@ -257,8 +259,13 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
   const replaceCallback = !!callbackToken || !!encryptionKey
   const [enabled, enable] = useState(item?.enabled ?? true)
   const [email, setEmail] = useState<keyof typeof emailSources>(item?.profileMapping?.email ?? "none")
-  const profileMapping = { revision: item?.profileMapping?.revision ?? 0, email }
-  const changedMapping = email !== (item?.profileMapping?.email ?? "none")
+  const [nameSource, setNameSource] = useState<keyof typeof nameSources>(
+    item?.profileMapping?.displayName ?? "none"
+  )
+  const profileMapping = { revision: item?.profileMapping?.revision ?? 0, email, displayName: nameSource }
+  const changedMapping =
+    email !== (item?.profileMapping?.email ?? "none") ||
+    nameSource !== (item?.profileMapping?.displayName ?? "none")
   const [usernameSource, select] = useState<Provider["usernameSource"]>(
     item?.usernameSource ?? "none"
   )
@@ -293,8 +300,8 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
             {body.clientId} · {body.tenantId}
           </p>
           <Settings item={{ ...body, profileMapping }} />
-          {changedMapping && email !== "none" && (
-            <Alert type="warning" title="同步可能覆盖以此身份源为在职管理来源的成员邮箱。" />
+          {changedMapping && (email !== "none" || nameSource !== "none") && (
+            <Alert type="warning" title="同步可能覆盖由此身份源管理的成员资料。" />
           )}
           {replaceCallback && <Alert type="warning" title="保存后仅新回调凭据有效。请同步更新企业应用的事件订阅配置。" />}
           {item && secret && <Alert type="warning" title="将替换已保存的应用密钥。" />}
@@ -395,6 +402,18 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
       </Checkbox>
       {!system && (
         <>
+          {item && (
+            <label className="people-label">
+              成员姓名
+              <Select
+                value={nameSource}
+                onChange={setNameSource}
+                options={Object.entries(nameSources)
+                  .filter(([value]) => value !== "englishName" || kind === "feishu")
+                  .map(([value, label]) => ({ value, label }))}
+              />
+            </label>
+          )}
           {item && (
             <label className="people-label">
               成员邮箱

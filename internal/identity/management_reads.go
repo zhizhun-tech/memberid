@@ -99,6 +99,7 @@ func (service *ManagementService) Members(ctx context.Context, principal Princip
 }
 
 type ManagementMemberDetail struct {
+	DisplayNameSync  *FieldSync          `json:"displayNameSync,omitempty"`
 	Lifecycle        LifecycleState      `json:"lifecycle"`
 	Member           Member              `json:"member"`
 	Bindings         []ManagementBinding `json:"bindings"`
@@ -141,7 +142,11 @@ func (service *ManagementService) Member(ctx context.Context, principal Principa
 	if err != nil {
 		return ManagementMemberDetail{}, err
 	}
-	return ManagementMemberDetail{Lifecycle: lifecycle, Member: member, Bindings: bindings, AdministratorIDs: ids, LoginUsername: username, PasswordUsername: passwordUsername, Email: email}, nil
+	name, err := readNameSync(ctx, store.pool, organizationID, memberID)
+	if err != nil {
+		return ManagementMemberDetail{}, err
+	}
+	return ManagementMemberDetail{DisplayNameSync: name, Lifecycle: lifecycle, Member: member, Bindings: bindings, AdministratorIDs: ids, LoginUsername: username, PasswordUsername: passwordUsername, Email: email}, nil
 }
 
 func (service *ManagementService) MemberDirectory(ctx context.Context, principal Principal, after string, limit int, filter MemberDirectoryFilter) (Page[MemberDirectoryEntry], error) {

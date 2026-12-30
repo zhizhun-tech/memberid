@@ -65,12 +65,12 @@ func TestPortalProviders(t *testing.T) {
 		call("POST", foreign+"/feishu", create, 403)
 		call("POST", sources+"/unknown", create, 400)
 		other := sources + "/feishu/" + call("POST", sources+"/feishu", create, 200)["id"].(string)
-		feishuConfig := fmt.Sprintf(`{"displayName":"Feishu","tenantId":"example-tenant","clientId":"cli_first","enabled":true,"expectedRevision":1,"directoryEventsEnabled":true,"profileMapping":{"email":"enterpriseEmail","revision":0},"directoryCallback":{"expectedRevision":0,"token":%q,"encryptionKey":%q}}`, token, key)
+		feishuConfig := fmt.Sprintf(`{"displayName":"Feishu","tenantId":"example-tenant","clientId":"cli_first","enabled":true,"expectedRevision":1,"directoryEventsEnabled":true,"profileMapping":{"email":"enterpriseEmail","displayName":"englishName","revision":0},"directoryCallback":{"expectedRevision":0,"token":%q,"encryptionKey":%q}}`, token, key)
 		call("PUT", strings.Replace(other, sources, foreign, 1), feishuConfig, 403)
 		call("PUT", other, feishuConfig, 200)
 		call("PUT", other, feishuConfig, 409)
 		saved := call("GET", sources, "", 200)["items"].([]any)[1].(map[string]any)
-		if mapping, ok := saved["profileMapping"].(map[string]any); !ok || mapping["email"] != "enterpriseEmail" || mapping["revision"] != float64(1) {
+		if mapping, ok := saved["profileMapping"].(map[string]any); !ok || mapping["displayName"] != "englishName" || mapping["email"] != "enterpriseEmail" || mapping["revision"] != float64(1) {
 			t.Fatal("profile mapping not saved")
 		}
 		if saved["directoryEventsEnabled"] != true || saved["callbackRevision"] != float64(1) || saved["revision"] != float64(1) || !strings.Contains(fmt.Sprint(saved["directoryCallbackUrl"]), "/directory-events/feishu/") {

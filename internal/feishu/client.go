@@ -141,6 +141,8 @@ func (client *Client) Membership(ctx context.Context, clientID, secret, openID s
 		Data struct {
 			User struct {
 				OpenID          string          `json:"open_id"`
+				Name            directory.Field `json:"name"`
+				English         directory.Field `json:"en_name"`
 				JobNumber       directory.Field `json:"employee_no"`
 				Email           directory.Field `json:"email"`
 				EnterpriseEmail directory.Field `json:"enterprise_email"`
@@ -154,6 +156,9 @@ func (client *Client) Membership(ctx context.Context, clientID, secret, openID s
 			} `json:"user"`
 		} `json:"data"`
 	}
+	var name, english string
+	result.Data.User.Name = directory.Text(&name)
+	result.Data.User.English = directory.Text(&english)
 	username.Select(&result.Data.User.JobNumber, &result.Data.User.Email, &result.Data.User.EnterpriseEmail)
 	endpoint := "https://open.feishu.cn/open-apis/contact/v3/users/" + url.PathEscape(openID) + "?user_id_type=open_id"
 	status := client.request(ctx, http.MethodGet, endpoint, "application/json; charset=utf-8", nil, token, &result)
@@ -180,6 +185,7 @@ func (client *Client) Membership(ctx context.Context, clientID, secret, openID s
 		!*state.Activated || *state.Frozen || *state.Exited || *state.Unjoined {
 		return false, ErrMembershipUnknown
 	}
+	username.SelectName(name, english)
 	return false, nil
 }
 

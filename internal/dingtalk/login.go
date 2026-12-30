@@ -74,13 +74,15 @@ func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret
 		Result struct {
 			UserID          string          `json:"userid"`
 			UnionID         string          `json:"unionid"`
-			Name            string          `json:"name"`
+			Name            directory.Field `json:"name"`
 			JobNumber       directory.Field `json:"job_number"`
 			Email           directory.Field `json:"email"`
 			EnterpriseEmail directory.Field `json:"org_email"`
 			Departments     json.RawMessage `json:"dept_id_list"`
 		} `json:"result"`
 	}
+	var name string
+	detail.Result.Name = directory.Text(&name)
 	username.Select(&detail.Result.JobNumber, &detail.Result.Email, &detail.Result.EnterpriseEmail)
 	info, err = client.request(ctx, http.MethodPost, "https://oapi.dingtalk.com/topapi/v2/user/get?access_token="+url.QueryEscape(applicationToken), map[string]string{"userid": mapping.Result.UserID}, "", false, &detail)
 	if err != nil {
@@ -92,7 +94,8 @@ func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret
 	if detail.Result.UserID != mapping.Result.UserID || detail.Result.UnionID != unionID {
 		return Member{}, ErrIdentityConflict
 	}
-	return Member{UnionID: unionID, UserID: detail.Result.UserID, DisplayName: detail.Result.Name, DepartmentIDs: departments(detail.Result.Departments)}, nil
+	username.SelectName(name, "")
+	return Member{UnionID: unionID, UserID: detail.Result.UserID, DisplayName: name, DepartmentIDs: departments(detail.Result.Departments)}, nil
 }
 
 // Missing or malformed optional attributes do not invalidate otherwise verified membership.

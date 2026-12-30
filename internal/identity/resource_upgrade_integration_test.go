@@ -94,6 +94,12 @@ func upgradeResourceFixture(t *testing.T, dsn string) (*Store, exportIndex) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	config, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The planning connection may still be visible to the offline upgrade.
+	waitForFixtureDisconnect(t, config.Database, nil)
 	if _, err := UpgradeDatabase(ctx, dsn, cutoverBackup(installation, plan)); err != nil {
 		t.Fatal(err)
 	}

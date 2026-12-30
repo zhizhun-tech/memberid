@@ -125,7 +125,7 @@ func TestMembershipRequiresExplicitScopedEmployeeEvidence(t *testing.T) {
 		departed bool
 		want     error
 	}{
-		{"present", 200, `{"code":0,"data":{"user":{"open_id":"ou_example","employee_no":"A-045","email":"other@example.com","status":{"is_resigned":false,"is_activated":true,"is_frozen":false,"is_exited":false,"is_unjoin":false}}}}`, false, nil},
+		{"present", 200, `{"code":0,"data":{"user":{"open_id":"ou_example","name":"Alex","en_name":"A. Smith","employee_no":"A-045","email":"other@example.com","status":{"is_resigned":false,"is_activated":true,"is_frozen":false,"is_exited":false,"is_unjoin":false}}}}`, false, nil},
 		{"departed", 200, `{"code":0,"data":{"user":{"open_id":"ou_example","status":{"is_resigned":true}}}}`, true, nil},
 		{"unknown user", 200, `{"code":41001}`, false, ErrMembershipUnknown},
 		{"permission", 403, `{"code":41050}`, false, ErrPermissionDenied},
@@ -156,9 +156,9 @@ func TestMembershipRequiresExplicitScopedEmployeeEvidence(t *testing.T) {
 				}
 				return response(test.status, test.body), nil
 			})
-			field := directory.Fields{Source: "jobNumber", EmailSource: "email"}
+			field := directory.Fields{Source: "jobNumber", EmailSource: "email", NameSource: "englishName"}
 			departed, err := client.Membership(t.Context(), "cli_example", "example-secret", "ou_example", &field)
-			if test.name == "present" && (field.Value != "A-045" || field.Email == nil || *field.Email != "other@example.com") {
+			if test.name == "present" && (field.DisplayName != "A. Smith" || field.Value != "A-045" || field.Email == nil || *field.Email != "other@example.com") {
 				t.Fatal("missing employee number")
 			}
 			if departed != test.departed || !errors.Is(err, test.want) || calls != 2 {

@@ -154,7 +154,13 @@ ID are fixed. Create another source for a new application. Where at most one
 DingTalk connection exists, **钉钉应用凭据** can configure it or rotate only
 its credential.
 
-On a saved source, **成员邮箱** selects local management, directory email or
+On a saved source, **成员姓名** selects local management, the directory
+name or, on Feishu, the English name. A missing English name falls back
+to the directory name. Correct a mapped name in the directory. Removing
+the mapping leaves the current name editable. The login username remains
+independent.
+
+**成员邮箱** selects local management, directory email or
 enterprise email. The mapping applies to all Members whose employment is
 managed by that source. Member details show the [effective source and sync
 outcome](member-email.md). Correct a mapped email in the upstream directory.

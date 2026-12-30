@@ -512,6 +512,8 @@ function Profile({
   const [name, setName] = useState(record.displayName)
   const [address, setAddress] = useState(data.email.address)
   const managedEmail = data.email.source !== "administrator"
+  const nameSync = data.displayNameSync
+  const nameStatus = { pending: "待同步", synced: "已同步", unavailable: "未取得姓名", invalid: "姓名格式无效" }
   const emailStatus = { pending: "待同步", synced: "已同步", unavailable: "字段不可读", invalid: "邮箱格式无效" }
   const [username, setUsername] = useState(data.loginUsername ?? "")
   const { review, feedback } = useReview(workspace)
@@ -624,6 +626,14 @@ function Profile({
             items={[
               { key: "name", label: "姓名", children: record.displayName },
               {
+                key: "nameSource",
+                label: "姓名来源",
+                children: nameSync
+                  ? [nameSync.sourceField === "englishName" ? "英文名" : "通讯录姓名",
+                     nameStatus[nameSync.status]].join(" · ")
+                  : "本地管理",
+              },
+              {
                 key: "login",
                 label: "登录用户名",
                 children: data.loginUsername || "未设置",
@@ -690,6 +700,7 @@ function Profile({
                 <Form.Item label="姓名" htmlFor="edit-member-name">
                   <Input
                     id="edit-member-name"
+                    disabled={!!nameSync}
                     value={name}
                     maxLength={128}
                     onChange={(e) => setName(e.target.value)}
@@ -697,7 +708,7 @@ function Profile({
                 </Form.Item>
                 <div>
                   <Button
-                    disabled={!name.trim() || name.trim() === record.displayName}
+                    disabled={!!nameSync || !name.trim() || name.trim() === record.displayName}
                     onClick={() => update("修改姓名", { displayName: name.trim() })}
                   >
                     修改姓名

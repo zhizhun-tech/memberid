@@ -30,12 +30,14 @@ func directoryIdentityStore(t *testing.T, owner *Store) *Store {
 
 type profileDirectory struct {
 	sampleDirectory
-	email *string
+	email         *string
+	name, english string
 }
 
 func (p *profileDirectory) Membership(_ context.Context, _, _, _ string, fields *directory.Fields) (bool, error) {
 	if fields != nil {
 		fields.Email = p.email
+		fields.SelectName(p.name, p.english)
 	}
 	return false, nil
 }
@@ -43,6 +45,7 @@ func (p *profileDirectory) Membership(_ context.Context, _, _, _ string, fields 
 func (p *profileDirectory) VerifyMember(_ context.Context, _, _, _, union string, fields *directory.Fields) (dingtalk.Member, error) {
 	if fields != nil {
 		fields.Email = p.email
+		fields.SelectName(p.name, p.english)
 	}
 	return dingtalk.Member{UnionID: union, UserID: "example-employee"}, nil
 }
@@ -51,6 +54,7 @@ type profileLogin struct{ *profileDirectory }
 
 func (p profileLogin) Login(_ context.Context, _, _, _, _ string, fields *directory.Fields) (dingtalk.Member, error) {
 	fields.Email = p.email
+	fields.SelectName(p.name, p.english)
 	return dingtalk.Member{UnionID: "example-union", UserID: "example-employee", DisplayName: "Example person"}, nil
 }
 
@@ -191,11 +195,12 @@ func TestFeishuMappedEmail(t *testing.T) {
 func TestDingTalkMappedEmail(t *testing.T) {
 	ctx := t.Context()
 	store, apps, verifier, app := verifierFixture(t)
-	p := &profileDirectory{email: new("work@example.test")}
+	p := &profileDirectory{email: new("work@example.test"), name: "DingTalk Name"}
 	verifier.provider = profileLogin{p}
 	api := NewManagementService(store, apps, nil, time.Hour)
 	edit := profileEditor(t, api, app.OrganizationID, app.Provider())
-	edit(ProfileMapping{Email: "enterpriseEmail"}, nil)
+	edit(ProfileMapping{Email: "enterpriseEmail", DisplayName: "englishName"}, ErrInvalid)
+	edit(ProfileMapping{Email: "enterpriseEmail", DisplayName: "name"}, nil)
 	verified, err := admitLogin(ctx, verifier, verifiedLogin(t, verifier, app))
 	if err != nil {
 		t.Fatal(err)
@@ -205,16 +210,19 @@ func TestDingTalkMappedEmail(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := members[0]
+	checkProfileName(t, store, app.OrganizationID, m.ID, p.name)
 	checkEmail(t, store, app.OrganizationID, m.ID, "dingtalk", "work@example.test", "synced")
 	worker, err := NewDingTalkDirectory(apps, p)
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.name = "Changed Name"
 	p.email = new("changed@example.test")
 	if result, err := worker.Reconcile(ctx, app.OrganizationID); err != nil || result.Present != 1 {
 		t.Fatal(result, err)
 	}
 	v := checkEmail(t, store, app.OrganizationID, m.ID, "dingtalk", "changed@example.test", "synced")
+	checkProfileName(t, store, app.OrganizationID, m.ID, p.name)
 	old := verifiedLogin(t, verifier, app)
 	edit(ProfileMapping{Email: "email", Revision: 1}, nil)
 	p.email = new("recent@example.test")
@@ -228,6 +236,7 @@ func TestDingTalkMappedEmail(t *testing.T) {
 	checkEmail(t, store, app.OrganizationID, m.ID, "dingtalk", "recent@example.test", "synced")
 	stale := selectedFields(ctx, store.pool, app.ProviderID)
 	stale.Email = new("stale@example.test")
+	stale.DisplayName = "Late Name"
 	var binding string
 	if err := store.pool.QueryRow(ctx, "UPDATE members SET authority_kind='local',authority_binding_id=NULL,eligibility_revision=eligibility_revision+1 WHERE id=$1 RETURNING (SELECT id::text FROM member_auth_factor_bindings WHERE member_id=$1 AND provider_id=$2)", m.ID, app.ProviderID).Scan(&binding); err != nil {
 		t.Fatal(err)
@@ -235,5 +244,76 @@ func TestDingTalkMappedEmail(t *testing.T) {
 	if err := pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error { return applyDirectoryProfile(ctx, tx, binding, stale) }); err != nil {
 		t.Fatal(err)
 	}
+	checkProfileName(t, store, app.OrganizationID, m.ID, p.name)
 	checkEmail(t, store, app.OrganizationID, m.ID, "administrator", "recent@example.test", "")
+}
+
+func checkProfileName(t *testing.T, store *Store, org, id, want string) {
+	t.Helper()
+	got, err := store.Member(t.Context(), ParseKey[Organization](org), ParseKey[Member](id))
+	if err != nil || got.DisplayName != want {
+		t.Fatal("display name", got.DisplayName, err)
+	}
+}
+
+func TestMappedDisplayName(t *testing.T) {
+	ctx := t.Context()
+	store, _, org, key := applicationFixture(t)
+	provider := &profileDirectory{name: "Default", english: "English"}
+	apps, err := NewFeishuApplications(store, key, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := sampleFeishuSource(t, apps, org, "cli_names")
+	sampleBindings(t, store, org.ID, source.ID, "feishu", 2)
+	var first, secondary string
+	if err := store.pool.QueryRow(ctx, `SELECT max(b.member_id::text) FILTER(WHERE m.authority_binding_id=b.id),max(b.member_id::text) FILTER(WHERE m.authority_binding_id IS NULL) FROM member_auth_factor_bindings b JOIN members m ON m.id=b.member_id WHERE b.provider_id=$1`, source.ID).Scan(&first, &secondary); err != nil {
+		t.Fatal(err)
+	}
+	local := func(id string, want error) {
+		t.Helper()
+		if _, err := store.UpdateMember(ctx, OperatorPrincipal(), org.ID, id, MemberChange{DisplayName: new("Local")}); !errors.Is(err, want) {
+			t.Fatal("local name", err)
+		}
+	}
+	local(first, nil)
+	api := NewManagementService(store, nil, apps, time.Hour)
+	edit := profileEditor(t, api, org.ID, source)
+	edit(ProfileMapping{Email: "none", DisplayName: "englishName"}, nil)
+	local(first, ErrConflict)
+	local(secondary, nil)
+	actor, factor := administratorMember(t, store, org.ID, 88)
+	principal := administratorActor(t, store, actor, factor).Principal()
+	issuer := directoryIdentityStore(t, store)
+	apps, err = NewFeishuApplications(issuer, key, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refresh := func(want, status string) {
+		t.Helper()
+		if r, err := apps.ReconcileMemberships(ctx); err != nil || r.Present < 2 {
+			t.Fatal(r, err)
+		}
+		detail, err := api.Member(ctx, principal, org.ID, first)
+		if err != nil || detail.Member.DisplayName != want || detail.DisplayNameSync == nil || detail.DisplayNameSync.Status != status || detail.DisplayNameSync.ProviderID != source.ID || detail.Email.Source != "administrator" {
+			t.Fatal("mapped detail", detail.DisplayNameSync, detail.Member.DisplayName, err)
+		}
+		checkProfileName(t, store, org.ID, secondary, "Local")
+	}
+	refresh("English", "synced")
+	entries, err := store.ManagementEvents(ctx, org.ID, first, 0)
+	if err != nil || len(entries) < 2 || entries[0].Actor != "directory" || entries[0].Action != "member.update" {
+		t.Fatal("name audit", err)
+	}
+	provider.english = ""
+	refresh("Default", "synced")
+	provider.name = ""
+	refresh("Default", "unavailable")
+	provider.name = "bad\nname"
+	refresh("Default", "invalid")
+	provider.name = "Recovered"
+	refresh("Recovered", "synced")
+	edit(ProfileMapping{Revision: 1, Email: "none", DisplayName: "none"}, nil)
+	checkProfileName(t, store, org.ID, first, "Recovered")
+	local(first, nil)
 }
