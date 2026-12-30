@@ -45,11 +45,11 @@ lift a departure block. Reusing the same Member can preserve a downstream accoun
 Administrators should [review access on return](directory-synchronization.md#employment-changes-and-access).
 They cannot assume that previous assignments will survive or disappear.
 
-**Accepted, pending implementation.** [Choosing a Member on return](directory-synchronization.md#choosing-a-member-on-return)
-will let an organization administrator manage a departed Member's DingTalk
-or Feishu bindings and change the lifecycle authority before reactivation.
-Today the [management service](../internal/identity/lifecycle_management.go)
-rejects an authority change while the Member is departed.
+**Implemented.** Administrators can [choose a Member on return](directory-synchronization.md#choosing-a-member-on-return).
+They can manage a departed Member's DingTalk or Feishu bindings and change
+the authority without lifting either a departure or an independent manual
+block. An explicit return or the current source's automatic return policy
+can subsequently clear the departure.
 
 ### Simplifying departure and return
 

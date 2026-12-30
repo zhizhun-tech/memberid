@@ -910,6 +910,8 @@ function Profile({
         )}
         <Suspense fallback={<div role="status">正在加载成员权限</div>}>
           <MemberAccess
+            bindingDetails={data.bindings}
+            authority={data.lifecycle.authority}
             workspace={workspace}
             {...path}
             record={record}

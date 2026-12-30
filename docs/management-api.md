@@ -1848,7 +1848,7 @@ A failed upstream directory call also includes an opaque `requestReference`. Thi
 
 A successful search with no matches returns HTTP 200 with an empty `items` list. Missing search permission leaves the source authorization, existing bindings and otherwise eligible sign-ins intact.
 
-A conflict or expired selection requires a new search. A departure since the search or an application revocation invalidates the selection even after recovery. Events for other employees leave it intact. If the selected employee changes during verification, MemberID discards the result and verifies once more before returning a conflict for continued changes. Disabled organizations and sources, blocked Members, revoked bindings and the reserved system organization cannot be provisioned this way. Callers must also respect their own user's authority to assign work. DingTalk visibility follows the configured provider application. A provider outage or inaccessible record leaves local identity state unchanged.
+A conflict or expired selection requires a new search. A departure since the search or an application revocation invalidates the selection even after recovery. Events for other employees leave it intact. If the selected employee changes during verification, MemberID discards the result and verifies once more before returning a conflict for continued changes. Disabled organizations and sources, blocked Members and the reserved system organization cannot be provisioned this way. A released identity requires a fresh selection. Callers must also respect their own user's authority to assign work. DingTalk visibility follows the configured provider application. A provider outage or inaccessible record leaves local identity state unchanged.
 
 
 ## Run and authenticate
@@ -1892,6 +1892,7 @@ Atomic enrollment allocates both IDs and has its own [retry contract](#atomic-or
 | `GET /api/v1/organizations/{organizationId}/members/{memberId}/updates/{updateId}` | Read that historical receipt without changing the Member. |
 | `GET /api/v1/organizations/{organizationId}/members/{memberId}/bindings` | All explicit relationships for this Member, including revoked ones. |
 | `POST /api/v1/organizations/{organizationId}/members/{memberId}/bindings` | `authenticationFactorId` of an existing, active, provider-verified factor. Returns the binding. |
+| `POST /api/v1/organizations/{organizationId}/members/{memberId}/directory-bindings` | Verify a selected DingTalk or Feishu employee and return the new binding. |
 | `DELETE /api/v1/organizations/{organizationId}/members/{memberId}/bindings/{factorId}` | Revokes an existing relationship; 204, including a repeated revocation. |
 | `GET /api/v1/factors/{factorId}` | Existing factor identity and status. Contains sensitive provider subject data; restrict its disclosure. |
 | `POST /api/v1/eligibility` | Checks an explicit organization, Member, factor, and factor type. |
@@ -1936,7 +1937,27 @@ Organization list and detail reads include `administratorStatus` with `available
 
 Every Member lookup or mutation is constrained by its organization. A Member in another organization returns 404. Disabling an organization prevents its Members from passing current eligibility without deleting their identities. Manual unblock preserves an independent external-departure block. An organization's enabled status and the Member's own status are separate facts; inspect eligibility for the complete binding decision.
 
-Binding requires an existing verified factor ID. This API does not create a factor from a phone number, verify a contact attribute, create a login session, or infer that two Members represent the same person. Repeating an active identical binding preserves its identity. A conflicting or revoked relationship remains reserved and returns 409 instead of transferring access. One factor can be explicitly bound to independent Members in different organizations, but cannot be shared by different Members in the same organization.
+For an ordinary organization, an organization or platform
+administrator can post `providerType` (`dingtalk` or `feishu`), `providerId`
+and the opaque `selection` from that [directory search](#provision-a-member-from-the-dingtalk-directory)
+to the target Member's `/directory-bindings`. Interactive administrators
+need recent authentication. A directory grant alone is insufficient.
+MemberID verifies employment again before creating a secondary binding.
+An occupied slot or active binding returns 409. Search again after release
+or a stale selection. No employee login is required. Binding does not issue
+a session, lift a restriction or change employment authority.
+
+For either directory, administrators can revoke a binding in their scope
+using its factor ID and the usual [impact review](#administrator-access-review).
+Move authority first. Revocation ends dependent access and releases the
+identity. A subsequent verification uses fresh IDs. Repeating the old
+DELETE cannot revoke a replacement. Review [automatic admission](directory-synchronization.md#choosing-a-member-on-return)
+before releasing a binding.
+
+Direct `POST /bindings` by existing active factor ID remains a platform
+administrator operation. An identical active relationship is idempotent.
+Phone and password revocation continue to reserve their slots. No contact
+attribute can authorize a binding.
 
 ## Administrator-managed email
 

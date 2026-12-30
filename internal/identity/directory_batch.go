@@ -193,9 +193,9 @@ func (s *ManagementService) ConfirmDirectoryRow(ctx context.Context, p Principal
 		return empty, err
 	}
 	if kind == "feishu" {
-		return s.provisionFeishu(ctx, p, org, id, reference, nil, &d)
+		return s.provisionFeishu(ctx, p, org, id, reference, employeeAction{review: &d})
 	}
-	result, err := s.provisionSelectedEmployee(ctx, p, org, id, reference, nil, &d)
+	result, err := s.provisionSelectedEmployee(ctx, p, org, id, reference, employeeAction{review: &d})
 	if errors.Is(err, errEmployeeChanged) {
 		return empty, ErrReviewChanged
 	}

@@ -11,6 +11,9 @@ import (
 )
 
 func respondDirectory(w http.ResponseWriter, value any, err error) {
+	if errors.Is(err, identity.ErrStaleVerification) {
+		err = identity.ErrConflict
+	}
 	if f, ok := errors.AsType[*feishu.DirectoryError](err); ok {
 		status, code := 503, "provider_unavailable"
 		switch {
@@ -65,6 +68,18 @@ func (s *operations) registerDirectoryAccess(prefix string) {
 
 func (s *operations) registerDirectoryProvisioning(prefix string) {
 	root := prefix + "/organizations/{organizationId}/"
+	s.providerRoute("POST "+root+"members/{memberId}/directory-bindings", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			ProviderType string `json:"providerType"`
+			ProviderID   string `json:"providerId"`
+			Selection    string `json:"selection"`
+		}
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		value, err := s.management.BindDirectoryEmployee(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"), input.ProviderType, input.ProviderID, input.Selection)
+		respondDirectory(w, value, err)
+	})
 	for _, kind := range []string{"", "dingtalk", "feishu"} {
 		path := "directory/"
 		if kind != "" {

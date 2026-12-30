@@ -123,10 +123,17 @@ func (service *ManagementService) BindFactor(ctx context.Context, p Principal, o
 }
 
 func (service *ManagementService) RevokeBinding(ctx context.Context, p Principal, org, member, factor string) error {
-	if err := service.store.authorizeManagementRead(ctx, p, factorResource.require(actionGet, factor)); err != nil {
+	if err := service.store.authorizeManagementRead(ctx, p, bindingsResource.require(actionList, org, member)); err != nil {
 		return err
 	}
-	return service.store.revokeBinding(ctx, p, ParseKey[Organization](org), ParseKey[Member](member), ParseKey[Factor](factor))
+	err := service.store.revokeBinding(ctx, p, ParseKey[Organization](org), ParseKey[Member](member), ParseKey[Factor](factor))
+	// Only platform administrators can look up arbitrary factor IDs.
+	if errors.Is(err, ErrNotFound) {
+		if denied := service.store.authorizeManagementRead(ctx, p, factorResource.require(actionGet, factor)); denied != nil {
+			return denied
+		}
+	}
+	return err
 }
 
 func (service *ManagementService) UpdateMemberOnce(ctx context.Context, p Principal, org, member, update string, change MemberChange) (MemberUpdateReceipt, bool, error) {

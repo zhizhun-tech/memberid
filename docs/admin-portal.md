@@ -94,9 +94,17 @@ the application publisher.
 
 ### Member access
 
-- **凭据绑定** lists active and revoked bindings. Check the specific binding
-  separately from overall Member eligibility. Only platform administrators
-  can look up an existing factor by ID, bind it or revoke a binding.
+- **凭据绑定** lists active and revoked bindings. Choose **从通讯录绑定**,
+  search the organization's DingTalk or Feishu connection and confirm the
+  employee and target Member. The employee can then sign in as that Member
+  when eligible. Check any retained administrator role before binding.
+  To release a login, first change **在职状态以谁为准** if the binding governs
+  employment, then choose **撤销绑定**. These operations also work for a
+  departed Member. If automatic creation is enabled, the next eligible login
+  may create a separate Member. To prevent access, keep the binding and
+  manually block the Member. Only platform administrators can look up
+  and bind arbitrary existing factors by ID or revoke phone and password
+  bindings.
 - **在职管理** shows who determines the Member's employment status. For
   example, **在职状态以钉钉为准** means a confirmed departure from that DingTalk
   connection blocks all sign-in methods for the Member. To [change the

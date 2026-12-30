@@ -240,11 +240,37 @@ func TestDingTalkAdmissionPreservesIdentityAndIndependentBlocks(t *testing.T) {
 	if _, err := store.pool.Exec(t.Context(), "UPDATE members SET authority_binding_id=NULL,authority_kind='local', eligibility_revision=eligibility_revision+1 WHERE id=$1", member.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RevokeBinding(t.Context(), OperatorPrincipal(), app.OrganizationID, member.ID, verified.Factor.ID); err != nil {
+	stale := verifiedLogin(t, verifier, app)
+	revoke := func() {
+		t.Helper()
+		if err := store.RevokeBinding(t.Context(), OperatorPrincipal(), app.OrganizationID, member.ID, verified.Factor.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revoke()
+	if _, err := admitLogin(t.Context(), verifier, stale); !errors.Is(err, ErrStaleVerification) {
+		t.Fatal("old proof crossed a revocation", err)
+	}
+	if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET auto_create_members=false WHERE provider_id=$1", app.ProviderID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := admitLogin(t.Context(), verifier, verifiedLogin(t, verifier, app)); !errors.Is(err, ErrConflict) {
-		t.Fatal("login restored revoked binding", err)
+	if _, err := admitLogin(t.Context(), verifier, verifiedLogin(t, verifier, app)); !errors.Is(err, ErrMemberCreationDisabled) {
+		t.Fatal("released identity ignored creation policy", err)
+	}
+	if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET auto_create_members=true WHERE provider_id=$1", app.ProviderID); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := admitLogin(t.Context(), verifier, verifiedLogin(t, verifier, app))
+	if err != nil || fresh.Factor.ID == verified.Factor.ID {
+		t.Fatal("missing fresh factor", err)
+	}
+	revoke()
+	members, err = store.EligibleMembers(t.Context(), fresh.Factor.ID)
+	if err != nil || len(members) != 1 || members[0].ID == member.ID {
+		t.Fatal("expected a separate Member", err)
+	}
+	if old, err := store.EligibleMembers(t.Context(), verified.Factor.ID); err != nil || len(old) != 0 {
+		t.Fatal("revived old access", err)
 	}
 }
 

@@ -369,8 +369,13 @@ func TestFeishuAccountConflictsNeverTransferOrRestore(t *testing.T) {
 			}
 			result := f.call(f.browser, "GET", startFeishuAccount(f, page, id), nil, nil)
 			f.status(result, 200)
-			if !strings.Contains(result.body, "binding conflict exists") {
-				t.Fatal("conflict accepted")
+			expected, factorCount := "binding conflict exists", 1
+			if strings.HasPrefix(kind, "revoked") {
+				// Revocation released a different OpenID. Its history stays intact.
+				expected, factorCount = "Feishu is linked to this Member", 2
+			}
+			if !strings.Contains(result.body, expected) {
+				t.Fatal("unexpected Feishu link result")
 			}
 			var stored, status string
 			var factors int
@@ -380,8 +385,8 @@ func TestFeishuAccountConflictsNeverTransferOrRestore(t *testing.T) {
 			if strings.HasPrefix(kind, "revoked") && status != "revoked" {
 				t.Fatal("binding restored")
 			}
-			if err := f.store.Database().QueryRow(t.Context(), "SELECT count(*) FROM authentication_factors WHERE type='feishu'").Scan(&factors); err != nil || factors != 1 {
-				t.Fatal("partial factor on conflict", err)
+			if err := f.store.Database().QueryRow(t.Context(), "SELECT count(*) FROM authentication_factors WHERE type='feishu'").Scan(&factors); err != nil || factors != factorCount {
+				t.Fatal("unexpected number of Feishu factors", err)
 			}
 		})
 	}

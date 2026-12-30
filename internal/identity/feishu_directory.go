@@ -78,7 +78,11 @@ func (s *ManagementService) SearchFeishuEmployees(ctx context.Context, p Princip
 	}
 	timeout, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	pick := directorySelection{Expires: time.Now().UTC().Add(5 * time.Minute)}
+	order, err := directoryObservation(ctx, s.store.pool)
+	if err != nil {
+		return result, err
+	}
+	pick := directorySelection{Order: order, Expires: time.Now().UTC().Add(5 * time.Minute)}
 	items, more, err := src.search(timeout, strings.TrimSpace(q), offset)
 	if err != nil {
 		return result, err
@@ -110,14 +114,15 @@ func (s *ManagementService) PreviewFeishuEmployee(ctx context.Context, p Princip
 	if !p.management() {
 		return preview, ErrForbidden
 	}
-	_, err := s.provisionFeishu(ctx, p, org, source, selection, &preview, nil)
+	_, err := s.provisionFeishu(ctx, p, org, source, selection, employeeAction{preview: &preview})
 	return preview, err
 }
 func (s *ManagementService) ProvisionFeishuEmployee(ctx context.Context, p Principal, org, source, selection string) (DirectoryProvisioningResult, error) {
-	return s.provisionFeishu(ctx, p, org, source, selection, nil, nil)
+	return s.provisionFeishu(ctx, p, org, source, selection, employeeAction{})
 }
 
-func (s *ManagementService) provisionFeishu(ctx context.Context, p Principal, org, id, selection string, preview *DirectoryPreview, review *batchDecision) (DirectoryProvisioningResult, error) {
+func (s *ManagementService) provisionFeishu(ctx context.Context, p Principal, org, id, selection string, action employeeAction) (DirectoryProvisioningResult, error) {
+	preview, review := action.preview, action.review
 	var result DirectoryProvisioningResult
 	src, err := s.feishuSource(ctx, p, org, id, true)
 	if err != nil {
@@ -168,11 +173,20 @@ func (s *ManagementService) provisionFeishu(ctx context.Context, p Principal, or
 		if !ok || time.Since(observed) > time.Minute {
 			return ErrConflict
 		}
+		if err := checkDirectoryRelease(ctx, tx, id, pick.User, pick.Order); err != nil {
+			return err
+		}
+		if action.bind != nil {
+			if employee.Waiting != "" {
+				return ErrIneligible
+			}
+			return action.bind.attach(ctx, tx, org, "feishu", id, pick.User, observed, nil)
+		}
 		result.Waiting = employee.Waiting
 		var memberID string
 		err = tx.QueryRow(ctx, `SELECT m.id::text,b.status='active' AND f.status='active' AND NOT b.employment_departed AND NOT m.manual_block AND NOT m.external_departure
  FROM authentication_factors f JOIN member_auth_factor_bindings b ON b.authentication_factor_id=f.id JOIN members m ON m.id=b.member_id
- WHERE f.type='feishu' AND f.provider_id=$1 AND f.subject=$2 AND b.organization_id=$3 FOR UPDATE OF f,b,m`, id, pick.User, org).Scan(&memberID, &ok)
+ WHERE f.type='feishu' AND f.provider_id=$1 AND f.subject=$2 AND b.organization_id=$3 AND b.status='active' FOR UPDATE OF f,b,m`, id, pick.User, org).Scan(&memberID, &ok)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}

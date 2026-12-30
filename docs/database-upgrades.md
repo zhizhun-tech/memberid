@@ -169,6 +169,23 @@ that source assigns fresh IDs, so discard IDs from an abandoned attempt.
 
 The source target is **62**. Existing OIDC uses start with [email sharing](management-api.md#oidc-email-sharing) disabled. Check the policy for each consuming organization before enabling it. New uses default to Member consent. Earlier approvals and credentials retain their original disclosure limits.
 
+### Releasing revoked directory identities
+
+The pending 61 → 62 migration releases previously revoked DingTalk and
+Feishu identities. Review the [Member choices](directory-synchronization.md#choosing-a-member-on-return)
+and connection settings before upgrading. If admission needs review,
+disable automatic creation and reactivation in advance. A released identity
+can create a separate Member at its next eligible sign-in. A returning Member
+with an active binding can regain retained administrator rights before review.
+
+On a stopped schema 61 installation or an isolated restored copy, inventory
+affected records with `SELECT factor_type, count(*) FROM member_auth_factor_bindings WHERE status='revoked' AND factor_type IN ('dingtalk','feishu') GROUP BY factor_type;`.
+Check the same counts after upgrading. Historical bindings, original external
+subjects, revocation timestamps and audit records remain. The upgrade disables
+their old factors and removes their live DingTalk lookup entries. It creates
+no Member or binding, restores no access and leaves active bindings intact.
+Use the [normal recovery procedure](#recover-an-unusable-deployment) if needed.
+
 ### Retiring departure snapshots
 
 The pending 61 → 62 migration retires the separate correction workflow.

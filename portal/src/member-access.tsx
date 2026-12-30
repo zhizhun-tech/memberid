@@ -1,5 +1,5 @@
 import { Alert, Button, Empty, Input, Select, Tabs, Tag } from "antd"
-import { useState } from "react"
+import { lazy, useState } from "react"
 import {
   client,
   headers,
@@ -14,9 +14,11 @@ import { MemberGroups } from "./roster.tsx"
 import { ManagementHistory } from "./history.tsx"
 import { Diagnostics, Grants, methods } from "./member-diagnostics.tsx"
 
+const Employees = lazy(() => import("./employees.tsx"))
 type Props = ProfileProps & { record: People["Member"]; reload: () => void }
+type BindingProps = Props & { bindingDetails: People["ManagementBinding"][]; authority: string }
 
-export default function MemberAccess({ profile, ...props }: Props & { profile: React.ReactNode }) {
+export default function MemberAccess({ profile, ...props }: BindingProps & { profile: React.ReactNode }) {
   return (
     <div className="people-section">
       <Tabs
@@ -39,19 +41,22 @@ export default function MemberAccess({ profile, ...props }: Props & { profile: R
 const bindings = `${member}/bindings` as const
 const factor = "/bff/v1/factors/{factorId}"
 
-function Bindings({ workspace, organizationId, memberId, record, reload }: Props) {
+function Bindings({
+  workspace, organizationId, memberId, record, reload, bindingDetails, authority,
+}: BindingProps) {
   const path = { organizationId, memberId }
   const header = headers(workspace)
   const { review, feedback } = useReview(workspace)
-  const { data, status } = useRead(workspace, memberId, (signal) =>
-    client.GET(bindings, { params: { header, path }, signal })
-  )
+  const [choosing, choose] = useState(false)
   const [draft, edit] = useState("")
   const [factorId, inspect] = useState("")
   const [selected, select] = useState<People["Binding"]>()
   const [check, setCheck] = useState(0)
   const platform = workspace.session.actor.platform
-  function revoke(item: People["Binding"]) {
+  const system = platform && workspace.session.actor.organizationId === organizationId
+  const external = (item: People["Binding"]) =>
+    item.factorType === "dingtalk" || item.factorType === "feishu"
+  function revoke(item: People["ManagementBinding"]) {
     review({
       title: "撤销绑定",
       details: (
@@ -61,7 +66,17 @@ function Bindings({ workspace, organizationId, memberId, record, reload }: Props
           </strong>
           <p>{memberId}</p>
           <p>绑定 ID {item.id}</p>
-          <Alert type="warning" title="使用该凭据的登录权限将失效。" />
+          {external(item) ? (
+            <>
+              <p>{item.providerName} · {item.externalSubject}</p>
+              <Alert
+                type="warning"
+                title="撤销会使依赖此绑定的访问失效，并释放该身份。若开启自动创建，下次登录可能创建新成员。如需阻止登录，请保留绑定并手动停用成员。"
+              />
+            </>
+          ) : (
+            <Alert type="warning" title="使用该凭据的登录权限将失效。" />
+          )}
         </>
       ),
       check: async (signal) =>
@@ -83,20 +98,60 @@ function Bindings({ workspace, organizationId, memberId, record, reload }: Props
       failed: reload,
     })
   }
+  if (choosing) {
+    return (
+      <>
+        <Employees
+          workspace={workspace}
+          organizationId={organizationId}
+          back={() => choose(false)}
+          bind={(source, person) =>
+            review({
+              title: "绑定企业登录方式",
+              details: (
+                <>
+                  <strong>{record.displayName} · {memberId}</strong>
+                  <p>{source.displayName} · {source.clientId}</p>
+                  <p>{person.displayName} · {person.employeeId}</p>
+                  <Alert
+                    type="warning"
+                    title="该员工可按此成员的访问条件登录并使用其权限。绑定不会解除离职限制或手动停用。"
+                  />
+                </>
+              ),
+              check: async (signal) =>
+                (await client.GET(member, { params: { header, path }, signal })).data?.member
+                  .displayName === record.displayName,
+              send: (signal, c) =>
+                client.POST(`${member}/directory-bindings`, {
+                  params: { path, header: headers(workspace, c) },
+                  body: { providerType: source.type, providerId: source.id, selection: person.selection },
+                  signal,
+                }),
+              done: reload,
+              failed: reload,
+            })
+          }
+        />
+        {feedback}
+      </>
+    )
+  }
   return (
     <>
       <div className="people-tools">
+        {!system && <Button onClick={() => choose(true)}>从通讯录绑定</Button>}
         <Button onClick={() => setCheck((n) => n + 1)}>检查成员资格</Button>
         {check > 0 && <Candidate key={check} workspace={workspace} {...path} />}
       </div>
-      {status}
       {feedback}
-      {data?.items.length === 0 && <Empty description="暂无绑定" />}
-      {data?.items.map((b) => (
+      {bindingDetails.length === 0 && <Empty description="暂无绑定" />}
+      {bindingDetails.map((b) => (
         <div key={b.id} className="people-row">
           <div>
             <strong>{methods[b.factorType]}</strong>{" "}
             <Tag>{b.status === "active" ? "有效" : "已撤销"}</Tag>
+            {external(b) && <div>{b.providerName} · {b.externalSubject}</div>}
             <code>凭据 ID {b.authenticationFactorId}</code>
             <code>绑定 ID {b.id}</code>
             <small>{new Date(b.revokedAt ?? b.createdAt).toLocaleString()}</small>
@@ -108,7 +163,8 @@ function Bindings({ workspace, organizationId, memberId, record, reload }: Props
             <Button onClick={() => select(selected?.id === b.id ? undefined : b)}>
               {selected?.id === b.id ? "收起" : "检查凭据"}
             </Button>
-            {platform && b.status === "active" && (
+            {authority === b.id && <Tag>请先变更在职管理来源</Tag>}
+            {(platform || external(b)) && b.status === "active" && authority !== b.id && (
               <Button danger onClick={() => revoke(b)}>
                 撤销绑定
               </Button>
@@ -285,10 +341,12 @@ function Lifecycle({
     id === "local"
       ? "MemberID 管理员"
       : (sources.find((s) => s.bindingId === id)?.displayName ?? "来源不可用")
-  const canChange = state.departed
+  const [action, setAction] = useState<"rehire" | "assign">("rehire")
+  const rehire = state.departed && action === "rehire"
+  const canChange = rehire
     ? state.authority === "local" || current?.enabled
     : state.authority !== authority
-  const change: People["LifecycleChange"] = state.departed
+  const change: People["LifecycleChange"] = rehire
     ? { action: "rehire" }
     : { action: "assign", authority }
   const impact = change.action === "assign" && authority === "local" && state.authority !== "local" && (
@@ -303,7 +361,13 @@ function Lifecycle({
         {record.displayName} · {memberId}
       </strong>
       {impact}
-      {state.departed ? (
+      {state.departed && !rehire && (
+        <Alert
+          type="warning"
+          title="此次变更保留离职限制。若新来源开启自动复职，核实在职后可能在人工复核前恢复访问，包括保留的管理员权限。"
+        />
+      )}
+      {rehire ? (
         <>
           <p>重新入职后，当前分组、应用准入和管理员权限将按现行策略生效。</p>
           {state.manualBlock && <Alert type="warning" title="手动停用仍然生效。" />}
@@ -336,7 +400,10 @@ function Lifecycle({
       failed: reload,
     })
   }
-  const admission = preview?.admissionAfter?.map((a) => a.displayName).join("、") || "无"
+  const admission =
+    state.departed && !rehire
+      ? "无（仍处于离职限制）"
+      : preview?.admissionAfter?.map((a) => a.displayName).join("、") || "无"
   return (
     <div className="people-form">
       <div>
@@ -370,7 +437,21 @@ function Lifecycle({
           <code className="people-muted"> {s.bindingId}</code>
         </div>
       ))}
-      {state.departed ? (
+      {state.departed && (
+        <label className="people-label">
+          操作
+          <Select
+            disabled={!!preview}
+            value={action}
+            onChange={setAction}
+            options={[
+              { value: "rehire", label: "重新入职" },
+              { value: "assign", label: "变更在职管理来源" },
+            ]}
+          />
+        </label>
+      )}
+      {rehire ? (
         <Alert type="warning" title="请先核对当前权限。重新入职后，保留的管理员身份也会生效。" />
       ) : (
         <label className="people-label">

@@ -39,7 +39,11 @@ func insertFactor(ctx context.Context, db queryer, kind string, org *Organizatio
 	// resolve to their existing factor even during concurrent first use.
 	sql := "INSERT INTO authentication_factors(id,type,organization_id,provider_id,subject) VALUES($1,$2,$3,$4,$5)"
 	if kind != "password" {
-		sql += " ON CONFLICT(type,organization_id,provider_id,subject) DO UPDATE SET subject=EXCLUDED.subject"
+		sql += " ON CONFLICT(type,organization_id,provider_id,subject)"
+		if currentFormat != source52 {
+			sql += " WHERE released_order IS NULL"
+		}
+		sql += " DO UPDATE SET subject=EXCLUDED.subject"
 	}
 	return readFactor(db.QueryRow(ctx, sql+" RETURNING "+factorColumns, id, kind, org, provider, subject))
 }

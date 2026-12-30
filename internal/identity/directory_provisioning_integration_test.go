@@ -338,3 +338,100 @@ func TestProvisionInitialUsername(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectoryBindingConcurrentClaims(t *testing.T) {
+	f := newProvisioningFixture(t)
+	ctx, s, org := t.Context(), f.service.store, f.app.OrganizationID
+	selection := f.pick(t)
+	type outcome struct {
+		b   Binding
+		err error
+	}
+	ready, release := make(chan struct{}, 2), make(chan struct{})
+	f.provider.verify = func() error {
+		ready <- struct{}{}
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	out := make(chan outcome, 2)
+	for _, name := range []string{"First", "Second"} {
+		m, err := s.CreateMember(ctx, OperatorPrincipal(), org, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			b, err := f.service.BindDirectoryEmployee(ctx, f.actor, org, m.ID, "dingtalk", f.app.ProviderID, selection)
+			out <- outcome{b, err}
+		}()
+	}
+	for range 2 {
+		select {
+		case <-ready:
+		case r := <-out:
+			close(release)
+			t.Fatal("claim failed before verification", r.err)
+		case <-time.After(15 * time.Second):
+			close(release)
+			t.Fatal("provider call under lock")
+		}
+	}
+	close(release)
+	winner, loser := <-out, <-out
+	if winner.err != nil {
+		winner, loser = loser, winner
+	}
+	if winner.err != nil || !errors.Is(loser.err, ErrConflict) {
+		t.Fatal("expected one winner", winner.err, loser.err)
+	}
+	b := winner.b
+	member, err := s.Member(ctx, ParseKey[Organization](org), ParseKey[Member](b.MemberID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	factor, err := s.Factor(ctx, ParseKey[Factor](b.FactorID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SetAdministrator(ctx, OperatorPrincipal(), org, member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	actor := administratorActor(t, s, member, factor)
+	var pending string
+	if err = s.pool.QueryRow(ctx, `WITH client AS (
+ INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id,login_organization_id)
+ VALUES(gen_random_uuid(),'Test',true,false,1,'{"subjectKind":"member","redirect_uris":["https://example.test/callback"]}',$2,$2)
+ RETURNING client_id)
+ INSERT INTO authentication_requests(id,client_id,data,code_hash,expires_at)
+ SELECT gen_random_uuid(),client.client_id,g.data,gen_random_uuid()::text,now()+interval '1 minute'
+ FROM oidc_grants g,client WHERE g.id=$1 RETURNING id`, actor.GrantID, org).Scan(&pending); err != nil {
+		t.Fatal(err)
+	}
+	var impact *AdministratorImpact
+	if err = f.service.RevokeBinding(ctx, actor.Principal(), org, member.ID, factor.ID); !errors.As(err, &impact) || !impact.LosesOwnAccess {
+		t.Fatal("no access impact", err)
+	}
+	if err = f.service.RevokeBinding(ctx, actor.Principal().WithImpactConfirmation(impact.Confirmation), org, member.ID, factor.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.provider.verify = func() error { return nil }
+	fresh, err := f.service.BindDirectoryEmployee(ctx, f.actor, org, member.ID, "dingtalk", f.app.ProviderID, f.pick(t))
+	if err != nil || fresh.ID == b.ID {
+		t.Fatal("rebind", err)
+	}
+	var retired bool
+	if err = s.pool.QueryRow(ctx, `SELECT g.revoked_at IS NOT NULL AND s.revoked_at IS NOT NULL AND r.consumed_at IS NOT NULL
+ FROM oidc_grants g JOIN authentication_sessions s ON g.session_id=s.id,authentication_requests r
+ WHERE g.id=$1 AND r.id=$2`, actor.GrantID, pending).Scan(&retired); err != nil || !retired {
+		t.Fatal("prior access survived", err)
+	}
+	if _, err = f.service.Actor(ctx, member.ID, actor.GrantID); !errors.Is(err, ErrManagementSession) {
+		t.Fatal("old grant revived", err)
+	}
+	if _, err = f.service.Actor(ctx, f.actor.memberID.String(), f.actor.grantID); err != nil {
+		t.Fatal("independent access lost", err)
+	}
+}

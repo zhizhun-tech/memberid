@@ -464,11 +464,21 @@ func TestSystemOrganizationRejectsAutomaticDingTalkAdmission(t *testing.T) {
 	if e = s.RevokeBinding(t.Context(), OperatorPrincipal().WithImpactConfirmation(impact.Confirmation), s.SystemOrganizationID(), m.ID, bound[0].FactorID); e != nil {
 		t.Fatal(e)
 	}
-	if e = s.PrepareSystemDingTalkAdmission(t.Context(), OperatorPrincipal(), m.ID, proof.member.UnionID); !errors.Is(e, ErrConflict) {
-		t.Fatal("approval reused revoked slot", e)
+	if _, e = admitLogin(t.Context(), verifier, proof); !errors.Is(e, ErrStaleVerification) {
+		t.Fatal("old proof crossed a system binding release", e)
 	}
-	if _, e = admitLogin(t.Context(), verifier, proof); !errors.Is(e, ErrConflict) {
-		t.Fatal("revoked binding restored", e)
+	proof.order, e = directoryObservation(t.Context(), s.pool)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = admitLogin(t.Context(), verifier, proof); !errors.Is(e, ErrIneligible) {
+		t.Fatal("unapproved system binding", e)
+	}
+	if e = s.PrepareSystemDingTalkAdmission(t.Context(), OperatorPrincipal(), m.ID, proof.member.UnionID); e != nil {
+		t.Fatal(e)
+	}
+	if fresh, err := admitLogin(t.Context(), verifier, proof); err != nil || fresh.Factor.ID == bound[0].FactorID {
+		t.Fatal("new approval reused old credential", err)
 	}
 }
 

@@ -398,3 +398,36 @@ func TestDirectoryMissedDepartureAtIssuance(t *testing.T) {
 		t.Fatal("issuance contacted the directory")
 	}
 }
+
+func TestDingTalkReleasedIdentity(t *testing.T) {
+	f := newConfiguredFixture(t, true)
+	enableDingTalk(t, f, false)
+	login := func() (string, string) {
+		t.Helper()
+		f.browser = browserClient()
+		code, verifier, member := directoryLogin(t, f)
+		token := f.exchange(exampleClientID, code, verifier)
+		f.status(token, 200)
+		tokens := jsonObject(t, token)
+		if f.signedClaims(tokens["id_token"].(string))["sub"] != member {
+			t.Fatal("wrong DingTalk subject")
+		}
+		return member, tokens["refresh_token"].(string)
+	}
+	original, refresh := login()
+	ctx, org := t.Context(), f.member.OrganizationID
+	bindings, err := f.store.Bindings(ctx, org, original)
+	if err != nil || len(bindings) != 1 {
+		t.Fatal(bindings, err)
+	}
+	if _, err = f.store.Database().Exec(ctx, "UPDATE members SET authority_kind='local',authority_binding_id=NULL,eligibility_revision=eligibility_revision+1 WHERE id=$1", original); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.store.RevokeBinding(ctx, identity.OperatorPrincipal(), org, original, bindings[0].FactorID); err != nil {
+		t.Fatal(err)
+	}
+	if next, _ := login(); next == original {
+		t.Fatal("released identity recovered the original Member")
+	}
+	f.status(f.refresh(exampleClientID, refresh, ""), 400)
+}

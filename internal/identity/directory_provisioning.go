@@ -34,6 +34,7 @@ type directorySelection struct {
 	User, Union    string
 	Expires        time.Time
 	SearchRevision int64
+	Order          int64
 }
 
 func (s *ManagementService) authorizeDirectory(ctx context.Context, db queryer, p Principal, org string) error {
@@ -162,8 +163,8 @@ func (s *ManagementService) SearchDingTalkEmployees(ctx context.Context, p Princ
 	// Take the revision and the start of the five-minute lifetime on the database
 	// clock before provider I/O, so a departure during search cannot be skipped.
 	var pick directorySelection
-	if err := s.store.pool.QueryRow(ctx, `SELECT directory_revision,clock_timestamp()+interval '5 minutes'
- FROM dingtalk_applications WHERE provider_id=$1 FOR SHARE`, app.ProviderID).Scan(&pick.SearchRevision, &pick.Expires); err != nil {
+	if err := s.store.pool.QueryRow(ctx, `SELECT directory_revision,nextval('authentication_order'),clock_timestamp()+interval '5 minutes'
+ FROM dingtalk_applications WHERE provider_id=$1 FOR SHARE`, app.ProviderID).Scan(&pick.SearchRevision, &pick.Order, &pick.Expires); err != nil {
 		return result, storageError(err)
 	}
 	timeout, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -225,7 +226,14 @@ func (s *ManagementService) directoryFailure(ctx context.Context, app DingTalkAp
 
 var errEmployeeChanged = errors.New("employee changed during directory verification")
 
+type employeeAction struct {
+	preview *DirectoryPreview
+	review  *batchDecision
+	bind    *directoryBinding
+}
+
 type provisioningCheck struct {
+	bind   *directoryBinding
 	review *batchDecision
 	directorySelection
 	verificationID string
@@ -279,7 +287,7 @@ func (s *ManagementService) ProvisionDingTalkEmployee(ctx context.Context, p Pri
 	// Only an observed change to this employee warrants a fresh read. The first
 	// transaction has rolled back before rechecking the caller and selection.
 	for range 2 {
-		result, err := s.provisionSelectedEmployee(ctx, p, org, source, selection, nil, nil)
+		result, err := s.provisionSelectedEmployee(ctx, p, org, source, selection, employeeAction{})
 		if !errors.Is(err, errEmployeeChanged) {
 			return result, err
 		}
@@ -299,11 +307,12 @@ func (s *ManagementService) PreviewDingTalkEmployee(ctx context.Context, p Princ
 	if !p.management() {
 		return preview, ErrForbidden
 	}
-	_, err := s.provisionSelectedEmployee(ctx, p, org, source, selection, &preview, nil)
+	_, err := s.provisionSelectedEmployee(ctx, p, org, source, selection, employeeAction{preview: &preview})
 	return preview, err
 }
 
-func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Principal, org, source, selection string, preview *DirectoryPreview, review *batchDecision) (DirectoryProvisioningResult, error) {
+func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Principal, org, source, selection string, action employeeAction) (DirectoryProvisioningResult, error) {
+	preview, review := action.preview, action.review
 	app, provider, err := s.directorySource(ctx, p, org, source)
 	if err != nil {
 		return DirectoryProvisioningResult{}, err
@@ -323,7 +332,7 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 		return DirectoryProvisioningResult{}, err
 	}
 	data, err := s.dingTalk.cipher.Open(nil, nil, blob, aad)
-	check := provisioningCheck{review: review}
+	check := provisioningCheck{review: review, bind: action.bind}
 	if err != nil || json.Unmarshal(data, &check.directorySelection) != nil {
 		return DirectoryProvisioningResult{}, ErrConflict
 	}
@@ -349,13 +358,16 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 			return err
 		}
 		if preview != nil {
+			if err := checkDirectoryRelease(ctx, tx, app.ProviderID, check.Union, check.Order); err != nil {
+				return err
+			}
 			if err := check.validate(ctx, tx, app.ProviderID); err != nil {
 				return err
 			}
 			var current bool
 			err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM dingtalk_applications WHERE provider_id=$1 AND revision=$2 AND enabled AND authorization_status='active' AND last_revocation_revision=$3),
  EXISTS(SELECT FROM authentication_factors f JOIN member_auth_factor_bindings b ON b.authentication_factor_id=f.id
- WHERE f.provider_id=$1 AND f.subject=$4 AND b.organization_id=$5)`, app.ProviderID, app.Revision, app.lastRevocationRevision, check.Union, keyOf[Organization](org)).Scan(&current, &preview.Reuse)
+ WHERE f.provider_id=$1 AND f.subject=$4 AND b.organization_id=$5 AND b.status='active')`, app.ProviderID, app.Revision, app.lastRevocationRevision, check.Union, keyOf[Organization](org)).Scan(&current, &preview.Reuse)
 			if err != nil {
 				return err
 			}
@@ -365,7 +377,7 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 			if preview.Reuse {
 				var member, factor string
 				err = tx.QueryRow(ctx, `SELECT b.member_id::text,f.id::text FROM authentication_factors f JOIN member_auth_factor_bindings b ON b.authentication_factor_id=f.id
- WHERE f.provider_id=$1 AND f.subject=$2 AND b.organization_id=$3`, app.ProviderID, check.Union, org).Scan(&member, &factor)
+ WHERE f.provider_id=$1 AND f.subject=$2 AND b.organization_id=$3 AND b.status='active'`, app.ProviderID, check.Union, org).Scan(&member, &factor)
 				if err != nil {
 					return storageError(err)
 				}
@@ -379,7 +391,7 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 			}
 			return err
 		}
-		result, err := s.dingTalk.resolveEmployee(ctx, tx, app.DingTalkApplication, employee, field.Value, time.Now().UTC(), nil, &check)
+		result, err := s.dingTalk.resolveEmployee(ctx, tx, app.DingTalkApplication, employee, field.Value, time.Now().UTC(), check.Order, nil, &check)
 		if err != nil {
 			return err
 		}

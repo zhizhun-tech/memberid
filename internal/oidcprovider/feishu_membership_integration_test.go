@@ -784,3 +784,68 @@ func TestFeishuDepartureBeforeAuthorizationCodePersistence(t *testing.T) {
 		t.Fatal("departure bypassed final code persistence check", err)
 	}
 }
+
+func TestFeishuReleasedIdentity(t *testing.T) {
+	f, _, id, page := feishuAccountFixture(t)
+	f.status(f.call(f.browser, "GET", startFeishuAccount(f, page, id), nil, nil), 200)
+	ctx, org, apps := t.Context(), f.member.OrganizationID, f.service.feishu
+	verify := func() identity.FeishuProof {
+		t.Helper()
+		_, login, err := apps.LoginSource(ctx, org, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		proof, err := apps.Verify(ctx, login, f.server.URL+feishuCallbackPath, "synthetic-code", config.RandomSecret())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return proof
+	}
+	admit := func(proof identity.FeishuProof) (identity.MemberAdmission, error) {
+		var admission identity.MemberAdmission
+		err := pgx.BeginFunc(ctx, f.store.Database(), func(tx pgx.Tx) error {
+			var err error
+			admission, err = apps.Admit(ctx, tx, proof)
+			return err
+		})
+		return admission, err
+	}
+	previous, err := admit(verify())
+	if err != nil || previous.MemberID != f.member.ID {
+		t.Fatal("expected existing Member", err)
+	}
+	checkSubject := func(member string) {
+		t.Helper()
+		callback, verifier := feishuLoginCallback(t, f, id)
+		response := f.call(f.browser, "GET", callback, nil, nil)
+		f.status(response, 303)
+		page := f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
+		token := f.exchange(exampleClientID, f.complete(page, member), verifier)
+		f.status(token, 200)
+		if f.signedClaims(jsonObject(t, token)["id_token"].(string))["sub"] != member {
+			t.Fatal("wrong Feishu subject")
+		}
+	}
+	checkSubject(f.member.ID)
+	stale := verify()
+	if err = f.store.RevokeBinding(ctx, identity.OperatorPrincipal(), org, previous.MemberID, previous.Verification.Factor.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = admit(stale); !errors.Is(err, identity.ErrStaleVerification) {
+		t.Fatal("old proof survived", err)
+	}
+	if _, err = f.store.Database().Exec(ctx, "UPDATE feishu_applications SET auto_create_members=false WHERE provider_id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = admit(verify()); !errors.Is(err, identity.ErrMemberCreationDisabled) {
+		t.Fatal("creation policy ignored", err)
+	}
+	if _, err = f.store.Database().Exec(ctx, "UPDATE feishu_applications SET auto_create_members=true WHERE provider_id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	next, err := admit(verify())
+	if err != nil || next.MemberID == previous.MemberID || next.BindingID == previous.BindingID || next.Verification.Factor.ID == previous.Verification.Factor.ID {
+		t.Fatal("expected a separate Member and binding", err)
+	}
+	checkSubject(next.MemberID)
+}

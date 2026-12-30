@@ -426,8 +426,12 @@ func TestAccountLinkDoesNotTransferOrReplaceBindings(t *testing.T) {
 			}
 			response := f.call(f.browser, "GET", startAccount(f, page), nil, nil)
 			f.status(response, 200)
-			if !strings.Contains(response.body, "Unable to link this identity") {
-				t.Fatal("conflicting binding accepted")
+			expected, factorCount, identityCount := "Unable to link this identity", 1, 0
+			if kind == "target revoked" {
+				expected, factorCount, identityCount = "DingTalk is linked to this Member", 2, 1
+			}
+			if !strings.Contains(response.body, expected) {
+				t.Fatal("unexpected DingTalk link result")
 			}
 			var storedFactor, storedStatus string
 			var factors, identities int
@@ -437,8 +441,8 @@ func TestAccountLinkDoesNotTransferOrReplaceBindings(t *testing.T) {
 			if kind == "target revoked" && storedStatus != "revoked" {
 				t.Fatal("binding restored")
 			}
-			if err := f.store.Database().QueryRow(t.Context(), "SELECT (SELECT count(*) FROM authentication_factors WHERE type='dingtalk'),(SELECT count(*) FROM dingtalk_identities)").Scan(&factors, &identities); err != nil || factors != 1 || identities != 0 {
-				t.Fatal("conflict retained partial evidence", err)
+			if err := f.store.Database().QueryRow(t.Context(), "SELECT (SELECT count(*) FROM authentication_factors WHERE type='dingtalk'),(SELECT count(*) FROM dingtalk_identities)").Scan(&factors, &identities); err != nil || factors != factorCount || identities != identityCount {
+				t.Fatal("unexpected factors or identity mappings", err)
 			}
 		})
 	}

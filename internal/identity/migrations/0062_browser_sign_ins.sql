@@ -95,6 +95,43 @@ DROP TABLE departed_api_scope_members, departed_application_admissions,
 ALTER TABLE member_auth_factor_bindings
     ADD COLUMN last_departure_revision bigint NOT NULL DEFAULT 0;
 
+-- A released external credential remains addressable by its original ID.
+-- A later verification creates a separate factor and binding. A delayed
+-- request by factor ID can therefore refer only to its original binding.
+ALTER TABLE authentication_factors ADD COLUMN released_order bigint
+    CHECK (released_order IS NULL OR (type IN ('dingtalk','feishu') AND status='disabled'));
+
+-- PostgreSQL shortens the generated name of this four-column constraint.
+DO $$
+DECLARE old_key name;
+BEGIN
+    SELECT conname INTO STRICT old_key FROM pg_constraint
+    WHERE conrelid='authentication_factors'::regclass AND contype='u'
+      AND pg_get_constraintdef(oid) LIKE 'UNIQUE NULLS NOT DISTINCT (type, organization_id, provider_id, subject)%';
+    EXECUTE format('ALTER TABLE authentication_factors DROP CONSTRAINT %I',old_key);
+END $$;
+CREATE UNIQUE INDEX current_factor_subject
+    ON authentication_factors (type,organization_id,provider_id,subject)
+    NULLS NOT DISTINCT WHERE released_order IS NULL;
+CREATE INDEX released_directory_subject
+    ON authentication_factors (provider_id,subject,released_order)
+    WHERE released_order IS NOT NULL;
+
+DROP INDEX member_single_factor_type, member_feishu_source;
+CREATE UNIQUE INDEX member_single_factor_type ON member_auth_factor_bindings (member_id,factor_type)
+    WHERE factor_type IN ('password','phone') OR (factor_type='dingtalk' AND status='active');
+CREATE UNIQUE INDEX member_feishu_source ON member_auth_factor_bindings (member_id,provider_id)
+    WHERE factor_type='feishu' AND status='active';
+
+-- Only the live DingTalk lookup cache reserves UserID and UnionID.
+-- Keep every binding, its external subject and its original revocation.
+DELETE FROM dingtalk_identities i USING member_auth_factor_bindings b, authentication_factors f
+WHERE b.status='revoked' AND b.member_id=i.member_id AND b.provider_id=i.provider_id
+  AND f.id=b.authentication_factor_id AND f.subject=i.union_id;
+UPDATE authentication_factors f SET status='disabled',released_order=nextval('authentication_order')
+FROM member_auth_factor_bindings b
+WHERE f.id=b.authentication_factor_id AND b.status='revoked' AND b.factor_type IN ('dingtalk','feishu');
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 62;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 62);
