@@ -7,6 +7,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/directory"
 	"net/http"
 	"strings"
+	"time"
 )
 
 var ErrRateLimited = errors.New("Feishu rate limit")
@@ -26,7 +27,7 @@ type Employee struct {
 	Departed, Frozen, Cancelled                bool
 }
 type localized struct {
-	Default string            `json:"default_value"`
+	Default *string           `json:"default_value"`
 	Values  map[string]string `json:"i18n_value"`
 }
 
@@ -43,8 +44,8 @@ func (l *localized) UnmarshalJSON(raw []byte) error {
 }
 
 func (l localized) display() string {
-	if l.Default != "" {
-		return l.Default
+	if l.Default != nil && *l.Default != "" {
+		return *l.Default
 	}
 	for _, key := range []string{"zh_cn", "en_us", "ja_jp"} {
 		if l.Values[key] != "" {
@@ -61,8 +62,10 @@ type employeeRecord struct {
 			Name localized `json:"name"`
 		} `json:"name"`
 		Departments []struct {
+			ID   string    `json:"department_id"`
 			Name localized `json:"name"`
 		} `json:"departments"`
+		Order      json.RawMessage `json:"employee_order_in_departments"`
 		Active     json.Number     `json:"active_status"`
 		Resigned   *bool           `json:"is_resigned"`
 		Email      directory.Field `json:"email"`
@@ -72,6 +75,7 @@ type employeeRecord struct {
 		Title struct {
 			Name localized `json:"job_title_name"`
 		} `json:"job_title"`
+		Join  directory.Field `json:"join_date"`
 		Job   directory.Field `json:"job_number"`
 		Staff json.Number     `json:"staff_status"`
 	} `json:"work_info"`
@@ -197,6 +201,7 @@ func (c *Client) Employee(ctx context.Context, id, secret, openID string, userna
 	fields := []string{"base_info.employee_id", "base_info.active_status", "base_info.is_resigned", "work_info.staff_status"}
 	var selected, mail string
 	nameReadable := true
+	unreadable := map[string]bool{}
 	if username != nil {
 		fields = append(fields, "base_info.name")
 		selected = map[string]string{"jobNumber": "work_info.job_number", "email": "base_info.email", "enterpriseEmail": "base_info.enterprise_email"}[username.Source]
@@ -206,6 +211,18 @@ func (c *Client) Employee(ctx context.Context, id, secret, openID string, userna
 		mail = map[string]string{"email": "base_info.email", "enterpriseEmail": "base_info.enterprise_email"}[username.EmailSource]
 		if mail != "" && mail != selected {
 			fields = append(fields, mail)
+		}
+		if username.Wants("employeeId") && selected != "work_info.job_number" {
+			fields = append(fields, "work_info.job_number")
+		}
+		if username.Wants("jobTitle") {
+			fields = append(fields, "work_info.job_title.job_title_name")
+		}
+		if username.Wants("employeeHireDate") {
+			fields = append(fields, "work_info.join_date")
+		}
+		if username.Wants("department") {
+			fields = append(fields, "base_info.departments.name", "base_info.departments.department_id", "base_info.employee_order_in_departments")
 		}
 	}
 	response, err := c.employees(ctx, id, secret, "mget", map[string]any{"employee_ids": []string{openID}, "required_fields": fields})
@@ -237,6 +254,11 @@ func (c *Client) Employee(ctx context.Context, id, secret, openID string, userna
 			return e, &DirectoryError{"identityStatus", ErrUnavailable}
 		}
 		if username != nil {
+			for key, code := range a.Fields {
+				if code != 0 {
+					unreadable[key] = true
+				}
+			}
 			if a.Fields["base_info.name"] != 0 {
 				nameReadable = false
 			}
@@ -249,11 +271,43 @@ func (c *Client) Employee(ctx context.Context, id, secret, openID string, userna
 		}
 	}
 	var r employeeRecord
+	var joined *string
+	r.Work.Join = directory.Optional(&joined)
 	username.Select(&r.Work.Job, &r.Base.Email, &r.Base.Enterprise)
 	if len(response.Data.Records) != 1 || json.Unmarshal(response.Data.Records[0], &r) != nil || r.Base.ID != openID || r.Base.Resigned == nil {
 		return e, &DirectoryError{"identityStatus", ErrMembershipUnknown}
 	}
 	e.OpenID = openID
+	if username.Wants("employeeId") && unreadable["work_info.job_number"] {
+		username.EmployeeID = nil
+	}
+	if username.Wants("jobTitle") && !unreadable["work_info.job_title"] && !unreadable["work_info.job_title.job_title_name"] {
+		if title := r.Work.Title.Name.display(); title != "" || r.Work.Title.Name.Default != nil {
+			username.JobTitle = &title
+		}
+	}
+	if username.Wants("employeeHireDate") && !unreadable["work_info.join_date"] && joined != nil {
+		if *joined == "" {
+			username.HireDate = new("")
+		} else if day, err := time.Parse(time.DateOnly, *joined); err == nil {
+			username.HireDate = new(day.Format(time.RFC3339))
+		}
+	}
+	if username.Wants("department") && !unreadable["base_info.departments"] && !unreadable["base_info.departments.department_id"] && !unreadable["base_info.departments.name"] && !unreadable["base_info.employee_order_in_departments"] {
+		var orders []struct {
+			ID string `json:"department_id"`
+		}
+		if json.Unmarshal(r.Base.Order, &orders) == nil && orders != nil && len(orders) == len(r.Base.Departments) && r.Base.Departments != nil {
+			if len(orders) == 0 {
+				username.Department = new("")
+			}
+			if len(orders) == 1 && orders[0].ID != "" && orders[0].ID == r.Base.Departments[0].ID {
+				if name := r.Base.Departments[0].Name.display(); name != "" {
+					username.Department = &name
+				}
+			}
+		}
+	}
 	if nameReadable {
 		e.Name = r.Base.Name.Name.display()
 		username.SelectName(e.Name, r.Base.Name.Name.Values["en_us"])

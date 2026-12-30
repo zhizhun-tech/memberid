@@ -33,7 +33,7 @@ func memberTransport(t *testing.T, responses []string, start int) (*Client, *int
 		if index >= len(responses) {
 			t.Fatal("unexpected additional provider call")
 		}
-		paths := []string{"/v1.0/oauth2/userAccessToken", "/v1.0/contact/users/me", "/v1.0/oauth2/example-corp/token", "/topapi/user/getbyunionid", "/topapi/v2/user/get"}
+		paths := []string{"/v1.0/oauth2/userAccessToken", "/v1.0/contact/users/me", "/v1.0/oauth2/example-corp/token", "/topapi/user/getbyunionid", "/topapi/v2/user/get", "/topapi/v2/department/get"}
 		if r.URL.Path != paths[index] {
 			t.Fatal("wrong provider request order")
 		}
@@ -48,7 +48,7 @@ func memberTransport(t *testing.T, responses []string, start int) (*Client, *int
 			if r.Method != "POST" {
 				t.Fatal("wrong provider request method")
 			}
-			var body map[string]string
+			var body map[string]any
 			if json.NewDecoder(r.Body).Decode(&body) != nil {
 				t.Fatal("invalid provider JSON")
 			}
@@ -64,6 +64,10 @@ func memberTransport(t *testing.T, responses []string, start int) (*Client, *int
 			case 3:
 				if body["unionid"] != "example-union" {
 					t.Fatal("wrong subject lookup")
+				}
+			case 5:
+				if body["dept_id"] != float64(17) {
+					t.Fatal("wrong department")
 				}
 			case 4:
 				if body["userid"] != "example-employee" {
@@ -180,6 +184,33 @@ func TestSelectedDirectoryField(t *testing.T) {
 		}
 		if err != nil || field.Value != tc.want || field.DisplayName == "" {
 			t.Fatal(tc.source, err)
+		}
+	}
+}
+
+func TestDingTalkWorkFields(t *testing.T) {
+	for _, tc := range []struct{ ids, order, reply, want string }{
+		{"[17]", "", "{\"errcode\":0,\"result\":{\"dept_id\":17,\"name\":\"Research\"}}", "Research"},
+		{"[17]", "", `{"errcode":0,"result":{"dept_id":99,"name":"Other"}}`, "?"},
+		{"[17]", "", `{"errcode":60011}`, "?"},
+		{"[17,23]", "", "", "?"},
+		{"[17]", `,"dept_order_list":[{"dept_id":23}]`, "", "?"},
+		{"null", "", "", "?"},
+		{"[]", "", "", ""},
+	} {
+		replies := loginResponses()
+		replies[4] = strings.Replace(replies[4], "[17,23]", tc.ids+tc.order+`,"job_number":"001","title":"Analyst","hired_date":1704067200000`, 1)
+		if tc.reply != "" {
+			replies = append(replies, tc.reply)
+		}
+		c, calls := memberTransport(t, replies, 2)
+		fields := directory.Fields{Source: "jobNumber", WorkFields: directory.WorkKeys()}
+		_, err := c.VerifyMember(t.Context(), "example-corp", "example-client", "synthetic-secret", "example-union", &fields)
+		if err != nil || *calls != len(replies)-2 || fields.EmployeeID == nil || *fields.EmployeeID != "001" || fields.Value != "001" || fields.JobTitle == nil || *fields.JobTitle != "Analyst" || fields.HireDate == nil || *fields.HireDate != "2024-01-01T00:00:00Z" {
+			t.Fatal(tc, err)
+		}
+		if tc.want == "?" && fields.Department != nil || tc.want != "?" && (fields.Department == nil || *fields.Department != tc.want) {
+			t.Fatal("wrong department", tc)
 		}
 	}
 }

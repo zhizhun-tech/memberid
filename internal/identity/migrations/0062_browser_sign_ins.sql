@@ -168,6 +168,7 @@ DROP INDEX member_email_organization_address;
 CREATE TABLE directory_profile_mappings (
     provider_id uuid PRIMARY KEY REFERENCES resource_ids(id),
     revision bigint NOT NULL CHECK (revision>0),
+    work_fields text[] NOT NULL CHECK (work_fields <@ ARRAY['employeeId','jobTitle','department','employeeHireDate']),
     display_name_source text NOT NULL CHECK (display_name_source IN ('none','name','englishName')),
     email_source text NOT NULL CHECK (email_source IN ('none','email','enterpriseEmail'))
 );

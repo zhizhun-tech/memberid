@@ -50,7 +50,7 @@ cannot audit all PostgreSQL privileges or role memberships.
 
 Reapply the grants after the schema 62 upgrade and before starting either
 service. Management configures directory mappings. Both services record
-profile checks and write mapped email during employment checks. Only
+profile checks and write mapped email, display names and work fields during employment checks. Only
 Identity receives and deduplicates DingTalk and Feishu events.
 
 Before enabling [self-service password changes](account-linking.md#change-your-password),

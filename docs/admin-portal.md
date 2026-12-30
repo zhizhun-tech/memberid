@@ -29,7 +29,9 @@ transformations and constants. Review [the resulting attributes](saml.md#additio
 before saving.
 
 Open a Member and choose **编辑资料 → 工作资料** to maintain employee ID,
-department, job title and hire date. The time input uses the browser's
+primary department, job title and hire date. Use **同步工作资料** on a saved
+connection to select which fields it manages. Mapped fields display their
+latest result and are read-only here. The time input uses the browser's
 local time. Clear a value and save the profile to remove it. Review the
 changed fields before confirming. See [work profile access and disclosure](management-api.md#member-work-profile).
 

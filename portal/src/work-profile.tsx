@@ -9,10 +9,12 @@ const endpoint = `${member}/work-profile` as const
 const fields = ["employeeId", "department", "jobTitle", "employeeHireDate"] as const
 const labels = {
   employeeId: "工号",
-  department: "部门",
+  department: "主部门",
   jobTitle: "职位",
   employeeHireDate: "入职时间（本地时间）",
 }
+
+const outcomes = { synced: "已同步", pending: "待同步", unavailable: "未取得数据", invalid: "格式无效" }
 
 function localTime(value: string) {
   if (!value) return ""
@@ -77,7 +79,7 @@ function WorkFields({ work, save }: { work: Work; save: (work: Work) => void }) 
   function submit() {
     const hire = values.employeeHireDate
     save({
-      ...values,
+      revision: work.revision,
       employeeId: values.employeeId.trim(),
       department: values.department.trim(),
       jobTitle: values.jobTitle.trim(),
@@ -88,14 +90,15 @@ function WorkFields({ work, save }: { work: Work; save: (work: Work) => void }) 
     <Form layout="vertical" onFinish={submit}>
       <div className="people-columns">
         {fields.map((key) => (
-          <Form.Item key={key} label={labels[key]} htmlFor={"work-" + key}>
+          <Form.Item key={key} label={work.sync?.[key] ? labels[key] + " · " + outcomes[work.sync[key].status] : labels[key]} htmlFor={"work-" + key}>
             <Input
               id={"work-" + key}
               type={key === "employeeHireDate" ? "datetime-local" : "text"}
               step={key === "employeeHireDate" ? 1 : undefined}
               maxLength={256}
               value={values[key]}
-              allowClear
+              disabled={!!work.sync?.[key]}
+              allowClear={!work.sync?.[key]}
               onChange={(e) => edit({ ...values, [key]: e.target.value })}
             />
           </Form.Item>

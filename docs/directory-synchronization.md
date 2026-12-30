@@ -67,12 +67,12 @@ implements both workflows.
 | [Initial login username](management-api.md#initial-directory-usernames) | Implemented. An optional rule uses a job number or the local part of an email address at creation. |
 | [Managed email](member-email.md) | **Implemented.** Choose the directory email, enterprise mailbox or local management on the primary connection. |
 | [Display name](#primary-source-and-profile-fields) | **Implemented.** Choose the directory name or, on Feishu, the English name. |
-| [Employee ID, primary department, job title and hire date](management-api.md#member-work-profile) | Administrators maintain these fields locally today. **Accepted.** Sync mapped fields from the primary connection under [#941](https://github.com/zhizhun-tech/memberid/issues/941). |
+| [Employee ID, primary department, job title and hire date](management-api.md#member-work-profile) | **Implemented.** [Select work fields](#work-profile-sources) on the primary connection. |
 | Review sync problems and fill missing login usernames | Pending in [#521](https://github.com/zhizhun-tech/memberid/issues/521). |
 
 ## Primary source and profile fields
 
-**Implemented for email and display name.** Each Member has one primary source
+**Implemented for email, display name and work profile.** Each Member has one primary source
 for employment and profile data. It is the existing [employment authority](member-lifecycle.md),
 either MemberID or a verified external binding. Members in the same
 organization can use different primary sources. Other connections can
@@ -106,6 +106,35 @@ OIDC and SAML attributes under the existing disclosure settings.
 
 Members in one organization may share an [email address](member-email.md).
 An address alone establishes neither identity nor control of a mailbox.
+
+### Work profile sources
+
+Select any of the four fields on a saved connection. A job number is text.
+The hire date is current profile data, independent of employment history.
+Grant access to the selected employee fields. For a department name, grant
+department read access as well.
+
+| Member field | [DingTalk user](https://developer.alibaba.com/docs/api.htm?apiId=52243) | [Feishu contact](https://open.feishu.cn/document/server-docs/contact-v3/user/get) | [Feishu employee](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/directory-v1/field-enumeration) during provisioning and activation |
+| --- | --- | --- | --- |
+| Employee ID | `job_number` | `employee_no` | `work_info.job_number` |
+| Primary department | Sole department ID | Explicit primary in `orders` or sole department ID | Sole department with corroborating order record |
+| Job title | `title` | `job_title` | `work_info.job_title.job_title_name` |
+| Hire date | `hired_date` in milliseconds | `join_time` in seconds | `work_info.join_date` at midnight UTC for date-only values |
+
+Resolve the selected ID through [DingTalk](https://developer.alibaba.com/docs/api.htm?apiId=52330)
+or [Feishu](https://open.feishu.cn/document/server-docs/contact-v3/department/get)
+with the same application. A partial response, conflicting membership or
+missing department name leaves the prior value in place. Never use an
+employee's rank within a department to select a department. A confirmed
+empty membership list clears the value. Grant visibility over all relevant
+departments before enabling this mapping. An application cannot detect
+departments that the directory silently omits.
+
+The lookup adds at most one HTTP request per eligible employee check,
+under the existing request budget. Include this cost in capacity planning.
+The synthetic recovery results below predate optional department lookups.
+No department tree, group assignment or additional disclosure follows
+from the mapping.
 
 ## Employment changes and access
 
