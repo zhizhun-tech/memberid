@@ -14,10 +14,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quick:
-    name: PR checks
+  scope:
+    name: Select PR checks
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.scope.outputs.code == 'true' || steps.scope.outputs.package == 'true' }}
+      database: ${{ steps.scope.outputs.integration != '' }}
+      code: ${{ steps.scope.outputs.code }}
+      package: ${{ steps.scope.outputs.package }}
+      image: ${{ steps.scope.outputs.image }}
+      native: ${{ steps.scope.outputs.native }}
+      recovery: ${{ steps.scope.outputs.recovery }}
+      integration: ${{ steps.scope.outputs.integration }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,41 +38,49 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 -B scripts/pr_checks.py "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+      - name: Test CI and release scripts
+        if: steps.scope.outputs.automation == 'true'
+        run: python3 -B -m unittest discover -s scripts -p 'test_*.py'
+
+  build:
+    name: Linux build and packaging
+    needs: scope
+    if: needs.scope.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        if: steps.scope.outputs.code == 'true' || steps.scope.outputs.package == 'true'
         with:
           go-version-file: go.mod
           cache: true
       - name: Install reviewed Node LTS
-        if: steps.scope.outputs.code == 'true' || steps.scope.outputs.package == 'true'
         run: sh scripts/ci-node.sh
       - name: Check and build on Linux
-        if: steps.scope.outputs.code == 'true'
+        if: needs.scope.outputs.code == 'true'
         run: sh scripts/check.sh
-      - name: Test CI and release scripts
-        if: steps.scope.outputs.automation == 'true'
-        run: python3 -B -m unittest discover -s scripts -p 'test_*.py'
       - name: Test the affected Linux distribution
-        if: steps.scope.outputs.package == 'true'
+        if: needs.scope.outputs.package == 'true'
         env:
-          TEST_IMAGE: ${{ steps.scope.outputs.image }}
+          TEST_IMAGE: ${{ needs.scope.outputs.image }}
         run: |
           image=""
           if [ "$TEST_IMAGE" = true ]; then image="memberid-pr:$GITHUB_SHA"; fi
           sh scripts/smoke-package.sh "sha-$GITHUB_SHA" "$RUNNER_TEMP/memberid-package" "$image"
       - name: Select native PostgreSQL 18
-        if: steps.scope.outputs.integration != '' || steps.scope.outputs.recovery == 'true' || steps.scope.outputs.native == 'true'
+        if: needs.scope.outputs.recovery == 'true' || needs.scope.outputs.native == 'true'
         run: sh scripts/ci-postgres.sh
       - name: Recover the packaged core and portal together
-        if: steps.scope.outputs.native == 'true' || steps.scope.outputs.recovery == 'true'
+        if: needs.scope.outputs.native == 'true' || needs.scope.outputs.recovery == 'true'
         run: node dev/test_recovery.mjs "$RUNNER_TEMP/memberid-package"
       - name: Sign in through native HTTPS, with and without the packaged portal
-        if: steps.scope.outputs.native == 'true'
+        if: needs.scope.outputs.native == 'true'
         run: |
           if ! command -v certutil >/dev/null; then sudo apt-get install -y libnss3-tools; fi
           python3 -B dev/test_native_https.py "$RUNNER_TEMP/memberid-package"
       - name: Restore the current schema and sign in again
-        if: steps.scope.outputs.recovery == 'true'
+        if: needs.scope.outputs.recovery == 'true'
         shell: bash
         env:
           MEMBERID_SAML_PACKAGE: ${{ runner.temp }}/memberid-package
@@ -71,11 +88,51 @@ jobs:
           npm --prefix internal/interop/saml ci --ignore-scripts
           node --test --test-reporter=tap internal/interop/saml/acceptance.test.mjs | tee "$RUNNER_TEMP/recovery.tap"
           grep -E '^ *# Recovered schema [0-9]+: ' "$RUNNER_TEMP/recovery.tap" >> "$GITHUB_STEP_SUMMARY"
+
+  database:
+    name: Selected PostgreSQL tests
+    needs: scope
+    if: needs.scope.outputs.database == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install reviewed Node LTS
+        run: sh scripts/ci-node.sh
+      - name: Select native PostgreSQL 18
+        run: sh scripts/ci-postgres.sh
       - name: Test affected database behavior
-        if: steps.scope.outputs.integration != ''
         env:
-          MEMBERID_TEST_SELECTION: ${{ steps.scope.outputs.integration }}
-        run: sh scripts/test-integration.sh
+          MEMBERID_TEST_SELECTION: ${{ needs.scope.outputs.integration }}
+        run: |
+          test -n "$MEMBERID_TEST_SELECTION"
+          sh scripts/test-integration.sh
+
+  quick:
+    name: PR checks
+    needs: [scope, build, database]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Require every selected job to pass
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          BUILD: ${{ needs.scope.outputs.build }}:${{ needs.build.result }}
+          DATABASE: ${{ needs.scope.outputs.database }}:${{ needs.database.result }}
+        run: |
+          test "$SCOPE" = success
+          for job in "$BUILD" "$DATABASE"; do
+            case "$job" in
+              true:success|false:skipped) ;;
+              *) echo "Unexpected PR job result: $job" >&2; exit 1 ;;
+            esac
+          done
 
   security:
     name: Repository security

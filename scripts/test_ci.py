@@ -77,6 +77,13 @@ class PRChecks(unittest.TestCase):
         self.assertIn("TestConcurrentRefreshAndExplicitRevocation", selected["internal/oidcprovider"])
         self.assertIn("TestManagementOrganizationIsolationAndEligibility", selected["internal/management"])
 
+    def test_pr_workflow_exercises_both_jobs(self):
+        result = select([".github/workflows/ci.yml"])
+        self.assertEqual(result["code"], "true")
+        tests = json.loads(result["integration"])
+        self.assertIn("TestOrganizationIsolationAndExplicitBindings", tests["internal/identity"])
+        self.assertIn("TestConcurrentRefreshAndExplicitRevocation", tests["internal/oidcprovider"])
+
     def test_current_schema_recovery_uses_the_candidate_package(self):
         for path in ("internal/identity/migrations/0044_example.sql", "internal/identity/schema.sql",
                      "internal/identity/database_upgrade.go", "internal/operatorcli/database_upgrade.go",

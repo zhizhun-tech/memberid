@@ -9,7 +9,9 @@
 
 ## Pull request timing
 
-Aim for 1–2 minutes of checks for ordinary code changes and tens of seconds for Markdown-only documentation. Compare the elapsed time to the last required check, since the two jobs run in parallel. Runner queue time can add to the time an author waits.
+Aim for 1–2 minutes of checks for ordinary code changes and tens of seconds for Markdown-only documentation. Compare the elapsed time to the last required check, including runner queue time.
+
+`Select PR checks` computes the scope once and runs any automation tests. The Linux build and selected PostgreSQL tests then run on independent runners so neither waits for the other. Package recovery and HTTPS acceptance stay with the build that produces their inputs. Editing the PR workflow exercises both runners. The required `PR checks` job accepts only a successful selection and a success for each selected job. Unselected jobs must be skipped. `Repository security` runs independently.
 
 In the November 27 rollout, the previous PostgreSQL job took six minutes on PR #194. PR #198 completed the new Linux job in 88 seconds, including a focused PostgreSQL run. These are observations from individual runs. [Previous checks](https://github.com/zhizhun-tech/memberid/actions/runs/45930838965) and [tiered checks](https://github.com/zhizhun-tech/memberid/actions/runs/45938780471).
 

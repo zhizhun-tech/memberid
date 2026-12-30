@@ -88,7 +88,8 @@ def integration_tests(paths, previous, database_changed):
     def add(directory, names):
         selected.setdefault(directory, set()).update(names)
 
-    if any(path.startswith(("internal/identity/", "internal/oidcprovider/", "internal/management/",
+    if ".github/workflows/ci.yml" in paths or any(
+            path.startswith(("internal/identity/", "internal/oidcprovider/", "internal/management/",
                             "internal/portalbff/", "internal/managementapi/")) and path.endswith(".go") for path in paths):
         for directory, names in ISOLATION.items():
             add(directory, names)
