@@ -156,9 +156,9 @@ func TestMembershipRequiresExplicitScopedEmployeeEvidence(t *testing.T) {
 				}
 				return response(test.status, test.body), nil
 			})
-			field := directory.Username{Source: "jobNumber"}
+			field := directory.Fields{Source: "jobNumber", EmailSource: "email"}
 			departed, err := client.Membership(t.Context(), "cli_example", "example-secret", "ou_example", &field)
-			if test.name == "present" && field.Value != "A-045" {
+			if test.name == "present" && (field.Value != "A-045" || field.Email == nil || *field.Email != "other@example.com") {
 				t.Fatal("missing employee number")
 			}
 			if departed != test.departed || !errors.Is(err, test.want) || calls != 2 {

@@ -6739,6 +6739,15 @@
           "dingTalkLinkCallback": {"type": "string"}
         }
       },
+      "ProfileMapping": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision", "email"],
+        "properties": {
+          "revision": { "type": "integer", "format": "int64", "minimum": 0, "description": "Use the listed mapping revision, or zero for first setup." },
+          "email": { "type": "string", "enum": ["none", "email", "enterpriseEmail"] }
+        }
+      },
       "IdentityProvider": {
         "type": "object",
         "additionalProperties": false,
@@ -6758,6 +6767,7 @@
           "tenantId"
         ],
         "properties": {
+          "profileMapping": { "$ref": "#/components/schemas/ProfileMapping" },
           "directoryEventsEnabled": { "type": "boolean", "description": "Feishu event subscription. Omission on update preserves the setting." },
           "directoryCallbackUrl": { "type": "string" },
           "callbackRevision": { "type": "integer", "format": "int64", "minimum": 1 },
@@ -6800,6 +6810,7 @@
         "additionalProperties": false,
         "required": ["displayName", "clientId", "enabled", "tenantId", "expectedRevision"],
         "properties": {
+          "profileMapping": { "$ref": "#/components/schemas/ProfileMapping" },
           "directoryEventsEnabled": { "type": "boolean", "description": "Feishu event subscription. Omission on update preserves the setting." },
           "directoryCallback": {
             "type": "object",
@@ -7171,10 +7182,13 @@
         "required": ["address", "source", "mailboxVerified", "revision", "updatedBy", "updatedAt"],
         "properties": {
           "address": {"type": "string", "maxLength": 254,"description": "Empty when unset or cleared; otherwise a single ASCII mailbox."},
-          "source": {"type": "string", "enum": ["administrator"]},
+          "source": {"type": "string", "enum": ["administrator", "dingtalk", "feishu"]},
+          "providerId": { "$ref": "#/components/schemas/ResourceID" },
+          "sourceField": { "type": "string", "enum": ["email", "enterpriseEmail"] },
+          "syncStatus": { "type": "string", "enum": ["pending", "synced", "unavailable", "invalid"] },
           "mailboxVerified": {"type": "boolean"},
           "revision": {"type": "integer", "format": "int64", "minimum": 0},
-          "updatedBy": {"type": "string", "description": "Empty before first assignment; otherwise the authenticated Member ID or installation actor."},
+          "updatedBy": {"type": "string", "description": "Empty before first assignment; otherwise the editing actor or directory."},
           "updatedAt": {"type": ["string", "null"],"format": "date-time"}
         }
       },
@@ -7192,7 +7206,7 @@
           "address": {
             "type": "string",
             "maxLength": 254,
-            "description": "Single ASCII mailbox; empty clears. Case-insensitive uniqueness within the organization. See member-email.md for the accepted profile."
+            "description": "Single ASCII mailbox; empty clears. Multiple Members may share the same address. See member-email.md for the accepted profile."
           },
           "revision": {
             "type": "integer",

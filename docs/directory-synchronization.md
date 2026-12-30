@@ -65,13 +65,14 @@ implements both workflows.
 | Capability | Status for both providers |
 | --- | --- |
 | [Initial login username](management-api.md#initial-directory-usernames) | Implemented. An optional rule uses a job number or the local part of an email address at creation. |
-| [Display name and managed email](#primary-source-and-profile-fields) | **Accepted.** Map fields on the primary connection. [#508](https://github.com/zhizhun-tech/memberid/issues/508) covers names and [#325](https://github.com/zhizhun-tech/memberid/issues/325) covers email. |
+| [Managed email](member-email.md) | **Implemented.** Choose the directory email, enterprise mailbox or local management on the primary connection. |
+| [Display name](#primary-source-and-profile-fields) | **Accepted.** Map the name under [#508](https://github.com/zhizhun-tech/memberid/issues/508). |
 | [Employee ID, primary department, job title and hire date](management-api.md#member-work-profile) | Administrators maintain these fields locally today. **Accepted.** Sync mapped fields from the primary connection under [#941](https://github.com/zhizhun-tech/memberid/issues/941). |
 | Review sync problems and fill missing login usernames | Pending in [#521](https://github.com/zhizhun-tech/memberid/issues/521). |
 
 ## Primary source and profile fields
 
-**Accepted, pending implementation.** Each Member has one primary source
+**Implemented for email.** Each Member has one primary source
 for employment and profile data. It is the existing [employment authority](member-lifecycle.md),
 either MemberID or a verified external binding. Members in the same
 organization can use different primary sources. Other connections can

@@ -24,6 +24,7 @@ const usernameSources = {
   email: "邮箱",
   enterpriseEmail: "企业邮箱",
 }
+const emailSources = { none: "本地管理", email: "通讯录邮箱", enterpriseEmail: "企业邮箱" }
 const authorization: Record<string, string> = {
   verified: "已验证",
   active: "已授权",
@@ -183,11 +184,12 @@ function Settings({
 }: {
   item: Pick<
     Provider,
-    "autoCreateMembers" | "autoReactivateMembers" | "usernameSource" | "rejectMissingUsername"
+    "autoCreateMembers" | "autoReactivateMembers" | "usernameSource" | "rejectMissingUsername" | "profileMapping"
   >
 }) {
   return (
     <>
+      <p>成员邮箱　{emailSources[item.profileMapping?.email ?? "none"]}</p>
       <p>
         初始用户名　{usernameSources[item.usernameSource]}{" "}
         {item.rejectMissingUsername && " · 缺失时拒绝创建"}
@@ -254,6 +256,9 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
   const callbackKey = kind === "feishu" ? "Encrypt Key" : "AES Key"
   const replaceCallback = !!callbackToken || !!encryptionKey
   const [enabled, enable] = useState(item?.enabled ?? true)
+  const [email, setEmail] = useState<keyof typeof emailSources>(item?.profileMapping?.email ?? "none")
+  const profileMapping = { revision: item?.profileMapping?.revision ?? 0, email }
+  const changedMapping = email !== (item?.profileMapping?.email ?? "none")
   const [usernameSource, select] = useState<Provider["usernameSource"]>(
     item?.usernameSource ?? "none"
   )
@@ -287,7 +292,10 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
           <p>
             {body.clientId} · {body.tenantId}
           </p>
-          <Settings item={body} />
+          <Settings item={{ ...body, profileMapping }} />
+          {changedMapping && email !== "none" && (
+            <Alert type="warning" title="同步可能覆盖以此身份源为在职管理来源的成员邮箱。" />
+          )}
           {replaceCallback && <Alert type="warning" title="保存后仅新回调凭据有效。请同步更新企业应用的事件订阅配置。" />}
           {item && secret && <Alert type="warning" title="将替换已保存的应用密钥。" />}
           {item?.enabled && !enabled && (
@@ -304,6 +312,7 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
                 ...body,
                 expectedRevision: item.revision,
                 clientSecret: secret || undefined,
+                profileMapping: changedMapping ? profileMapping : undefined,
                 directoryEventsEnabled: kind === "feishu" && events !== !!item.directoryEventsEnabled ? events : undefined,
                 directoryCallback: replaceCallback ? {
                   expectedRevision: item.callbackRevision ?? 0,
@@ -386,6 +395,16 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
       </Checkbox>
       {!system && (
         <>
+          {item && (
+            <label className="people-label">
+              成员邮箱
+              <Select
+                value={email}
+                onChange={setEmail}
+                options={Object.entries(emailSources).map(([value, label]) => ({ value, label }))}
+              />
+            </label>
+          )}
           <label className="people-label">
             初始用户名
             <Select

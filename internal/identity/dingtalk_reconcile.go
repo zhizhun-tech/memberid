@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
+	"github.com/zhizhun-tech/memberid/internal/directory"
 )
 
 var ErrSynchronizationIncomplete = errors.New("DingTalk directory synchronization incomplete")
@@ -182,7 +183,11 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 	if !scan.includeDeparted && !snapshot.pending && (snapshot.departed || scan.stream && !scan.gap) {
 		return false, ErrConflict
 	}
-	member, departed, err := directory.applications.lookupEmployee(ctx, directory.provider, app, snapshot)
+	fields := selectedFields(ctx, directory.applications.store.pool, app.ProviderID)
+	if !snapshot.authoritative {
+		fields = nil
+	}
+	member, departed, err := directory.applications.lookupEmployee(ctx, directory.provider, app, snapshot, fields)
 	if err != nil {
 		return false, err
 	}
@@ -190,15 +195,15 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 	if !departed && member.UserID != snapshot.employeeID {
 		return false, ErrConflict
 	}
-	return departed, directory.persistObservation(ctx, app, memberID, snapshot, member, departed)
+	return departed, directory.persistObservation(ctx, app, memberID, snapshot, member, departed, fields)
 }
 
-func (apps *DingTalkApplications) lookupEmployee(ctx context.Context, provider DingTalkDirectoryProvider, app DingTalkCredentials, snapshot directorySnapshot) (dingtalk.Member, bool, error) {
+func (apps *DingTalkApplications) lookupEmployee(ctx context.Context, provider DingTalkDirectoryProvider, app DingTalkCredentials, snapshot directorySnapshot, fields *directory.Fields) (dingtalk.Member, bool, error) {
 	if snapshot.applicationRevision != app.Revision || snapshot.authorizationRevision != app.AuthorizationRevision || snapshot.providerID != app.ProviderID || snapshot.factorProviderID != app.ProviderID || snapshot.bindingID == "" || snapshot.factorStatus != "active" || snapshot.unionID == "" || snapshot.employeeID == "" {
 		return dingtalk.Member{}, false, ErrConflict
 	}
 	check, cancel := context.WithTimeout(ctx, 15*time.Second)
-	member, err := provider.VerifyMember(check, app.CorpID, app.ClientID, app.Secret, snapshot.unionID, nil)
+	member, err := provider.VerifyMember(check, app.CorpID, app.ClientID, app.Secret, snapshot.unionID, fields)
 	cancel()
 	if errors.Is(err, dingtalk.ErrAuthorizationDenied) {
 		if _, recordErr := apps.recordAuthorization(ctx, app.DingTalkApplication, snapshot.organizationRevision, "revoked"); recordErr != nil {
@@ -219,7 +224,7 @@ func (apps *DingTalkApplications) lookupEmployee(ctx context.Context, provider D
 	return member, departed, nil
 }
 
-func (directory *DingTalkDirectory) persistObservation(ctx context.Context, app DingTalkCredentials, memberID string, snapshot directorySnapshot, member dingtalk.Member, departed bool) error {
+func (directory *DingTalkDirectory) persistObservation(ctx context.Context, app DingTalkCredentials, memberID string, snapshot directorySnapshot, member dingtalk.Member, departed bool, fields *directory.Fields) error {
 	observedAt := directory.now()
 	return pgx.BeginFunc(ctx, directory.applications.store.pool, func(tx pgx.Tx) error {
 		if departed {
@@ -273,7 +278,10 @@ func (directory *DingTalkDirectory) persistObservation(ctx context.Context, app 
 		if departed {
 			return invalidateDingTalkVerifications(ctx, tx, app.ProviderID, []string{snapshot.employeeID})
 		}
-		return recordDingTalkPresence(ctx, tx, memberID, app.ProviderID, snapshot.employeeID, member, observedAt)
+		if err := recordDingTalkPresence(ctx, tx, memberID, app.ProviderID, snapshot.employeeID, member, observedAt); err != nil {
+			return err
+		}
+		return applyDirectoryProfile(ctx, tx, snapshot.bindingID, fields)
 	})
 }
 

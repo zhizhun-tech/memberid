@@ -511,6 +511,8 @@ function Profile({
   const [editing, edit] = useState(false)
   const [name, setName] = useState(record.displayName)
   const [address, setAddress] = useState(data.email.address)
+  const managedEmail = data.email.source !== "administrator"
+  const emailStatus = { pending: "待同步", synced: "已同步", unavailable: "字段不可读", invalid: "邮箱格式无效" }
   const [username, setUsername] = useState(data.loginUsername ?? "")
   const { review, feedback } = useReview(workspace)
   const manual = record.blockSources.includes("manual")
@@ -628,6 +630,15 @@ function Profile({
               },
               { key: "email", label: "邮箱", children: data.email.address || "未设置" },
               {
+                key: "emailSource",
+                label: "邮箱来源",
+                children: managedEmail
+                  ? [data.email.source === "feishu" ? "飞书" : "钉钉",
+                     data.email.sourceField === "enterpriseEmail" ? "企业邮箱" : "通讯录邮箱",
+                     data.email.syncStatus && emailStatus[data.email.syncStatus]].filter(Boolean).join(" · ")
+                  : "本地管理",
+              },
+              {
                 key: "password",
                 label: "登录密码",
                 children: data.passwordUsername ? "已设置" : "未设置",
@@ -697,6 +708,7 @@ function Profile({
                 <Form.Item label="邮箱" htmlFor="edit-member-email">
                   <Input
                     id="edit-member-email"
+                    disabled={managedEmail}
                     type="email"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
@@ -705,7 +717,7 @@ function Profile({
                 </Form.Item>
                 <div className="people-tools">
                   <Button
-                    disabled={address.trim() === data.email.address}
+                    disabled={managedEmail || address.trim() === data.email.address}
                     onClick={() =>
                       review({
                         title: address.trim() ? "保存邮箱" : "清除邮箱",

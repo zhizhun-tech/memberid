@@ -18,6 +18,7 @@ var ErrProviderUnavailable = errors.New("provider verification unavailable")
 var ErrProviderConfiguration = errors.New("provider credentials could not be opened")
 
 type DingTalkApplication struct {
+	profileMapping          *ProfileMapping
 	UsernameSource          string    `json:"usernameSource"`
 	RejectMissingUsername   bool      `json:"rejectMissingUsername"`
 	AuthorizationStatus     string    `json:"authorizationStatus"`
@@ -317,8 +318,9 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 			}
 			if !changed && (!checked || locked.AuthorizationStatus == "active") {
 				result = locked
-				if callback == nil {
-					return nil
+				if callback == nil && input.ProfileMapping == nil {
+					current.profileMapping, result.profileMapping, err = configureMapping(ctx, tx, result.ProviderID, nil)
+					return err
 				}
 			} else {
 				result, _, err = readApplication(tx.QueryRow(ctx, `UPDATE dingtalk_applications
@@ -343,6 +345,10 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
  (organization_id,provider_id,corp_id,client_id,revision,secret_ciphertext,display_name,enabled,auto_create_members,auto_reactivate_members,username_source,reject_missing_username)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING `+applicationColumns, keyOf[Organization](organizationID), allocated, input.TenantID, input.ClientID, candidate.Revision, encrypted, candidate.DisplayName, candidate.Enabled, candidate.AutoCreateMembers, candidate.AutoReactivateMembers, candidate.UsernameSource, candidate.RejectMissingUsername))
 		}
+		if err != nil {
+			return err
+		}
+		current.profileMapping, result.profileMapping, err = configureMapping(ctx, tx, result.ProviderID, input.ProfileMapping)
 		if err != nil {
 			return err
 		}

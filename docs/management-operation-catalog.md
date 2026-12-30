@@ -66,7 +66,7 @@ operation requires extending that matrix and this catalog as well as the code.
 | --- | --- |
 | O5-O6: organization updates | Shared scope/action checks at the existing transactional authorization point, including explicitly submitted unchanged status fields. Management requests use named authority. Local commands use protected operator access. |
 | O4, M4-M6, A2-A3: organization/Member creation, Member changes and administrator assignments | Shared checks for collection create, field-specific update/status.update, and assignment create/delete. Management API and local Operator Member writes and new update receipts use the same operation mappings with the initiating principal. |
-| M10: managed email writes | Transactional `update` authority on `M/email`, expected revision, organization-local uniqueness and atomic audit. API writes check the same target permission. |
+| M10: managed email writes | Transactional `update` authority on `M/email`, local field ownership, expected revision and atomic audit. API writes check the same target permission. |
 | M7-M9: Member password and username writes | Admin Portal administrator admission with separate transactional permissions for the login username and password. |
 | O1-O3, M1-M3, A1, B1 (Admin Portal), E1-E2: management reads | Shared service checks before querying any response contents. Composite Member responses require all listed pairs; navigation and event defaults select only a view permitted by current authority. |
 | P1-P4 and I2: provider management | Shared directory and typed create/update/status checks. The authoritative save check follows upstream verification; versioned requests check the named caller’s provider permissions. |
@@ -130,7 +130,7 @@ comes from stored relationships, not caller-supplied path strings.
 | `M/loginName` | One Member’s organization-local login username, including a name awaiting its first password. |
 | `M/samlNameIds/{serviceProviderId}` | One enrolled application and one local Member. Signed-in administrators require `get` to inspect and `create` to preallocate. |
 | `M/password` | One Member's local password credential. |
-| `M/email` | One Member's administrator-managed email and provenance; supported actions are `get` and `update`. |
+| `M/email` | One Member's managed email and provenance; supported actions are `get` and `update`. |
 | `M/bindings`, `M/bindings/{bindingId}` | Explicit Member bindings; no authority over the shared factor or its other bindings. |
 | `M/directory-bindings`, `M/directory-bindings/{bindingId}` | Verified directory selections and scoped DingTalk or Feishu revocation. |
 | `O/roleAssignments` | Administrator assignment collection for listing and granting access. |
@@ -222,7 +222,7 @@ and `M`. Source and test references are indexed by row ID below.
 | M7 | `POST /api/v1/M/password` with `username` | `M/password` | `create` | Platform | Admin Portal write; unique username within the organization and one password credential per Member. |
 | M8 | `POST /api/v1/M/password/reset` with an empty JSON object | `M/password` | `update` | Platform | Admin Portal write; retain the username and revoke the Member's grants and password-authenticated SSO sessions. |
 | M9 | `PUT /api/v1/M/login-name` with `expectedUsername` and `username` | `M/loginName` | `create` when expected is empty, otherwise `update` | Platform; own organization admin | First assignment works without a password. Rename checks the expected name and releases it immediately. |
-| M10 | `PUT /api/v1/M/email`; `GET`/`PUT /api/v1/M/email`; `memberid-operator member email inspect/set` | `M/email` | `get` on read; `update` on write | Admin Portal and API: Platform or own organization admin; CLI: operator | Admin Portal write or installation checkpoint; expected revision, address uniqueness within the organization and atomic audit. Self-service is denied. |
+| M10 | `PUT /api/v1/M/email`; `GET`/`PUT /api/v1/M/email`; `memberid-operator member email inspect/set` | `M/email` | `get` on read; `update` on write | Admin Portal and API: Platform or own organization admin; CLI: operator | Admin Portal write or installation checkpoint; local field ownership, expected revision and atomic audit. Self-service is denied. |
 
 Both password operations return the username and generated password in a
 non-cacheable response after commit. Member detail and operation history do

@@ -13,7 +13,7 @@ import (
 
 type FeishuProvider interface {
 	CheckAuthorization(context.Context, string, string) error
-	Membership(context.Context, string, string, string, *directory.Username) (bool, error)
+	Membership(context.Context, string, string, string, *directory.Fields) (bool, error)
 	Login(context.Context, string, string, string, string, string) (feishu.Profile, error)
 }
 
@@ -178,6 +178,10 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 				return err
 			}
 		}
+		current.ProfileMapping, result.ProfileMapping, err = configureMapping(ctx, tx, result.ID, input.ProfileMapping)
+		if err != nil {
+			return err
+		}
 		return finishProviderManagement(ctx, tx, principal, organizationID, current.Provider, result.Provider, credentialsUpdated)
 	})
 	return result.Provider, err
@@ -211,7 +215,7 @@ type FeishuProof struct {
 	applications         *FeishuApplications
 	login                FeishuLoginContext
 	profile              feishu.Profile
-	username             string
+	fields               directory.Fields
 	authenticatedAt      time.Time
 	membership           *feishuMembershipEligibility
 	membershipVerifiedAt time.Time
@@ -262,9 +266,9 @@ func (apps *FeishuApplications) Verify(ctx context.Context, login FeishuLoginCon
 	err = apps.store.pool.QueryRow(ctx, `SELECT b.id::text FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id
  WHERE b.organization_id=$1 AND f.released_order IS NULL AND f.type='feishu' AND f.provider_id=$2 AND f.subject=$3`, ParseKey[Organization](login.OrganizationID), login.ProviderID, profile.OpenID).Scan(&bindingID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		field := directory.Username{Source: app.UsernameSource}
+		field := directoryFields(ctx, apps.store.pool, app.ID, app.UsernameSource)
 		departed, err := apps.provider.Membership(timeout, app.ClientID, secret, profile.OpenID, &field)
-		proof.username = field.Value
+		proof.fields = field
 		if err != nil {
 			return FeishuProof{}, ErrProviderUnavailable
 		}
@@ -468,7 +472,7 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 				return MemberAdmission{}, err
 			}
 			id = createdMember.ID
-			if assigned, err = app.Provider.assignInitialUsername(ctx, tx, org.ID, id, proof.username); err != nil {
+			if assigned, err = app.Provider.assignInitialUsername(ctx, tx, org.ID, id, proof.fields.Value); err != nil {
 				return MemberAdmission{}, err
 			}
 		}
@@ -480,6 +484,9 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 			return MemberAdmission{}, err
 		}
 		if err = recordEmployment(ctx, tx, binding.ID, proof.membershipVerifiedAt, false, source == nil); err != nil {
+			return MemberAdmission{}, err
+		}
+		if err = applyDirectoryProfile(ctx, tx, binding.ID, &proof.fields); err != nil {
 			return MemberAdmission{}, err
 		}
 	} else {

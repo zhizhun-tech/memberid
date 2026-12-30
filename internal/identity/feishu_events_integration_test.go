@@ -55,6 +55,11 @@ func TestFeishuEventCutover(t *testing.T) {
 	m, f := administratorMember(t, store, org.ID, 90)
 	actor := administratorActor(t, store, m, f).Principal()
 	service := NewManagementService(store, nil, apps, time.Hour)
+	issuer := directoryIdentityStore(t, store)
+	apps, err = NewFeishuApplications(issuer, key, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
 	keys := DirectoryCallbackInput{ExpectedRevision: new(int64(0)), Token: rand.Text(), EncryptionKey: rand.Text()}
 	save := func(enabled bool, secret *DirectoryCallbackInput, want error) {
 		t.Helper()
@@ -137,7 +142,7 @@ func TestFeishuEventCutover(t *testing.T) {
 	accept(apps, h, b, true)
 	t.Log("HTTPS callback processing", time.Since(start))
 	check(1, 1, 1)
-	replica, err := NewFeishuApplications(store, key, provider)
+	replica, err := NewFeishuApplications(issuer, key, provider)
 	if err != nil {
 		t.Fatal(err)
 	}

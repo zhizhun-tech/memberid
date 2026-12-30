@@ -48,6 +48,11 @@ definitions and ACLs. The services check the schema version, reject owner
 or mixed credentials and check key role differences at startup. These checks
 cannot audit all PostgreSQL privileges or role memberships.
 
+Reapply the grants after the schema 62 upgrade and before starting either
+service. Management configures directory mappings. Both services record
+profile checks and write mapped email during employment checks. Only
+Identity receives and deduplicates DingTalk and Feishu events.
+
 Before enabling [self-service password changes](account-linking.md#change-your-password),
 reapply the matching grant script. Identity needs column updates on
 `password_credentials` for `salt`, `digest` and `iterations`. These replace its

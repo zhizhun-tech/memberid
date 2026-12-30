@@ -127,7 +127,7 @@ func (c *Client) SearchEmployees(ctx context.Context, id, secret, q, page string
 	for _, raw := range data.Records {
 		var r employeeRecord
 		var e Employee
-		var field = directory.Username{Source: "jobNumber"}
+		var field = directory.Fields{Source: "jobNumber"}
 		field.Select(&r.Work.Job, nil, nil)
 		if json.Unmarshal(raw, &r) != nil || !identifier.MatchString(r.Base.ID) {
 			continue
@@ -177,18 +177,22 @@ func (c *Client) SearchEmployees(ctx context.Context, id, secret, q, page string
 	return results, data.Page.Next, nil
 }
 
-func (c *Client) Employee(ctx context.Context, id, secret, openID string, username *directory.Username) (Employee, error) {
+func (c *Client) Employee(ctx context.Context, id, secret, openID string, username *directory.Fields) (Employee, error) {
 	var e Employee
 	if !identifier.MatchString(openID) {
 		return e, ErrMembershipUnknown
 	}
 	fields := []string{"base_info.employee_id", "base_info.active_status", "base_info.is_resigned", "work_info.staff_status"}
-	var selected string
+	var selected, mail string
 	if username != nil {
 		fields = append(fields, "base_info.name")
 		selected = map[string]string{"jobNumber": "work_info.job_number", "email": "base_info.email", "enterpriseEmail": "base_info.enterprise_email"}[username.Source]
 		if selected != "" {
 			fields = append(fields, selected)
+		}
+		mail = map[string]string{"email": "base_info.email", "enterpriseEmail": "base_info.enterprise_email"}[username.EmailSource]
+		if mail != "" && mail != selected {
+			fields = append(fields, mail)
 		}
 	}
 	response, err := c.employees(ctx, id, secret, "mget", map[string]any{"employee_ids": []string{openID}, "required_fields": fields})
@@ -219,8 +223,13 @@ func (c *Client) Employee(ctx context.Context, id, secret, openID string, userna
 		if a.Fields["work_info.staff_status"] == 2000 {
 			return e, &DirectoryError{"identityStatus", ErrUnavailable}
 		}
-		if a.Fields[selected] != 0 {
-			username = nil
+		if username != nil {
+			if a.Fields[selected] != 0 {
+				username.Source = ""
+			}
+			if a.Fields[mail] != 0 {
+				username.EmailSource = ""
+			}
 		}
 	}
 	var r employeeRecord

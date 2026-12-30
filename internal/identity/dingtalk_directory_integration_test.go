@@ -14,7 +14,7 @@ import (
 
 type directoryDingTalkFunc func(context.Context, string, string, string, string) (dingtalk.Member, error)
 
-func (fn directoryDingTalkFunc) VerifyMember(ctx context.Context, corp, client, secret, union string, _ *directory.Username) (dingtalk.Member, error) {
+func (fn directoryDingTalkFunc) VerifyMember(ctx context.Context, corp, client, secret, union string, _ *directory.Fields) (dingtalk.Member, error) {
 	return fn(ctx, corp, client, secret, union)
 }
 

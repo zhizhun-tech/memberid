@@ -128,7 +128,7 @@ func (client *Client) Login(ctx context.Context, clientID, secret, callback, cod
 // Membership returns only explicit employee status for an application-scoped
 // open ID. A self-built application's credential is restricted to its own tenant.
 // Missing users, visibility errors and incomplete status are never departure proof.
-func (client *Client) Membership(ctx context.Context, clientID, secret, openID string, username *directory.Username) (bool, error) {
+func (client *Client) Membership(ctx context.Context, clientID, secret, openID string, username *directory.Fields) (bool, error) {
 	if !identifier.MatchString(openID) {
 		return false, ErrMembershipUnknown
 	}

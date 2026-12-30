@@ -188,7 +188,7 @@ func TestDirectoryStreamTargetsAndConcurrentDeparture(t *testing.T) {
 
 type throttledFeishu struct{ sampleDirectory }
 
-func (p *throttledFeishu) Membership(_ context.Context, client, _, _ string, _ *directory.Username) (bool, error) {
+func (p *throttledFeishu) Membership(_ context.Context, client, _, _ string, _ *directory.Fields) (bool, error) {
 	if client == "cli_held" {
 		p.lookups.Add(1)
 		return false, feishu.ErrRateLimited

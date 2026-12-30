@@ -23,6 +23,13 @@ GRANT SELECT ON memberid_schema, installation_identities, organization_login_slu
 GRANT SELECT, INSERT, UPDATE (retired) ON resource_ids TO :"identity_role", :"management_role";
 GRANT INSERT ON management_events TO :"identity_role", :"management_role";
 
+-- Management chooses mappings. Both services can apply a verified directory read.
+GRANT SELECT ON directory_profile_mappings TO :"identity_role", :"management_role";
+GRANT INSERT, UPDATE, DELETE ON directory_profile_mappings TO :"management_role";
+GRANT SELECT, INSERT, UPDATE ON directory_profile_checks TO :"identity_role", :"management_role";
+GRANT DELETE ON directory_profile_checks TO :"management_role";
+GRANT INSERT, UPDATE (address, revision, updated_by, updated_at) ON member_emails TO :"identity_role";
+
 -- Both services record employment evidence. Only management edits assignments.
 GRANT SELECT, INSERT, UPDATE ON members, authentication_factors, member_auth_factor_bindings,
     feishu_memberships, dingtalk_identities, dingtalk_provisioning_guards TO :"identity_role", :"management_role";
@@ -49,7 +56,7 @@ GRANT SELECT, INSERT, DELETE ON oidc_access_tokens, management_application_token
     authentication_events TO :"identity_role";
 REVOKE UPDATE ON oidc_refresh_tokens FROM :"identity_role";
 GRANT SELECT, INSERT, DELETE ON oidc_refresh_tokens TO :"identity_role";
-GRANT SELECT, INSERT ON oidc_grant_api_resources, dingtalk_events TO :"identity_role";
+GRANT SELECT, INSERT ON oidc_grant_api_resources, dingtalk_events, feishu_events TO :"identity_role";
 GRANT SELECT, INSERT, UPDATE (value) ON saml_name_ids TO :"identity_role", :"management_role";
 GRANT SELECT, DELETE ON system_dingtalk_admissions TO :"identity_role";
 -- Identity verifies current passwords and replaces existing hashes on self-service changes.

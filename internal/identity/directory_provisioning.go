@@ -10,7 +10,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
-	"github.com/zhizhun-tech/memberid/internal/directory"
 )
 
 type directoryProvider interface {
@@ -341,7 +340,7 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 	}
 	timeout, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	field := directory.Username{Source: app.UsernameSource}
+	field := directoryFields(ctx, s.store.pool, app.ProviderID, app.UsernameSource)
 	employee, err := provider.VerifyMember(timeout, app.CorpID, app.ClientID, app.Secret, check.Union, &field)
 	if err != nil {
 		return DirectoryProvisioningResult{}, s.directoryFailure(ctx, app.DingTalkApplication, err)
@@ -391,7 +390,7 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 			}
 			return err
 		}
-		result, err := s.dingTalk.resolveEmployee(ctx, tx, app.DingTalkApplication, employee, field.Value, time.Now().UTC(), check.Order, nil, &check)
+		result, err := s.dingTalk.resolveEmployee(ctx, tx, app.DingTalkApplication, employee, field, time.Now().UTC(), check.Order, nil, &check)
 		if err != nil {
 			return err
 		}

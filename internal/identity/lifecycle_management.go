@@ -194,6 +194,9 @@ func (s *ManagementService) ChangeLifecycle(ctx context.Context, p Principal, or
 			if input.Authority != "local" {
 				binding = OptionalKey[Binding](input.Authority)
 				kind = "external"
+				if _, err := tx.Exec(ctx, "DELETE FROM directory_profile_checks WHERE binding_id=$1", binding); err != nil {
+					return err
+				}
 			}
 			_, err = tx.Exec(ctx, `UPDATE members SET authority_kind=$2,authority_binding_id=$3,
  eligibility_revision=eligibility_revision+1,updated_at=clock_timestamp() WHERE id=$1`, member, kind, binding)

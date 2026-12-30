@@ -621,7 +621,7 @@ func TestLifecycleAuthorityAndExpiry(t *testing.T) {
 	if _, err = api.ChangeLifecycle(ctx, p, org, m.ID, move, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := dir.persistObservation(ctx, creds, m.ID, snap, dingtalk.Member{}, true); !errors.Is(err, ErrConflict) {
+	if err := dir.persistObservation(ctx, creds, m.ID, snap, dingtalk.Member{}, true, nil); !errors.Is(err, ErrConflict) {
 		t.Fatal("delayed evidence committed", err)
 	}
 	if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, "secondary", "user_leave_org", time.Now().UnixMilli())); err != nil {

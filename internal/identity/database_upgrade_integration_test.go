@@ -226,7 +226,12 @@ func TestSchema61BrowserInventoryUpgrade(t *testing.T) {
  VALUES(gen_random_uuid(),'Existing',true,false,1,'{"subjectKind":"member","redirect_uris":["https://client.example.test/cb"]}',system_organization_id(),system_organization_id())`); err != nil {
 		t.Fatal(err)
 	}
+	if tag, err := db.Exec(ctx, `INSERT INTO member_emails(member_id,organization_id,address,revision,updated_by)
+ SELECT id,organization_id,'existing@example.test',3,'installation-operator' FROM members LIMIT 1`); err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("seed email", err)
+	}
 	const evidence = `SELECT jsonb_build_array(
+		(SELECT jsonb_agg(to_jsonb(e) ORDER BY e.member_id) FROM member_emails e),
 		(SELECT jsonb_agg(to_jsonb(s)-'browser_signed_out_members' ORDER BY s.id) FROM authentication_sessions s),
 		(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM authentication_requests r),
 		(SELECT jsonb_agg(to_jsonb(g) ORDER BY g.id) FROM oidc_grants g)
@@ -254,7 +259,7 @@ func TestSchema61BrowserInventoryUpgrade(t *testing.T) {
 		t.Fatal("upgrade inferred continuing delegation", err)
 	}
 	if err := db.QueryRow(ctx, evidence).Scan(&after); err != nil || before != after {
-		t.Fatal("upgrade changed sessions, pending sign-ins or grants", err)
+		t.Fatal("upgrade changed email, sessions, pending sign-ins or grants", err)
 	}
 }
 

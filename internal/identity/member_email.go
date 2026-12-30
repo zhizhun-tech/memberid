@@ -2,7 +2,6 @@ package identity
 
 import (
 	"context"
-	"errors"
 	"net/mail"
 	"strings"
 	"time"
@@ -10,11 +9,11 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var ErrMemberEmailTaken = errors.New("member email already assigned in organization")
-
-// MemberEmail is an administrator assertion, never evidence of mailbox control
-// or an authentication/binding identifier. Clearing preserves its revision.
+// MemberEmail describes a directory attribute. Its value grants no authority.
 type MemberEmail struct {
+	ProviderID      string     `json:"providerId,omitempty"`
+	SourceField     string     `json:"sourceField,omitempty"`
+	SyncStatus      string     `json:"syncStatus,omitempty"`
 	Address         string     `json:"address"`
 	Source          string     `json:"source"`
 	MailboxVerified bool       `json:"mailboxVerified"`
@@ -29,8 +28,7 @@ type MemberEmailInput struct {
 }
 
 // Accept a single ASCII mailbox with an unquoted local part and DNS domain.
-// Preserve the local part; the unique index conservatively compares it without
-// case. Internationalized domains must be supplied as ASCII A-labels.
+// Preserve local-part case and accept internationalized domains as A-labels.
 func normalizeMemberEmail(value string) (string, error) {
 	if value == "" {
 		return "", nil
@@ -61,10 +59,16 @@ func normalizeMemberEmail(value string) (string, error) {
 
 func readMemberEmail(ctx context.Context, db queryer, organizationID, memberID string) (MemberEmail, error) {
 	result := MemberEmail{Source: "administrator"}
-	err := db.QueryRow(ctx, `SELECT COALESCE(e.address,''),COALESCE(e.revision,0),COALESCE(e.updated_by,''),e.updated_at
+	err := db.QueryRow(ctx, `SELECT COALESCE(e.address,''),COALESCE(e.revision,0),COALESCE(e.updated_by,''),e.updated_at,
+ CASE WHEN p.provider_id IS NULL THEN 'administrator' ELSE b.factor_type END,
+ coalesce(p.provider_id::text,''),coalesce(p.email_source,''),
+ CASE WHEN p.provider_id IS NULL THEN '' ELSE coalesce(c.status,'pending') END
  FROM members m LEFT JOIN member_emails e ON e.member_id=m.id AND e.organization_id=m.organization_id
+ LEFT JOIN member_auth_factor_bindings b ON b.id=m.authority_binding_id AND b.member_id=m.id AND b.status='active'
+ LEFT JOIN directory_profile_mappings p ON p.provider_id=b.provider_id AND p.email_source<>'none'
+ LEFT JOIN directory_profile_checks c ON c.binding_id=b.id AND c.field='email' AND c.mapping_revision=p.revision
  WHERE m.organization_id=$1 AND m.id=$2`, keyOf[Organization](organizationID), keyOf[Member](memberID)).
-		Scan(&result.Address, &result.Revision, &result.UpdatedBy, &result.UpdatedAt)
+		Scan(&result.Address, &result.Revision, &result.UpdatedBy, &result.UpdatedAt, &result.Source, &result.ProviderID, &result.SourceField, &result.SyncStatus)
 	return result, storageError(err)
 }
 
@@ -113,7 +117,7 @@ func (store *Store) putMemberEmail(ctx context.Context, principal Principal, org
 		if err != nil {
 			return err
 		}
-		if previous.Revision != input.Revision {
+		if previous.Source != "administrator" || previous.Revision != input.Revision {
 			return ErrConflict
 		}
 		if previous.Address == address {
@@ -124,16 +128,7 @@ func (store *Store) putMemberEmail(ctx context.Context, principal Principal, org
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO member_emails(member_id,organization_id,address,revision,updated_by)
- VALUES($1,$2,$3,1,$4) ON CONFLICT(member_id) DO UPDATE SET address=EXCLUDED.address,
- revision=member_emails.revision+1,updated_by=EXCLUDED.updated_by,updated_at=clock_timestamp()`, keyOf[Member](memberID), keyOf[Organization](organizationID), address, actor)
-		if err != nil {
-			if errors.Is(storageError(err), ErrConflict) {
-				return ErrMemberEmailTaken
-			}
-			return err
-		}
-		result, err = readMemberEmail(ctx, tx, organizationID, memberID)
+		result, err = writeMemberEmail(ctx, tx, organizationID, memberID, address, actor)
 		if err != nil {
 			return err
 		}
@@ -143,6 +138,16 @@ func (store *Store) putMemberEmail(ctx context.Context, principal Principal, org
 		return MemberEmail{}, err
 	}
 	return result, nil
+}
+
+func writeMemberEmail(ctx context.Context, tx pgx.Tx, organizationID, memberID, address, actor string) (MemberEmail, error) {
+	_, err := tx.Exec(ctx, `INSERT INTO member_emails(member_id,organization_id,address,revision,updated_by)
+ VALUES($1,$2,$3,1,$4) ON CONFLICT(member_id) DO UPDATE SET address=EXCLUDED.address,
+ revision=member_emails.revision+1,updated_by=EXCLUDED.updated_by,updated_at=clock_timestamp()`, keyOf[Member](memberID), keyOf[Organization](organizationID), address, actor)
+	if err != nil {
+		return MemberEmail{}, err
+	}
+	return readMemberEmail(ctx, tx, organizationID, memberID)
 }
 
 // SAMLMemberEmail must follow LockSAMLMemberEvidence in the issuance transaction.
