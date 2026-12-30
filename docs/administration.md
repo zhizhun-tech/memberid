@@ -217,7 +217,7 @@ memberid-operator member bind-factor --organization SYSTEM_ORGANIZATION_ID --mem
 memberid-operator dingtalk allow-system-member --member MEMBER_ID --union-id PROVIDER_UNION_ID
 ```
 
-This approval lasts 24 hours and is consumed atomically by successful fresh DingTalk verification of that exact identity. It creates neither authentication evidence nor an administrator assignment. The person then selects `system` in an OIDC DingTalk login and completes verification. Unapproved corporation employees cannot automatically create system Members. Approval cannot replace or restore an existing or revoked DingTalk binding. Repeating preparation replaces only that Member's pending approval; cancel it with `memberid-operator dingtalk cancel-system-member --member MEMBER_ID`.
+This approval lasts 24 hours and is consumed atomically by successful fresh DingTalk verification of that exact identity. It creates neither authentication evidence nor an administrator assignment. The person then selects `system` in an OIDC DingTalk login and completes verification. Unapproved corporation employees cannot automatically create system Members. Approval cannot replace an active binding or restore a revoked one. After release, a new approval and fresh verification can create a separate binding. Repeating preparation replaces only that Member's pending approval; cancel it with `memberid-operator dingtalk cancel-system-member --member MEMBER_ID`.
 
 After a verified, eligible binding exists, explicitly assign administrator access:
 

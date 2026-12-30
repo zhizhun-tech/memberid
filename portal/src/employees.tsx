@@ -26,12 +26,14 @@ const fei = `${organization}/feishu-directory` as const
 const labels = { dingtalk: "钉钉", feishu: "飞书" }
 type Filter = "all" | Source["type"]
 type Target = Scope & { source: Source }
+type Bind = (source: Source, person: Candidate) => void
 
 export default function Employees({
   workspace,
   organizationId,
   back,
-}: Scope & { back: () => void }) {
+  bind,
+}: Scope & { back: () => void; bind?: Bind }) {
   const [filter, setFilter] = useState<Filter>("all")
   const [selected, choose] = useState<string>()
   const { data, status } = useRead<People["DirectorySourceList"]>(
@@ -49,8 +51,8 @@ export default function Employees({
   return (
     <div className="people-section">
       <div className="people-title">
-        <h2>从通讯录添加</h2>
-        <Button onClick={back}>返回成员列表</Button>
+        <h2>{bind ? "从通讯录绑定" : "从通讯录添加"}</h2>
+        <Button onClick={back}>{bind ? "返回凭据绑定" : "返回成员列表"}</Button>
       </div>
       <div className="people-tools people-section">
         <label className="people-label">
@@ -86,7 +88,16 @@ export default function Employees({
       </div>
       {status}
       {data && !sources.length && <Empty description="暂无可用身份源" />}
-      {source && (
+      {source && bind && (
+        <Search
+          key={source.id}
+          source={source}
+          organizationId={organizationId}
+          workspace={workspace}
+          bind={bind}
+        />
+      )}
+      {source && !bind && (
         <Import
           key={source.id}
           source={source}
@@ -288,9 +299,14 @@ function Search({
   workspace,
   organizationId,
   source,
-  rows,
+  rows = [],
   select,
-}: Target & { rows: Row[]; select: (person: Candidate, checked: boolean) => void }) {
+  bind,
+}: Target & {
+  rows?: Row[]
+  select?: (person: Candidate, checked: boolean) => void
+  bind?: Bind
+}) {
   const cursor = useCursor()
   const [draft, setDraft] = useState("")
   const [query, apply] = useState("")
@@ -345,7 +361,7 @@ function Search({
               }}
               title={person.employeeId}
               aria-label={`移除 ${person.displayName} ${person.employeeId}`}
-              onClick={() => select(person, false)}
+              onClick={() => select?.(person, false)}
             >
               {person.displayName || person.employeeId} ×
             </Button>
@@ -361,7 +377,11 @@ function Search({
             return (
               <div key={person.employeeId} className="people-row">
                 <Employee person={person} />
-                {row?.result ? (
+                {bind ? (
+                  <Button disabled={!source.canProvision} onClick={() => bind(source, person)}>
+                    绑定
+                  </Button>
+                ) : row?.result ? (
                   <Tag>已处理</Tag>
                 ) : (
                   source.canProvision && (
@@ -369,7 +389,7 @@ function Search({
                       aria-label={`选择 ${person.displayName} ${person.employeeId}`}
                       checked={!!row}
                       disabled={!row && chosen.length >= 50}
-                      onChange={(e) => select(person, e.target.checked)}
+                      onChange={(e) => select?.(person, e.target.checked)}
                     >
                       选择
                     </Checkbox>

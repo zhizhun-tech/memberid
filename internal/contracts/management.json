@@ -3372,6 +3372,33 @@
         }
       }
     },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/directory-bindings": {
+      "post": {
+        "operationId": "bindDirectoryEmployee",
+        "summary": "Verify a directory employee and bind to an existing Member",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DirectoryBindingInput"}}} },
+        "responses": {
+          "200": {
+            "description": "Verify a directory employee and bind to an existing Member",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/Binding"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/v1/organizations/{organizationId}/members/{memberId}/bindings": {
       "get": {
         "operationId": "listMemberBindings",
@@ -6883,6 +6910,16 @@
         "additionalProperties": false,
         "properties": { "displayName": {"type": "string", "minLength": 1, "maxLength": 128}, "manualBlocked": {"type": "boolean"} },
         "minProperties": 1
+      },
+      "DirectoryBindingInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerType", "providerId", "selection"],
+        "properties": {
+          "providerType": {"type": "string", "enum": ["dingtalk", "feishu"]},
+          "providerId": {"$ref": "#/components/schemas/ResourceID"},
+          "selection": {"type": "string", "minLength": 1, "maxLength": 4096}
+        }
       },
       "BindFactor": {
         "type": "object",

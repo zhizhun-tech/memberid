@@ -198,6 +198,7 @@ func (apps *FeishuApplications) LoginSource(ctx context.Context, organizationID,
 }
 
 type FeishuProof struct {
+	order                int64
 	applications         *FeishuApplications
 	login                FeishuLoginContext
 	profile              feishu.Profile
@@ -228,6 +229,10 @@ func (apps *FeishuApplications) Verify(ctx context.Context, login FeishuLoginCon
 	}
 	timeout, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	order, err := directoryObservation(ctx, apps.store.pool)
+	if err != nil {
+		return FeishuProof{}, err
+	}
 	profile, err := apps.provider.Login(timeout, app.ClientID, secret, callback, code, verifier)
 	if errors.Is(err, feishu.ErrAuthorizationDenied) {
 		// The browser's code does not attest to the expected tenant. Confirm
@@ -243,10 +248,10 @@ func (apps *FeishuApplications) Verify(ctx context.Context, login FeishuLoginCon
 	if profile.TenantKey != app.TenantID || !validText(profile.OpenID, 256) {
 		return FeishuProof{}, ErrIneligible
 	}
-	proof := FeishuProof{applications: apps, login: login, profile: profile, authenticatedAt: time.Now().UTC()}
+	proof := FeishuProof{order: order, applications: apps, login: login, profile: profile, authenticatedAt: time.Now().UTC()}
 	var bindingID string
 	err = apps.store.pool.QueryRow(ctx, `SELECT b.id::text FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id
- WHERE b.organization_id=$1 AND f.type='feishu' AND f.provider_id=$2 AND f.subject=$3`, ParseKey[Organization](login.OrganizationID), login.ProviderID, profile.OpenID).Scan(&bindingID)
+ WHERE b.organization_id=$1 AND f.released_order IS NULL AND f.type='feishu' AND f.provider_id=$2 AND f.subject=$3`, ParseKey[Organization](login.OrganizationID), login.ProviderID, profile.OpenID).Scan(&bindingID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		field := directory.Username{Source: app.UsernameSource}
 		departed, err := apps.provider.Membership(timeout, app.ClientID, secret, profile.OpenID, &field)
@@ -408,6 +413,9 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 	}
 	if org.Status != "enabled" || org.lifecycleRevision != login.OrganizationRevision || !app.Enabled || app.AuthorizationStatus != "active" || app.Revision != login.Revision || app.authorizationRevision != login.AuthorizationRevision {
 		return MemberAdmission{}, ErrIneligible
+	}
+	if err := checkDirectoryRelease(ctx, tx, app.ID, proof.profile.OpenID, proof.order); err != nil {
+		return MemberAdmission{}, err
 	}
 	if source != nil {
 		var id string

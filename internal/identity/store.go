@@ -179,7 +179,7 @@ func (store *Store) Factor(ctx context.Context, id FactorID) (Factor, error) {
 }
 
 // BindFactor is an explicit trusted operation, not proof of successful authentication.
-// Revoked relationships still occupy their slots and are never silently replaced.
+// A released directory factor is disabled and can never be bound again.
 func (store *Store) BindFactor(ctx context.Context, principal Principal, organizationID, memberID, factorID string) (Binding, error) {
 	if !principal.installation() {
 		return Binding{}, ErrForbidden
@@ -260,11 +260,23 @@ func (store *Store) revokeBinding(ctx context.Context, principal Principal, orga
 		if err := managementLock(ctx, tx); err != nil {
 			return err
 		}
+		// Serialize release with admission, directory writes and authority changes.
+		// Take the organization lock before the factor, binding or directory row.
+		if _, err := tx.Exec(ctx, `SELECT id FROM organizations WHERE id=$1
+ AND EXISTS (SELECT FROM authentication_factors WHERE id=$2 AND type IN ('dingtalk','feishu'))
+ FOR NO KEY UPDATE`, organizationID, factorID); err != nil {
+			return err
+		}
 		var bindingID, factorType, status string
 		if err := tx.QueryRow(ctx, "SELECT id::text,factor_type,status FROM member_auth_factor_bindings WHERE member_id=$1 AND organization_id=$2 AND authentication_factor_id=$3 FOR UPDATE", memberID, organizationID, factorID).Scan(&bindingID, &factorType, &status); err != nil {
 			return storageError(err)
 		}
-		if err := authorizeAll(ctx, tx, principal, bindingResource.require(actionDelete, organizationID.String(), memberID.String(), bindingID)); err != nil {
+		resource := bindingResource
+		external := factorType == "dingtalk" || factorType == "feishu"
+		if external {
+			resource = directoryBindingResource
+		}
+		if err := authorizeAll(ctx, tx, principal, resource.require(actionDelete, organizationID.String(), memberID.String(), bindingID)); err != nil {
 			return err
 		}
 		if memberID.String() == store.rootMemberID && factorType == "password" {
@@ -293,6 +305,21 @@ func (store *Store) revokeBinding(ctx context.Context, principal Principal, orga
 		if result.RowsAffected() != 1 {
 			return ErrNotFound
 		}
-		return managementEvent(ctx, tx, principal, organizationID.String(), memberID.String(), "binding.revoke", map[string]string{"authenticationFactorId": factorID.String()}, nil)
+		if external && currentFormat != source52 {
+			if _, err := tx.Exec(ctx, `UPDATE authentication_factors SET status='disabled',
+ released_order=nextval('authentication_order'),updated_at=clock_timestamp() WHERE id=$1`, factorID); err != nil {
+				return err
+			}
+			if factorType == "dingtalk" {
+				if _, err := tx.Exec(ctx, `DELETE FROM dingtalk_identities i USING authentication_factors f
+ WHERE f.id=$1 AND i.member_id=$2 AND i.provider_id=f.provider_id AND i.union_id=f.subject`, factorID, memberID); err != nil {
+					return err
+				}
+			}
+			if err := retireMemberAccess(ctx, tx, memberID.String(), bindingID); err != nil {
+				return err
+			}
+		}
+		return managementEvent(ctx, tx, principal, organizationID.String(), memberID.String(), "binding.revoke", map[string]string{"authenticationFactorId": factorID.String(), "bindingId": bindingID}, nil)
 	})
 }

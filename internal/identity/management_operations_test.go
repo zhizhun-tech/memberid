@@ -72,6 +72,8 @@ func TestManagementOperationMatrix(t *testing.T) {
 			{memberConsentResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/consents", []string{"list", "update", "delete"}, nil, []string{"list", "update", "delete"}},
 			{memberSignInsResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/signIns", []string{"delete"}, []string{"delete"}, []string{"delete"}},
 			{memberGrantsResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/grants", []string{"list"}, []string{"list"}, nil},
+			{directoryBindingsResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/directory-bindings", []string{"create"}, []string{"create"}, nil},
+			{directoryBindingResource, []string{targetOrganization, memberID, bindingID}, base + "/members/" + memberID + "/directory-bindings/" + bindingID, []string{"delete"}, []string{"delete"}, nil},
 			{bindingsResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/bindings", []string{"create", "list"}, []string{"list"}, []string{"create"}},
 			{bindingResource, []string{targetOrganization, memberID, bindingID}, base + "/members/" + memberID + "/bindings/" + bindingID, []string{"delete"}, nil, nil},
 			{roleAssignmentsResource, []string{targetOrganization}, base + "/roleAssignments", []string{"create", "list"}, []string{"create", "list"}, nil},

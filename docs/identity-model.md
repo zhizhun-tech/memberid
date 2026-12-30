@@ -65,11 +65,12 @@ A password username is unique within its organization. A phone factor identifies
 
 MemberID allocates UUIDv4 for new bindings. The upgrade retains existing UUIDv4 binding IDs and maps other bindings to fresh UUIDv4 values. A binding explicitly joins a factor to a Member in an organization. Database constraints enforce matching organization ownership and factor type. A Member can bind one phone factor, one DingTalk factor, and one Feishu factor per configured Feishu application. A factor can bind to at most one Member per organization. A phone factor can explicitly bind to different Members in different organizations. An external factor is restricted to its provider’s organization. Keys are local to an application even when two applications represent the same upstream tenant.
 
-Today revocation retains the relationship and its uniqueness constraints. Repeating an active binding is idempotent. A revoked slot cannot be silently replaced or reactivated. Factor management that changes these relationships requires a separately authorized operation and fresh verification when authentication is involved.
-
-**Accepted, pending implementation.** The [DingTalk and Feishu binding decision](directory-synchronization.md#choosing-a-member-on-return)
-will release identities on revocation, including past revocations on upgrade.
-The history stays intact. A new binding has its own identity.
+Repeating an active factor binding by ID is idempotent. Revoked phone and
+password relationships still reserve their slots. For DingTalk and Feishu,
+[revocation releases the external identity](directory-synchronization.md#choosing-a-member-on-return).
+The old factor is disabled. A fresh verification can allocate new factor
+and binding IDs for the same provider subject. Requests using the old IDs
+cannot act on the replacement. The Member's ID and subject are unchanged.
 
 MemberID supports phone, [DingTalk](dingtalk.md), and [Feishu](feishu.md) authentication. DingTalk admission requires current verified corporation membership and may create an independent Member without SMS in ordinary organizations. In the system organization, admission additionally requires an existing explicit binding or the operator's one-use approval for an existing Member. Provisioning a record or calling a storage operation is not a successful login.
 

@@ -49,6 +49,8 @@ const (
 	memberConsentResource                    managementResource = memberResource + "/consents"
 	memberSignInsResource                    managementResource = memberResource + "/signIns"
 	memberGrantsResource                     managementResource = memberResource + "/grants"
+	directoryBindingsResource                managementResource = memberResource + "/directory-bindings"
+	directoryBindingResource                 managementResource = directoryBindingsResource + "/{bindingId}"
 	bindingsResource                         managementResource = memberResource + "/bindings"
 	bindingResource                          managementResource = bindingsResource + "/{bindingId}"
 	roleAssignmentsResource                  managementResource = organizationResource + "/roleAssignments"
@@ -110,6 +112,8 @@ var managementOperations = map[managementResource][]string{
 	memberGrantsResource:                     {actionList},
 	memberConsentResource:                    {actionList, actionUpdate, actionDelete},
 	memberSignInsResource:                    {actionDelete},
+	directoryBindingsResource:                {actionCreate},
+	directoryBindingResource:                 {actionDelete},
 	bindingsResource:                         {actionList, actionCreate},
 	bindingResource:                          {actionDelete},
 	roleAssignmentsResource:                  {actionCreate, actionList},

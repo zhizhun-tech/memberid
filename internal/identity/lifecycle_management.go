@@ -89,7 +89,7 @@ func (state LifecycleState) validate(change LifecycleChange) error {
 		if change.Authority == "" || change.Authority == state.Authority {
 			return ErrInvalid
 		}
-		if state.Departed || change.Authority != "local" && !state.current(change.Authority) {
+		if change.Authority != "local" && !state.current(change.Authority) {
 			return ErrIneligible
 		}
 	case "rehire":

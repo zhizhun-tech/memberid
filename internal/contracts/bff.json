@@ -1747,6 +1747,24 @@
         }
       }
     },
+    "/bff/v1/organizations/{organizationId}/members/{memberId}/directory-bindings": {
+      "post": {
+        "operationId": "bindDirectoryEmployee",
+        "summary": "Verify a directory employee and bind to an existing Member",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/PeopleMember"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/DirectoryBindingInput"}}}},
+        "responses": {
+          "200": {"description": "Verify a directory employee and bind to an existing Member", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Binding"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/members/{memberId}/bindings": {
       "get": {
         "operationId": "listMemberBindings",
@@ -5608,6 +5626,16 @@
           "revokedAt": {"type": ["string", "null"],"format": "date-time"}
         },
         "required": ["id", "memberId", "organizationId", "authenticationFactorId", "factorType", "status", "createdAt", "revokedAt"]
+      },
+      "DirectoryBindingInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerType", "providerId", "selection"],
+        "properties": {
+          "providerType": {"type": "string", "enum": ["dingtalk", "feishu"]},
+          "providerId": {"$ref": "#/components/schemas/ResourceID"},
+          "selection": {"type": "string", "minLength": 1, "maxLength": 4096}
+        }
       },
       "BindFactor": {
         "type": "object",

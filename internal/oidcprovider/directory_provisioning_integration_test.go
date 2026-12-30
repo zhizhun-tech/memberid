@@ -180,6 +180,7 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 			if err := json.Unmarshal(r.data, &page); err != nil || len(page.Items) != 2 || page.Items[0].DisplayName != page.Items[1].DisplayName || page.Items[1].JobNumber != "202" {
 				t.Fatal("invalid search results", err)
 			}
+			check(call(base+"/members/"+f.member.ID+"/directory-bindings", fmt.Sprintf(`{"providerType":"dingtalk","providerId":%q,"selection":%q}`, sources.Items[0].ID, page.Items[1].Selection)), 403)
 			selection := func(i int) string {
 				b, _ := json.Marshal(map[string]string{"selection": page.Items[i].Selection})
 				return string(b)

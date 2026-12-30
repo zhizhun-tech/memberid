@@ -761,6 +761,76 @@ func TestLifecycleUpgrade(t *testing.T) {
 	}
 }
 
+func TestDirectoryBindingUpgrade(t *testing.T) {
+	ctx, dsn := t.Context(), schema53Database(t)
+	db := recoveryConnection(t, dsn)
+	for _, step := range []string{upgrade54, upgrade55, upgrade56, upgrade57, upgrade58, upgrade59, upgrade60, upgrade61} {
+		if _, err := db.Exec(ctx, step); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var org, member, ding, fei string
+	if err := db.QueryRow(ctx, `INSERT INTO organizations(id,display_name) VALUES(gen_random_uuid(),'Previous') RETURNING id`).Scan(&org); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `INSERT INTO members(id,organization_id,display_name,external_departure)
+ VALUES(gen_random_uuid(),$1,'Former',true) RETURNING id`, org).Scan(&member); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `INSERT INTO dingtalk_applications(organization_id,provider_id,corp_id,client_id,revision,secret_ciphertext)
+ VALUES($1,gen_random_uuid(),'example-corp','example-client',1,'synthetic') RETURNING provider_id`, org).Scan(&ding); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `INSERT INTO feishu_applications(organization_id,provider_id,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext)
+ VALUES($1,gen_random_uuid(),'Feishu',true,'example','example',1,'synthetic') RETURNING provider_id`, org).Scan(&fei); err != nil {
+		t.Fatal(err)
+	}
+	sources := map[string]string{"dingtalk": ding, "feishu": fei}
+	for kind, id := range sources {
+		if _, err := db.Exec(ctx, `WITH f AS (INSERT INTO authentication_factors(id,type,provider_id,subject)
+ VALUES(gen_random_uuid(),$3,$4,'former') RETURNING id)
+ INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type,provider_id)
+ SELECT gen_random_uuid(),$1,$2,f.id,$3,$4 FROM f`, member, org, kind, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO dingtalk_identities(member_id,organization_id,provider_id,union_id,external_member_id,verified_at)
+ VALUES($1,$2,$3,'former','previous-user',now())`, member, org, ding); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=now() WHERE member_id=$1`, member); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, db)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var preserved bool
+	if err = s.pool.QueryRow(ctx, `SELECT (SELECT count(*)=1 AND bool_and(external_departure) FROM members WHERE organization_id=$1)
+ AND (SELECT count(*)=2 AND bool_and(b.status='revoked' AND b.revoked_at IS NOT NULL AND f.status='disabled' AND f.subject='former')
+ FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id WHERE b.member_id=$2)
+ AND NOT EXISTS(SELECT FROM dingtalk_identities WHERE member_id=$2)`, org, member).Scan(&preserved); err != nil || !preserved {
+		t.Fatal("history or access changed", err)
+	}
+	for kind, id := range sources {
+		factor, err := s.EnsureFactor(ctx, kind, id, "former")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.BindFactor(ctx, OperatorPrincipal(), org, member, factor.ID); err != nil {
+			t.Fatal("slot not released", err)
+		}
+		if access, err := s.Eligibility(ctx, org, member, factor.ID, kind); err != nil || access.Eligible {
+			t.Fatal("binding reactivated departed Member", err)
+		}
+	}
+}
+
 func TestLifecyclePendingDepartureUpgrade(t *testing.T) {
 	ctx, dsn := t.Context(), schema53Database(t)
 	db := recoveryConnection(t, dsn)

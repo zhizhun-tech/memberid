@@ -42,6 +42,13 @@ func (s *Service) registerMemberAccess(routes routeMux) {
 		}
 		return peopleResult(result.JSON200)
 	}))
+	routes.HandleFunc("POST "+memberPath+"/directory-bindings", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.DirectoryBindingInput) (any, error) {
+		result, err := s.sdk.BindDirectoryEmployeeWithResponse(ctx, p.org, p.member, &api.BindDirectoryEmployeeParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("POST "+bindings, peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.BindFactor) (any, error) {
 		result, err := s.sdk.BindMemberFactorWithResponse(ctx, p.org, p.member, &api.BindMemberFactorParams{XRequestID: p.id}, body)
 		if err != nil {

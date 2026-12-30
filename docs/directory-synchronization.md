@@ -39,11 +39,11 @@ use synthetic directories. For periodic checks, size each provider by `eligible`
 | --- | --- | --- |
 | [Default Member match](#default-member-matching-on-return) | Match the verified UnionID on the same source. Fresh sign-in can recognize a changed UserID. | Match the verified OpenID on the same source. A new, unbound OpenID follows the new hire policy. |
 | Administrator rehire through the external authority | Accept a new, unoccupied UserID after a fresh check of the same source and UnionID. | Require a fresh check of the original binding. A different OpenID cannot confirm it. |
-| [Administrator choice of Member](#choosing-a-member-on-return) | **Accepted.** For example, start a separate Member even when the UnionID matches. | **Accepted.** For example, reuse the original Member even when the OpenID changes. |
+| [Administrator choice of Member](#choosing-a-member-on-return) | Start a separate Member even when the UnionID matches. | Reuse the original Member even when the OpenID changes. |
 
 Both choices apply to both providers. [#923](https://github.com/zhizhun-tech/memberid/issues/923)
 records the decision. [#936](https://github.com/zhizhun-tech/memberid/issues/936)
-tracks implementation.
+implements both workflows.
 
 ### Members and access
 
@@ -131,7 +131,7 @@ Never infer continuity from a name, phone number or email address.
 | Feishu confirms the same OpenID in the same application | Match the original Member. MemberID uses the OpenID scoped to that source. |
 | A verified, unbound identity has no reliable link to the original Member, for example a different Feishu OpenID | Treat the employee as a new hire. Keep the old Member separate. Creation still requires explicit provisioning or an eligible first sign-in with `autoCreateMembers` enabled. |
 | Verification fails or identifiers conflict | Leave the existing identity and restrictions intact. A failed match alone cannot authorize a replacement account or binding. |
-| The only matching binding was revoked | Never reactivate it. Today the identity remains reserved. The [accepted release policy](#choosing-a-member-on-return) lets a freshly verified, unbound identity follow the new hire policy. |
+| The only matching binding was revoked | Never reactivate it. A freshly verified, unbound identity follows the new hire policy. |
 
 Matching selects the Member. The [return policy](member-lifecycle.md#departure-and-return)
 separately determines whether the Member can sign in. Reusing the Member
@@ -148,10 +148,8 @@ still require the stored UserID.
 
 ### Choosing a Member on return
 
-**Accepted, pending implementation in [#936](https://github.com/zhizhun-tech/memberid/issues/936).**
-Today, only platform administrators can [manage bindings directly](admin-portal.md#member-access).
-Under the accepted design, organization administrators can use ordinary
-Member and binding operations to choose which Member a returning employee
+**Implemented.** Organization administrators can use the [ordinary binding
+controls](admin-portal.md#member-access) to choose which Member a returning employee
 will use. MemberID verifies the employee with the organization's DingTalk
 or Feishu connection and checks for an active binding to another Member.
 The employee need not sign in first.
@@ -159,7 +157,7 @@ Phone and password management are outside this decision.
 
 | Intended outcome | Administrator action |
 | --- | --- |
-| Keep the original Member and OIDC subject after an account change | Select that Member and bind the newly verified identity. Change the lifecycle authority if needed. |
+| Keep the original Member and OIDC subject after an account change | Release any binding occupying that source's slot, then bind the newly verified identity to the original Member. Change the lifecycle authority if needed. |
 | Start a separate Member despite a matching external identity | Leave the original Member departed. Release the identity from its old binding and bind it to a new Member with a distinct subject. No permissions transfer. |
 
 Administrators can manage bindings and change authority during a departure.
@@ -170,7 +168,7 @@ authority lifts a departure or manual block. The current authority's
 Only active bindings reserve an identity within the same organization and
 source. Revocation preserves history and ends only dependent access under
 [INV-003](invariants.md#inv-003). Rebinding after fresh verification creates
-a new relationship, even for the same Member. Revoked access stays revoked.
+a new factor and binding, even for the same Member. Revoked access stays revoked.
 Reuse the usual authorization, [impact review](management-api.md#administrator-access-review)
 and audit, including for administrators under [INV-004](invariants.md#inv-004).
 
@@ -337,6 +335,8 @@ departure transaction, the change remained unapplied until another check.
 | Authenticated SAML response | Service provider → organization → session → request → current Member evidence. Check time limits again before signing. |
 | Account linking or ending a sign-in | Organization → session(s) in ID order → link request or affected grant(s). External linking takes the organization's write lock up front because admission needs it. |
 | Directory departure | Existing management coordination → organization → affected identity and employment rows → sessions → grants → pending authentication requests → account link requests |
+| Bind a directory selection | After the provider call, existing management coordination → organization and source → employee evidence → factor and new binding |
+| Release a directory binding | Existing management coordination → organization → binding and factor → current directory mapping → dependent sessions, grants and requests in departure order |
 | Administrator rehire | Existing management coordination → organization → Member → employment evidence on commit. Release all locks before contacting the provider. |
 
 For an external return, check authorization and the submitted confirmation

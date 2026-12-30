@@ -49,7 +49,7 @@ func (store *Store) PrepareSystemDingTalkAdmissionForSource(ctx context.Context,
 				return ErrIneligible
 			}
 			var bound bool
-			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type='dingtalk' AND NOT source_deleted)", keyOf[Member](memberID)).Scan(&bound); err != nil {
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type='dingtalk' AND status='active')", keyOf[Member](memberID)).Scan(&bound); err != nil {
 				return err
 			}
 			if bound {
