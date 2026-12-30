@@ -235,12 +235,7 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 		return resolvedEmployee{}, ErrConflict
 	}
 	if !directoryOnly && current.directoryRevision != app.directoryRevision {
-		// A stable UnionID can be presented with a new employee ID. Check both
-		// IDs while the organization and source locks exclude new departures.
-		var interrupted bool
-		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM dingtalk_provisioning_guards
- WHERE provider_id=$1 AND external_member_id IN ($2,$3) AND departure_revision>$4)`,
-			app.ProviderID, employee.UserID, storedEmployeeID, app.directoryRevision).Scan(&interrupted)
+		interrupted, err := dingTalkDepartureSince(ctx, tx, app, storedEmployeeID, employee.UserID)
 		if err != nil {
 			return resolvedEmployee{}, err
 		}
@@ -348,31 +343,18 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 	if err != nil {
 		return resolvedEmployee{}, err
 	}
-	var departments []byte
-	if employee.DepartmentIDs != nil {
-		departments, err = json.Marshal(employee.DepartmentIDs)
-		if err != nil {
-			return resolvedEmployee{}, err
-		}
-	}
 	recordConfirmation := created || !directoryOnly && !newerConfirmation
 	if count == 0 {
-		_, err = tx.Exec(ctx, "INSERT INTO dingtalk_identities(member_id,organization_id,provider_id,union_id,external_member_id,department_ids,verified_at) VALUES($1,$2,$3,$4,$5,$6,$7)", keyOf[Member](memberID), keyOf[Organization](app.OrganizationID), app.ProviderID, employee.UnionID, employee.UserID, departments, observedAt)
-	} else if recordConfirmation {
-		if storedEmployeeID != employee.UserID {
-			// A fresh sign-in can change the ID after a departure. Keep the
-			// interruption visible to older proofs for the same UnionID.
-			_, err = tx.Exec(ctx, `INSERT INTO dingtalk_provisioning_guards AS g(provider_id,external_member_id,departure_revision,expires_at)
- SELECT provider_id,$3,departure_revision,expires_at FROM dingtalk_provisioning_guards
- WHERE provider_id=$1 AND external_member_id=$2 AND departure_revision>0 AND expires_at>clock_timestamp()
- ON CONFLICT (provider_id,external_member_id) DO UPDATE SET
- departure_revision=greatest(g.departure_revision,excluded.departure_revision),
- expires_at=greatest(g.expires_at,excluded.expires_at)`, app.ProviderID, storedEmployeeID, employee.UserID)
+		var departments []byte
+		if employee.DepartmentIDs != nil {
+			departments, err = json.Marshal(employee.DepartmentIDs)
 			if err != nil {
 				return resolvedEmployee{}, err
 			}
 		}
-		_, err = tx.Exec(ctx, "UPDATE dingtalk_identities SET external_member_id=$2,department_ids=COALESCE($3::jsonb,department_ids),verified_at=$4 WHERE member_id=$1", keyOf[Member](memberID), employee.UserID, departments, observedAt)
+		_, err = tx.Exec(ctx, "INSERT INTO dingtalk_identities(member_id,organization_id,provider_id,union_id,external_member_id,department_ids,verified_at) VALUES($1,$2,$3,$4,$5,$6,$7)", keyOf[Member](memberID), keyOf[Organization](app.OrganizationID), app.ProviderID, employee.UnionID, employee.UserID, departments, observedAt)
+	} else if recordConfirmation {
+		err = recordDingTalkPresence(ctx, tx, memberID, app.ProviderID, storedEmployeeID, employee, observedAt)
 	}
 	if err != nil {
 		return resolvedEmployee{}, storageError(err)
