@@ -322,7 +322,9 @@ func TestNoRedirectOrWriteReplay(t *testing.T) {
 					}
 					_ = conn.Close()
 				case "timeout":
-					<-r.Context().Done()
+					// Keep the handler from sending an implicit 200 while the
+					// client processes cancellation. Test cleanup closes the server.
+					<-t.Context().Done()
 				}
 			})
 			c := testClient(t, config)
