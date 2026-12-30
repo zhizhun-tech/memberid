@@ -3,7 +3,6 @@ package identity
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -129,31 +128,24 @@ func TestDirectoryStreamBurst(t *testing.T) {
 	p := &directoryProgress{}
 	r := streamRequests{ready: make(chan struct{}, 1), progress: p}
 	for range 1000 {
-		r.request([]string{"same"}, false)
+		r.request(false)
 	}
 	if len(r.ready) != 1 || p.pending.Load() != 1 {
 		t.Fatal("did not coalesce")
 	}
 	<-r.ready
-	targets, gap, overflow := r.take()
-	if gap || overflow || len(targets) != 1 || targets[0] != "same" {
-		t.Fatal("missed target")
+	if r.take() {
+		t.Fatal("unwarranted recovery")
 	}
-	r.request([]string{"same"}, false)
+	r.request(false)
+	for range 100 {
+		r.request(true)
+	}
 	if len(r.ready) != 1 {
 		t.Fatal("lost change during check")
 	}
-	for range 100 {
-		r.request(nil, true)
-	}
 	<-r.ready
-	if ids, gap, overflow := r.take(); !gap || overflow || len(ids) != 1 || ids[0] != "same" || p.pending.Load() != 0 {
-		t.Fatal("reconnection lost pending targets")
-	}
-	for i := range 1001 {
-		r.request([]string{fmt.Sprint(i)}, false)
-	}
-	if ids, _, overflow := r.take(); !overflow || ids != nil {
-		t.Fatal("unbounded target list")
+	if !r.take() || p.pending.Load() != 0 {
+		t.Fatal("lost reconnect")
 	}
 }

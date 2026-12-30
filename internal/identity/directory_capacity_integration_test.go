@@ -189,8 +189,12 @@ func TestDirectoryRecoveryCapacity(t *testing.T) {
 			t.Fatal("expected 100, 1000 or 10000")
 		}
 	}
-	for _, kind := range []string{"dingtalk", "feishu"} {
-		t.Run(kind, func(t *testing.T) {
+	for _, mode := range []string{"dingtalk", "dingtalk-webhook", "feishu"} {
+		t.Run(mode, func(t *testing.T) {
+			kind := mode
+			if mode == "dingtalk-webhook" {
+				kind = "dingtalk"
+			}
 			ctx := t.Context()
 			store, ding, first, key := applicationFixture(t)
 			second, _ := organizationAndMember(t, store)
@@ -203,6 +207,7 @@ func TestDirectoryRecoveryCapacity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			worker.Webhook = mode == "dingtalk-webhook"
 			ding.checker = checkDingTalkFunc(func(ctx context.Context, _, client, secret string) error {
 				return p.CheckAuthorization(ctx, client, secret)
 			})

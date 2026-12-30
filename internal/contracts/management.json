@@ -8135,6 +8135,8 @@
         "additionalProperties": false,
         "required": ["displayName", "clientId", "enabled", "usernameSource", "rejectMissingUsername", "autoCreateMembers", "autoReactivateMembers", "revision", "authorizationStatus", "createdAt", "id", "type", "tenantId"],
         "properties": {
+          "directoryCallbackUrl": { "type": "string" },
+          "callbackRevision": { "type": "integer", "format": "int64", "minimum": 1 },
           "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
           "clientId": { "type": "string" },
           "enabled": { "type": "boolean" },
@@ -8184,6 +8186,16 @@
         "additionalProperties": false,
         "required": ["displayName", "clientId", "enabled", "tenantId", "expectedRevision"],
         "properties": {
+          "directoryCallback": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["expectedRevision", "token", "encryptionKey"],
+            "properties": {
+              "expectedRevision": { "type": "integer", "format": "int64", "minimum": 0 },
+              "token": { "type": "string", "writeOnly": true, "format": "password" },
+              "encryptionKey": { "type": "string", "writeOnly": true, "format": "password" }
+            }
+          },
           "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
           "clientId": { "type": "string" },
           "enabled": { "type": "boolean" },

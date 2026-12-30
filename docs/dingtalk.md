@@ -1,6 +1,6 @@
 # DingTalk authentication
 
-An enabled MemberID organization may configure multiple DingTalk applications without SMS, Members, or OIDC clients. Use the [organization identity provider directory](admin-portal.md#identity-providers) to add another application or edit an existing one. Interactive DingTalk login and verified Member admission are implemented. Explicit application-authorization synchronization, local employment checks at token issuance, and periodic directory reconciliation are available. Outbound provider streams now persist membership event receipts and apply confirmed departures before acknowledging delivery.
+An enabled MemberID organization may configure multiple DingTalk applications without SMS, Members, or OIDC clients. Use the [organization identity provider directory](admin-portal.md#identity-providers) to add another application or edit an existing one. Interactive DingTalk login and verified Member admission are implemented. Explicit application-authorization synchronization, local employment checks at token issuance, and periodic directory reconciliation are available. Stream and HTTPS delivery persist membership event receipts and apply confirmed departures before acknowledging delivery.
 
 ## Configure and inspect
 
@@ -138,7 +138,7 @@ Application checks also run as part of periodic reconciliation below. Provider s
 
 Sign-in and linking capture the source revision before exchanging the authorization code. If it changes, [admission](../internal/identity/dingtalk_login.go) checks the employee ID returned by DingTalk and any ID already bound to the same UnionID under the existing organization and application locks. Changes to other employees and ordinary profile updates preserve an eligible proof. If reconciliation has already confirmed the same identity more recently, admission preserves its departments and confirmation time. The callback still exchanges the code only once.
 
-Stream departures, confirmed absences during reconciliation and changes to a bound Member's lifecycle authority invalidate earlier evidence for the affected employee. PostgreSQL retains the revision for that source and employee for six minutes, including when a leave arrives before first admission. A fresh verification can confirm a return under the configured policy. If the employee ID changes, the new ID retains the earlier restriction until its original deadline. A return cannot revive an earlier proof.
+Event departures, confirmed absences during reconciliation and changes to a bound Member's lifecycle authority invalidate earlier evidence for the affected employee. PostgreSQL retains the revision for that source and employee for six minutes, including when a leave arrives before first admission. A fresh verification can confirm a return under the configured policy. If the employee ID changes, the new ID retains the earlier restriction until its original deadline. A return cannot revive an earlier proof.
 
 The proof expires five minutes after authentication. The entire check, including the provider exchange and admission lock waits, must also finish within six minutes of starting verification. MemberID can only account for changes it has received.
 
@@ -185,7 +185,7 @@ The worker performs provider I/O before write transactions. Application, organiz
 
 Multiple authentication replicas share a PostgreSQL session advisory lock for background work. Coordination uses one additional database connection, separate from the ordinary query pool, with a heartbeat every five seconds and a five-second database timeout. Loss of that connection cancels the current pass; a replica retries leadership after ten seconds. Shutdown cancels provider work and releases the connection before closing the store. Use direct PostgreSQL connections or a proxy that preserves session affinity; transaction-pooling proxies cannot preserve this coordination lock. Manual operator checks can overlap background work, with revision checks rejecting stale results.
 
-Periodic scans and Stream recovery share the application's [background request budget](directory-synchronization.md#scheduling-and-provider-limits). Count application token requests, union ID resolution and employee lookups separately when planning capacity. Interactive sign-in and manual operator checks can consume additional quota.
+Periodic scans and event recovery share the application's [background request budget](directory-synchronization.md#scheduling-and-provider-limits). Count application token requests, union ID resolution and employee lookups separately when planning capacity. Interactive sign-in and manual operator checks can consume additional quota.
 
 Disabling interactive DingTalk login does not stop reconciliation of already configured applications. An installation with no DingTalk applications makes no provider calls. Health-only mode and the separate management process do not start this worker.
 
@@ -213,8 +213,23 @@ Automated tests cover independent manual/departure blocks, preserved identity an
 
 ## Directory event streams
 
-Enable Stream mode in each DingTalk enterprise internal application and subscribe to `user_leave_org`, `user_add_org`, and `user_modify_org`. MemberID opens an outbound event subscription for each active application in an enabled organization; no inbound event URL or public ingestion endpoint is required. See DingTalk's [departure](https://open.dingtalk.com/document/orgapp/event-v3user-leave-org), [addition](https://open.dingtalk.com/document/orgapp/event-v3user-add-org), and [modification](https://open.dingtalk.com/document/orgapp/event-v3user-modify-org) contracts. The transport follows the framing and acknowledgement contract in the [official Stream SDK](https://github.com/open-dingtalk/dingtalk-stream-sdk-go/tree/d8d6e1f19d68b231c1514fdac973d866a2882b93); that SDK is not a runtime dependency.
+Set `directoryEvents.delivery` in the Identity installation's `memberid.json`
+on every replica. Choose one transport for the installation. Omission
+preserves `persistentConnection` on upgrade. Use that mode in development
+and prefer `webhook` for hosted installations with public HTTPS ingress.
+There is no automatic switch or source override. Both modes keep periodic
+checks. The [local supervisor](local-development.md#directory-provider-isolation)
+disables real provider traffic. Feishu continues to use polling until
+[#515](https://github.com/zhizhun-tech/memberid/issues/515).
 
+Subscribe to `user_leave_org`, `user_add_org` and `user_modify_org`
+on each enterprise internal application. Grant directory read access to
+the intended staff and [test the connection](#check-directory-access).
+Changing transport grants no permissions. See DingTalk's [departure](https://open.dingtalk.com/document/orgapp/event-v3user-leave-org), [addition](https://open.dingtalk.com/document/orgapp/event-v3user-add-org), and [modification](https://open.dingtalk.com/document/orgapp/event-v3user-modify-org) contracts. Stream follows the framing and acknowledgement contract in the [official Stream SDK](https://github.com/open-dingtalk/dingtalk-stream-sdk-go/tree/d8d6e1f19d68b231c1514fdac973d866a2882b93); that SDK is not a runtime dependency.
+
+### Persistent connection
+
+Select Stream mode in DingTalk. No inbound route is needed.
 Allow outbound TLS on port 443 to `api.dingtalk.com` and `wss-open-connection.dingtalk.com`, the [documented Stream origins](https://opensource.dingtalk.com/developerpedia/docs/learn/stream/faq/), in addition to the existing directory endpoints. Connection tickets come from the fixed HTTPS gateway. MemberID rejects other WebSocket origins, credentials in URLs, existing query strings, nonstandard ports, and redirects. It sends no machine hostname or local IP. Handshakes take at most ten seconds. Each message is limited to 512 KiB and must finish within three minutes of its first data frame. Tickets, secrets, raw frames, provider messages, and transport errors are not logged.
 
 An idle connection can stay open indefinitely. After 120 seconds without a data message or a successful probe, MemberID sends one WebSocket Ping. A matching Pong or a complete incoming message within five seconds proves liveness. The reader also answers provider WebSocket Pings and echoes DingTalk `SYSTEM` ping payloads. A `SYSTEM` disconnect requests a normal rotation. MemberID acknowledges it when a message ID is present and reconnects without a failure warning.
@@ -223,12 +238,82 @@ For `stream_session`, distinguish a missing probe response (`heartbeat_timeout`)
 
 Only the elected reconciliation worker opens streams. It checks application configuration and organization lifecycle every five seconds and cancels obsolete connections. Each reconnect reloads credentials and obtains a fresh ticket. Retry delays start at three seconds, double up to one minute, and are randomized up to 20% below each limit. Two minutes of continuous connection reset the delay. Routine active authorization observations do not churn a connection. Confirmed application revocation or a disabled organization stops its stream; recovery allows a new connection. Shutdown or loss of the coordination connection cancels streams before releasing leadership. A stream failure alone does not establish revoked application authorization or employee departure. Disabling interactive DingTalk login does not stop streams for already configured applications.
 
+### HTTPS delivery
+
+1. Set `"directoryEvents": {"delivery": "webhook"}`. Forward POST requests to
+   the Identity service over trusted HTTPS. Keep proxy logs free of query
+   strings, headers and bodies. Every replica can answer. No Stream opens.
+2. Edit the saved DingTalk source in [身份源管理](admin-portal.md#identity-providers).
+   Copy its **通讯录事件回调地址**. The issuer supplies the origin for
+   `/directory-events/dingtalk/{providerId}`. Keep sign-in and linking URLs
+   separate. The ID selects a source and grants no access.
+3. Set the callback Token and 43-character alphanumeric AES Key as a pair.
+   Store the same pair on the application in the [DingTalk developer console](https://open.dingtalk.com/document/development/configure-stream-push).
+   Use the application subscription with the AppKey as envelope owner.
+   Keep the login secret separate. The [management API](management-api.md#identity-providers-and-employee-provisioning-under-apiv1)
+   accepts the pair before switching modes. Saving checks the format.
+   Complete the encrypted URL challenge to check the actual pairing.
+4. Verify a test change and its follow-up check. Check the upstream delivery
+   log for failures and retries. The response window is 1.5 seconds.
+   MemberID budgets 1.2 seconds locally, including at most 700 ms for
+   conflicting evidence. Network time and database contention can still
+   lead to redelivery.
+
+MemberID verifies the signed encrypted request and its application owner,
+then checks the corporation on employee events. A verified `check_url`
+returns encrypted `success` without recording an event. See the [provider
+examples](https://github.com/open-dingtalk/DingTalk-Callback-Crypto).
+For HTTP application subscriptions, use the [current event format](https://open.dingtalk.com/document/orgapp/event-v3user-modify-org)
+with `eventId`, `EventTime`, `EventType`, `CorpId` and `userId`.
+Stream uses `eventId`, `eventBornTime`, `eventType` and `eventCorpId`
+in the headers and `userId` in the data. A Stream `messageId` identifies
+a delivery. Neither a request timestamp nor a delivery ID identifies a
+business event. Treat transport IDs as potentially different on cutover.
+
+### Switching, rotation and recovery
+
+Schedule a maintenance window. Check access, back up configuration and
+retain the previous keys securely. Record the start of the gap. Pause the
+old receiver, change the installation and upstream subscription, restart
+the replicas and verify the new connection or challenge. Rotation replaces
+both credentials immediately. If a valid but mismatched pair was saved,
+re-enter a matching pair using the current callback revision. To roll back,
+restore the prior transport and subscription and repeat verification.
+Preserve receipts. An interruption can lose events.
+
+Compare upstream delivery records for the gap and replay failures where
+available. Run [reconciliation](#periodic-reconciliation) with
+`--provider "$PROVIDER_ID"` for each affected source. Investigate
+`Directory callback failed`, acknowledgement failures, incomplete worker
+passes and `Directory departure check inconclusive`. A timeout can leave
+an upstream delivery uncertain even after a local commit. Check the
+employee with the source administrator. If a gap remains unresolved,
+consider a manual block until verification succeeds. A lookup alone cannot
+recover every historical change.
+
+### Processing either transport
+
 For a supported membership event, MemberID requires the configured corporation, an event identifier, a positive provider millisecond timestamp no more than five minutes ahead of the local clock, and 1–1000 nonempty employee identifiers. Keep the installation clock synchronized. It stores a receipt keyed by provider ID and event identifier, with a SHA-256 digest of the relevant canonical fields. Reordered or repeated employee identifiers have the same meaning. Reusing an identifier with conflicting content fails; an exact replay has no further effects. Raw profile changes and contact attributes are discarded. Receipts currently remain in the database indefinitely; include their storage in capacity planning and backups. They are replay protection, not a human audit log.
 
-A `user_leave_org` event records departure for the active matching binding. An authoritative departure atomically [retires dependent access and retains assignments](member-lifecycle.md#departure-and-return). Manual blocks survive. Older observations cannot overwrite it. Receipt and departure commit before the `SUCCESS` acknowledgement. Transaction failure returns `LATER`, allowing provider redelivery. No acknowledged departure depends on a background queue. A leave also invalidates an in-flight first admission for that employee. Token transactions and departure updates serialize on the organization so an acknowledged departure prevents subsequent code redemption or refresh for affected access. UserInfo, introspection, and management eligibility also observe the stored block. Previously issued offline JWTs retain their short expiry. Event delivery takes time.
+A clear `user_leave_org` commits the receipt and [departure](member-lifecycle.md#departure-and-return)
+before Stream `SUCCESS` or encrypted HTTP `success`. Failure to commit
+returns `LATER` or an HTTP error. The current authority determines whether
+access stops across the Member or only for the affected binding. Manual
+blocks survive. An applicable departure interrupts in-flight admission
+for that employee, including a first login. Offline tokens still have
+their own expiry.
 
-Per-Member provider timestamps order membership events; older events cannot overwrite a newer event, and departure wins at equal timestamps. This ordering compares provider events with each other, not with local directory observation times. A delayed first delivery can record a departure for an employee who has already returned. Verify current employment and review the [return policy](member-lifecycle.md#departure-and-return). An add or modify event never directly restores access, changes identity bindings, or creates a Member. MemberID requests a fresh check of the affected bindings. A connection or reconnect checks for missed departures and preserves pending checks for specific employees. [Pending notifications coalesce](directory-synchronization.md#how-dingtalk-events-interact-with-polling), with a ten-second wait after each event-triggered pass. A verified return is subject to the reactivation setting. It cannot lift manual blocks, reinstate revoked bindings or grants, or extend authentication deadlines.
+Earlier provider events cannot overwrite a later event. Departure wins a
+tie. If newer employment evidence conflicts, [check the employee](directory-synchronization.md#conflicting-departure-evidence)
+before applying the notice. The lookup runs outside database locks and
+shares a bounded deadline across the notification. A verified match
+preserves current employment. An inconclusive result leaves the trusted
+departure in force.
 
-These fresh checks reuse the regular reconciliation path. Unknown failures leave stored evidence untouched and are retried on a later notification, reconnect, explicit command, or periodic pass. Restart and lost in-memory notifications are covered by the complete startup and periodic passes; there is no separate durable job queue to drain. Unsupported event types are acknowledged and ignored. Unknown employee identifiers never provision identities or match Members by contact information.
+A matching addition or change [durably requests verification](directory-synchronization.md#how-dingtalk-events-interact-with-polling).
+Unsuccessful checks remain pending. A verified return follows the
+[reactivation policy](member-lifecycle.md#departure-and-return). Notifications
+alone cannot restore access, provision unknown employees or match people
+by contact information. Unsupported event types are acknowledged and ignored.
 
 Tests exercise actual local TLS/WebSocket framing with a simulated provider, disposable PostgreSQL receipts, concurrent delivery, conflicting replays, timestamp ordering, identity isolation, stale admissions and concurrent issuance, credential rotation, lifecycle changes, reconnect, and leader handoff. This is not live DingTalk provider acceptance. GitLab and other relying-party acceptance remain separate checks.

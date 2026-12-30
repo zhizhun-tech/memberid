@@ -372,4 +372,8 @@ Check history and the owning organization's recycle bin after recovery.
 
 ## Configure an optional DingTalk application
 
+The [directory delivery setting](dingtalk.md#directory-event-streams) in
+`memberid.json` applies to all Identity replicas. Use a maintenance window
+to switch transport or replace the HTTP credentials.
+
 Use `memberid-operator dingtalk configure`, `memberid-operator dingtalk inspect`, `memberid-operator dingtalk sync`, and `memberid-operator dingtalk reconcile` to manage an organization application with protected secret files and explicit configuration revisions. Configuration and metadata inspection are also available through the separate management API; explicit authorization synchronization and one-organization reconciliation are operator commands. The authentication process also runs periodic reconciliation across configured enabled organizations, coordinated through one additional PostgreSQL session per active leader. See [DingTalk authentication](dingtalk.md) for authorization checks, encryption, rotation, and the current login limitations.

@@ -122,6 +122,7 @@ func Open(ctx context.Context, installation string) (http.Handler, func(), error
 	}()
 	finished := make(chan struct{})
 	offline := directory.Offline()
+	directoryVerifier.Webhook = loaded.DirectoryEvents.Webhook() && !offline
 	if offline {
 		slog.Info("Local directory providers offline, skipping DingTalk and Feishu synchronization")
 	}
@@ -158,7 +159,7 @@ func Open(ctx context.Context, installation string) (http.Handler, func(), error
 			}
 		}
 	}()
-	var handler http.Handler = provider
+	handler := directoryReceiver(provider, directoryVerifier)
 	issuer, _ := url.Parse(loaded.Issuer)
 	handler = server.RestrictHosts(handler, issuer.Host)
 	return handler, func() {

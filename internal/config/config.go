@@ -20,6 +20,7 @@ const MaximumFileSize = 1 << 20
 
 // Installation contains references to protected local files, not database credentials.
 type Installation struct {
+	DirectoryEvents                  DirectoryEvents          `json:"directoryEvents,omitzero"`
 	LoginTimeoutMinutes              LoginTimeoutMinutes      `json:"loginTimeoutMinutes,omitzero"`
 	ServiceDocumentation             string                   `json:"serviceDocumentation,omitempty"`
 	SCIMDocumentation                bool                     `json:"scimDocumentation,omitempty"`
@@ -36,6 +37,12 @@ type Installation struct {
 	SecretsFile                      string                   `json:"secretsFile"`
 	ClientsFile                      string                   `json:"clientsFile,omitempty"`
 }
+
+type DirectoryEvents struct {
+	Delivery string `json:"delivery,omitempty"`
+}
+
+func (d DirectoryEvents) Webhook() bool { return d.Delivery == "webhook" }
 
 type IssuerValidation struct {
 	AllowLoopbackHTTP bool `json:"allowLoopbackHttp"`
@@ -178,6 +185,15 @@ func load(directory string, samlOverride *SAML, inspectSigning bool) (*Loaded, e
 }
 
 func (installation Installation) Validate() error {
+	switch installation.DirectoryEvents.Delivery {
+	case "", "persistentConnection":
+	case "webhook":
+		if !strings.HasPrefix(installation.Issuer, "https://") {
+			return errors.New("directory webhooks require an HTTPS issuer")
+		}
+	default:
+		return errors.New("directoryEvents.delivery must be persistentConnection or webhook")
+	}
 	if err := installation.LoginTimeoutMinutes.validate(); err != nil {
 		return err
 	}

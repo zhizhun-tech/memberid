@@ -2,10 +2,8 @@ package identity
 
 import (
 	"context"
-	"maps"
 	"math/rand/v2"
-	"slices"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
@@ -113,55 +111,31 @@ func (directory *DingTalkDirectory) streamApplications(ctx context.Context) ([]D
 	return applications, rows.Err()
 }
 
-// Detach a batch before doing I/O. A change that arrives during a check
-// records another request, even for the same binding. A reconnect or an
-// overflowing burst needs one paginated recovery of this source.
+// The wake-up only reduces latency. PostgreSQL owns the pending targets.
 type streamRequests struct {
-	progress      *directoryProgress
-	mu            sync.Mutex
-	ready         chan struct{}
-	gap, overflow bool
-	bindings      map[string]struct{}
+	progress *directoryProgress
+	ready    chan struct{}
+	gap      atomic.Bool
 }
 
-func (r *streamRequests) request(bindings []string, gap bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.progress != nil && !r.gap && !r.overflow && len(r.bindings) == 0 && (gap || len(bindings) > 0) {
-		r.progress.pending.Add(1)
-	}
-	// A reconnect alone skips departed bindings. Keep explicit return targets.
-	r.gap = r.gap || gap
-	if !r.overflow && len(bindings) > 0 {
-		if r.bindings == nil {
-			r.bindings = make(map[string]struct{})
-		}
-		for _, binding := range bindings {
-			r.bindings[binding] = struct{}{}
-			if len(r.bindings) > 1000 {
-				r.overflow = true
-				r.bindings = nil
-				break
-			}
-		}
+func (r *streamRequests) request(gap bool) {
+	if gap {
+		r.gap.Store(true)
 	}
 	select {
 	case r.ready <- struct{}{}:
+		if r.progress != nil {
+			r.progress.pending.Add(1)
+		}
 	default:
 	}
 }
 
-func (r *streamRequests) take() (targets []string, gap, overflow bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	gap, overflow = r.gap, r.overflow
-	targets = slices.Collect(maps.Keys(r.bindings))
-	if r.progress != nil && (gap || overflow || len(targets) > 0) {
+func (r *streamRequests) take() bool {
+	if r.progress != nil {
 		r.progress.pending.Add(-1)
 	}
-	r.gap, r.overflow = false, false
-	r.bindings = nil
-	return targets, gap, overflow
+	return r.gap.Swap(false)
 }
 
 func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, provider dingTalkStreamProvider, app DingTalkApplication, retry time.Duration, report func(SynchronizationReport)) {
@@ -170,7 +144,13 @@ func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, pr
 	pending := streamRequests{ready: make(chan struct{}, 1)}
 	if directory.background != nil {
 		pending.progress = &directory.background.progress
-		defer pending.take()
+		defer func() {
+			select {
+			case <-pending.ready:
+				pending.take()
+			default:
+			}
+		}()
 	}
 	finished := make(chan struct{})
 	go func() {
@@ -197,15 +177,17 @@ func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, pr
 					}
 					started = time.Now()
 					stage = "stream_session"
-					pending.request(nil, true)
+					pending.request(true)
 				}
 				err = provider.Stream(work, credentials.ClientID, credentials.Secret, connected, func(ctx context.Context, event dingtalk.DirectoryEvent) error {
-					var changed []string
+					var changed bool
 					if err := directory.commitDirectoryEvent(ctx, app, event, &changed); err != nil {
 						reportDingTalkFailure(work, report, "stream_event", err, "database")
 						return err
 					}
-					pending.request(changed, false)
+					if changed {
+						pending.request(false)
+					}
 					return nil
 				})
 				if !started.IsZero() {
@@ -232,11 +214,7 @@ func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, pr
 		case <-finished:
 			return
 		case <-pending.ready:
-			targets, gap, overflow := pending.take()
-			if !gap && !overflow && len(targets) == 0 {
-				continue
-			}
-			scan := dingTalkScan{organization: app.OrganizationID, provider: app.ProviderID, targets: targets, stream: true, gap: gap, includeDeparted: overflow}
+			scan := dingTalkScan{organization: app.OrganizationID, provider: app.ProviderID, stream: true, gap: pending.take()}
 			for directory.nextPage(work, &scan) {
 			}
 			var pass dingTalkPass

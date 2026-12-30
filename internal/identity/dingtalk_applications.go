@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -25,6 +26,7 @@ type DingTalkApplication struct {
 	directoryRevision       int64
 	lastRevocationRevision  int64
 	organizationRevision    int64
+	callbackRevision        int64
 	DisplayName             string    `json:"displayName"`
 	AutoCreateMembers       bool      `json:"autoCreateMembers"`
 	AutoReactivateMembers   bool      `json:"autoReactivateMembers"`
@@ -268,6 +270,27 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 		}
 		encrypted = applications.cipher.Seal(nil, nil, []byte(secret), aad)
 	}
+	var callback []byte
+	var next int64
+	if update := input.DirectoryCallback; update != nil {
+		if !exists || !editPresentation || update.ExpectedRevision == nil || *update.ExpectedRevision < 0 || *update.ExpectedRevision == math.MaxInt64 {
+			return DingTalkApplication{}, ErrInvalid
+		}
+		next = *update.ExpectedRevision + 1
+		value := dingtalk.Callback{Token: update.Token, EncryptionKey: update.EncryptionKey}
+		if !value.Valid() {
+			return DingTalkApplication{}, ErrInvalid
+		}
+		aad, err := candidate.callbackAAD(next)
+		if err != nil {
+			return DingTalkApplication{}, err
+		}
+		data, err := json.Marshal(value)
+		if err != nil {
+			return DingTalkApplication{}, err
+		}
+		callback = applications.cipher.Seal(nil, nil, data, aad)
+	}
 	var result DingTalkApplication
 	err = pgx.BeginFunc(ctx, applications.store.pool, func(tx pgx.Tx) error {
 		err := lockProviderManagement(ctx, tx, &principal, organization, current.Provider(), exists && current.Enabled && !candidate.Enabled, providerWriteRequirements(organizationID, "dingtalk", current.ProviderID, input.Enabled != nil)...)
@@ -282,17 +305,30 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 			if locked.Revision != current.Revision || locked.AuthorizationRevision != current.AuthorizationRevision {
 				return ErrConflict
 			}
+			if callback != nil {
+				tag, err := tx.Exec(ctx, `UPDATE dingtalk_applications SET callback_ciphertext=$2,callback_revision=$3,updated_at=clock_timestamp()
+ WHERE provider_id=$1 AND callback_revision=$4`, candidate.ProviderID, callback, next, next-1)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() != 1 {
+					return ErrConflict
+				}
+			}
 			if !changed && (!checked || locked.AuthorizationStatus == "active") {
 				result = locked
-				return nil
-			}
-			result, _, err = readApplication(tx.QueryRow(ctx, `UPDATE dingtalk_applications
+				if callback == nil {
+					return nil
+				}
+			} else {
+				result, _, err = readApplication(tx.QueryRow(ctx, `UPDATE dingtalk_applications
  SET secret_ciphertext=COALESCE($3,secret_ciphertext),revision=$4,display_name=$5,enabled=$6,auto_create_members=$8,auto_reactivate_members=$9,username_source=$10,reject_missing_username=$11,
  authorization_status=CASE WHEN $7 THEN 'active' ELSE authorization_status END,
  authorization_revision=authorization_revision+CASE WHEN $7 THEN 1 ELSE 0 END,
  directory_revision=directory_revision+CASE WHEN $7 AND authorization_status<>'active' THEN 1 ELSE 0 END,
  authorization_verified_at=CASE WHEN $7 THEN clock_timestamp() ELSE authorization_verified_at END,updated_at=clock_timestamp()
  WHERE organization_id=$1 AND provider_id=$2 RETURNING `+applicationColumns, keyOf[Organization](organizationID), current.ProviderID, encrypted, candidate.Revision, candidate.DisplayName, candidate.Enabled, checked, candidate.AutoCreateMembers, candidate.AutoReactivateMembers, candidate.UsernameSource, candidate.RejectMissingUsername))
+			}
 		} else {
 			if !editPresentation {
 				_, err := dingTalkProviderID(ctx, tx, organizationID, "")
@@ -310,6 +346,7 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 		if err != nil {
 			return err
 		}
+		result.callbackRevision = next
 		return finishProviderManagement(ctx, tx, principal, result.OrganizationID, current.Provider(), result.Provider(), exists && secretChanged)
 	})
 	return result, err

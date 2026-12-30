@@ -2,6 +2,7 @@ package managementapi
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
@@ -16,6 +17,11 @@ func (s *operations) registerProviderRoutes(prefix string, installation *config.
 	path := prefix + "/organizations/{organizationId}/providers"
 	s.providerRoute("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 		items, err := s.management.Providers(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"))
+		for i := range items {
+			if items[i].Type == "dingtalk" && strings.HasPrefix(installation.Issuer, "https://") {
+				items[i].DirectoryCallbackURL = installation.Issuer + identity.DirectoryCallbackPath(items[i].Type, items[i].ID)
+			}
+		}
 		Respond(w, map[string]any{
 			"items":                items,
 			"feishuCallback":       installation.Issuer + "/auth/feishu/callback",

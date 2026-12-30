@@ -149,6 +149,22 @@ func TestConsoleIssuerCAFile(t *testing.T) {
 	}
 }
 
+func TestDirectoryDelivery(t *testing.T) {
+	settings := Installation{Issuer: "https://login.example.invalid", SigningKeyFile: "private.pem", PublicKeysFile: "public.pem", SecretsFile: "secrets.json"}
+	for _, mode := range []string{"", "persistentConnection", "webhook", "both", "stream"} {
+		settings.DirectoryEvents.Delivery = mode
+		if (settings.Validate() == nil) != (mode == "" || mode == "persistentConnection" || mode == "webhook") || settings.DirectoryEvents.Webhook() != (mode == "webhook") {
+			t.Errorf("mode %q", mode)
+		}
+	}
+	settings.DirectoryEvents.Delivery = "webhook"
+	settings.IssuerValidation.AllowLoopbackHTTP = true
+	settings.Issuer = "http://localhost:9000"
+	if settings.Validate() == nil {
+		t.Error("allowed cleartext webhook")
+	}
+}
+
 func TestIssuerAndFileBoundaries(t *testing.T) {
 	value := Installation{Issuer: "https://login.example.invalid", SigningKeyFile: "private.pem", PublicKeysFile: "public.pem", SecretsFile: "secrets.json", ClientsFile: "clients.json"}
 	value.OIDC.LoginRedirectURIs.AllowLoopbackHTTPRegistration = true

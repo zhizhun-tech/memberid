@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -36,10 +35,9 @@ func (directory *DingTalkDirectory) ReconcileSource(ctx context.Context, organiz
 }
 
 // A periodic or reconnect scan covers possible departures. An explicit
-// operator scan or a Stream queue overflow also checks possible returns.
+// operator scan also checks for returns. A pending employee check survives both.
 type dingTalkScan struct {
 	organization, provider, after string
-	targets                       []string
 	gap, includeDeparted          bool
 	start                         string
 	wrapped                       bool
@@ -166,9 +164,8 @@ func (directory *DingTalkDirectory) readPage(ctx context.Context, scan *dingTalk
  JOIN member_auth_factor_bindings b ON b.member_id=i.member_id AND b.provider_id=i.provider_id AND b.factor_type='dingtalk' AND b.status='active'
  WHERE i.provider_id=$1 AND i.member_id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid)
  AND ($5::uuid IS NULL OR i.member_id<=$5)
- AND ($6 OR b.id=ANY($3::text[]::uuid[]) OR ($7 AND NOT b.employment_departed))
- ORDER BY i.member_id LIMIT $4`, app.ProviderID, OptionalKey[Member](scan.after), scan.targets, sourcePageSize, OptionalKey[Member](upper),
-		scan.includeDeparted, !scan.stream || scan.gap)
+ AND ($6 OR i.pending_directory_check OR ($3 AND NOT b.employment_departed))
+ ORDER BY i.member_id LIMIT $4`, app.ProviderID, OptionalKey[Member](scan.after), !scan.stream || scan.gap, sourcePageSize, OptionalKey[Member](upper), scan.includeDeparted)
 	if err != nil {
 		return DingTalkCredentials{}, nil, err
 	}
@@ -182,7 +179,7 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 		return false, err
 	}
 	// A departure can be committed after the page was selected.
-	if snapshot.departed && !scan.includeDeparted && !slices.Contains(scan.targets, snapshot.bindingID) {
+	if !scan.includeDeparted && !snapshot.pending && (snapshot.departed || scan.stream && !scan.gap) {
 		return false, ErrConflict
 	}
 	member, departed, err := directory.applications.lookupEmployee(ctx, directory.provider, app, snapshot)
@@ -263,6 +260,11 @@ func (directory *DingTalkDirectory) persistObservation(ctx context.Context, app 
 		}
 		if err := recordEmployment(ctx, tx, snapshot.bindingID, observedAt, departed, false); err != nil {
 			return err
+		}
+		if snapshot.pending {
+			if _, err := tx.Exec(ctx, "UPDATE dingtalk_identities SET pending_directory_check=false WHERE member_id=$1 AND provider_id=$2", keyOf[Member](memberID), app.ProviderID); err != nil {
+				return err
+			}
 		}
 		if departed {
 			return invalidateDingTalkVerifications(ctx, tx, app.ProviderID, []string{snapshot.employeeID})

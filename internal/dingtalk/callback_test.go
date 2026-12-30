@@ -1,0 +1,79 @@
+package dingtalk
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+func TestApplicationCallback(t *testing.T) {
+	c := Callback{Token: rand.Text(), EncryptionKey: strings.Repeat(rand.Text(), 2)[:43]}
+	const app = "application"
+	parse := func(b []byte) url.Values {
+		t.Helper()
+		var fields map[string]string
+		if json.Unmarshal(b, &fields) != nil || len(fields) != 4 {
+			t.Fatal("invalid reply")
+		}
+		return url.Values{"signature": {fields["msg_signature"]}, "timestamp": {fields["timeStamp"]}, "nonce": {fields["nonce"]}}
+	}
+	reply, err := c.Acknowledge(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := c.open(parse(reply), reply, app)
+	if err != nil || string(plain) != "success" {
+		t.Fatal("acknowledgement", err)
+	}
+	for _, test := range []struct {
+		name, message   string
+		valid, employee bool
+	}{
+		{"url", `{"EventType":"check_url"}`, true, false},
+		{"other", `{"EventType":"chat_update","CorpId":"tenant"}`, true, false},
+		{"leave", `{"EventType":"user_leave_org","CorpId":"tenant","EventTime":123456,"timeStamp":"123","eventId":"event","userId":["employee"]}`, true, true},
+		{"addition", `{"EventType":"user_add_org","CorpId":"tenant","EventTime":123456,"eventId":"event","UserId":["employee"]}`, true, true},
+		{"change", `{"EventType":"user_modify_org","CorpId":"tenant","EventTime":123456,"eventId":"event","UserId":["employee"]}`, true, true},
+		{"wrong corporation", `{"EventType":"user_leave_org","CorpId":"other","EventTime":123456,"eventId":"event","userId":["employee"]}`, false, false},
+		{"missing event time", `{"EventType":"user_leave_org","CorpId":"tenant","timeStamp":"123","eventId":"event","UserId":["employee"]}`, false, false},
+		{"missing event ID", `{"EventType":"user_leave_org","CorpId":"tenant","EventTime":123456,"BizId":"id","userId":["employee"]}`, false, false},
+		{"empty", `{}`, false, false},
+	} {
+		wire, err := c.seal(app, test.message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := parse(wire)
+		event, err := c.Receive(q, wire, app, "tenant")
+		if (err == nil) != test.valid || (event != nil) != test.employee || event != nil && (event.BornTime != 123456 || event.ID != "event" || len(event.UserIDs) != 1 || event.UserIDs[0] != "employee") {
+			t.Fatal(test.name, err)
+		}
+		if _, err := c.Receive(q, wire, "different", "tenant"); err == nil {
+			t.Fatal("wrong owner")
+		}
+		q.Add("msg_signature", q.Get("signature"))
+		if _, err := c.Receive(q, wire, app, "tenant"); err == nil {
+			t.Fatal("duplicate signature")
+		}
+		q.Del("signature")
+		q.Set("nonce", "different")
+		if _, err := c.Receive(q, wire, app, "tenant"); err == nil {
+			t.Fatal("wrong signature")
+		}
+	}
+	for _, raw := range []string{"bad", base64.StdEncoding.EncodeToString(make([]byte, 16)), base64.StdEncoding.EncodeToString(make([]byte, 32))} {
+		wire, _ := json.Marshal(map[string]string{"encrypt": raw})
+		q := url.Values{"msg_signature": {c.signature("123", "nonce", raw)}, "timestamp": {"123"}, "nonce": {"nonce"}}
+		if _, err := c.Receive(q, wire, app, "tenant"); err == nil {
+			t.Fatal("invalid ciphertext")
+		}
+	}
+	for _, bad := range []string{"", strings.Repeat("a", 42), strings.Repeat("b", 42) + "\n"} {
+		if (Callback{Token: c.Token, EncryptionKey: bad}).Valid() {
+			t.Fatal("invalid key")
+		}
+	}
+}

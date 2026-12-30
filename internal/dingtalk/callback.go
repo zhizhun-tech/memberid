@@ -1,0 +1,143 @@
+package dingtalk
+
+import (
+	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha1"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Callback implements DingTalk's application-level HTTP subscription format.
+// The envelope owner is the AppKey. Employee events also name the corporation.
+// https://github.com/open-dingtalk/DingTalk-Callback-Crypto
+type Callback struct {
+	Token         string `json:"token"`
+	EncryptionKey string `json:"encryptionKey"`
+}
+
+var errCallback = errors.New("invalid DingTalk callback")
+
+func (c Callback) Valid() bool {
+	if !validValue(c.Token, 256) || len(c.EncryptionKey) != 43 {
+		return false
+	}
+	for _, ch := range c.EncryptionKey {
+		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9') {
+			return false
+		}
+	}
+	return true
+}
+
+func (c Callback) signature(timestamp, nonce, encrypted string) string {
+	fields := []string{c.Token, timestamp, nonce, encrypted}
+	slices.Sort(fields)
+	digest := sha1.Sum([]byte(strings.Join(fields, ""))) // Required by the provider's wire format.
+	return hex.EncodeToString(digest[:])
+}
+
+func (c Callback) block() (cipher.Block, []byte, error) {
+	if !c.Valid() {
+		return nil, nil, errCallback
+	}
+	key, err := base64.RawStdEncoding.DecodeString(c.EncryptionKey)
+	if err != nil {
+		return nil, nil, errCallback
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, nil, errCallback
+	}
+	return block, key[:aes.BlockSize], nil
+}
+
+func (c Callback) open(query url.Values, body []byte, client string) ([]byte, error) {
+	var envelope struct {
+		Encrypt string `json:"encrypt"`
+	}
+	signature := append(slices.Clone(query["signature"]), query["msg_signature"]...)
+	timestamp, nonce := query.Get("timestamp"), query.Get("nonce")
+	if len(signature) != 1 || len(query["timestamp"]) != 1 || len(query["nonce"]) != 1 || !validValue(nonce, 256) || json.Unmarshal(body, &envelope) != nil || envelope.Encrypt == "" {
+		return nil, errCallback
+	}
+	if n, err := strconv.ParseInt(timestamp, 10, 64); err != nil || n <= 0 || subtle.ConstantTimeCompare([]byte(signature[0]), []byte(c.signature(timestamp, nonce, envelope.Encrypt))) != 1 {
+		return nil, errCallback
+	}
+	block, iv, err := c.block()
+	if err != nil {
+		return nil, err
+	}
+	data, err := base64.StdEncoding.DecodeString(envelope.Encrypt)
+	if err != nil || len(data) == 0 || len(data)%32 != 0 {
+		return nil, errCallback
+	}
+	cipher.NewCBCDecrypter(block, iv).CryptBlocks(data, data)
+	pad := int(data[len(data)-1])
+	if pad < 1 || pad > 32 || !bytes.Equal(data[len(data)-pad:], bytes.Repeat([]byte{byte(pad)}, pad)) {
+		return nil, errCallback
+	}
+	data = data[:len(data)-pad]
+	if len(data) < 20 || uint64(binary.BigEndian.Uint32(data[16:20]))+20+uint64(len(client)) != uint64(len(data)) || !bytes.HasSuffix(data, []byte(client)) {
+		return nil, errCallback
+	}
+	return data[20 : len(data)-len(client)], nil
+}
+
+// Receive returns no event for a verified URL check or an unrelated subscription.
+// Delivery time and query nonce are never used as employee event IDs or clocks.
+func (c Callback) Receive(query url.Values, body []byte, client, corp string) (*DirectoryEvent, error) {
+	data, err := c.open(query, body, client)
+	if err != nil {
+		return nil, err
+	}
+	var raw struct {
+		Type  string   `json:"EventType"`
+		ID    string   `json:"eventId"`
+		Time  int64    `json:"EventTime"`
+		Corp  string   `json:"CorpId"`
+		Users []string `json:"userId"`
+	}
+	if json.Unmarshal(data, &raw) != nil || !validValue(raw.Type, 128) || raw.Corp != "" && raw.Corp != corp {
+		return nil, errCallback
+	}
+	if !supportedDirectoryEvent(raw.Type) {
+		return nil, nil
+	}
+	if raw.Corp != corp || raw.Time <= 0 || !validValue(raw.ID, 512) || len(raw.Users) == 0 {
+		return nil, errCallback
+	}
+	return &DirectoryEvent{ID: raw.ID, Type: raw.Type, CorpID: raw.Corp, UserIDs: raw.Users, BornTime: raw.Time}, nil
+}
+
+func (c Callback) seal(client, message string) ([]byte, error) {
+	block, iv, err := c.block()
+	if err != nil {
+		return nil, err
+	}
+	data := make([]byte, 20, 20+len(message)+len(client)+32)
+	rand.Read(data[:16])
+	binary.BigEndian.PutUint32(data[16:], uint32(len(message)))
+	data = append(data, message...)
+	data = append(data, client...)
+	pad := 32 - len(data)%32
+	data = append(data, bytes.Repeat([]byte{byte(pad)}, pad)...)
+	cipher.NewCBCEncrypter(block, iv).CryptBlocks(data, data)
+	encrypted := base64.StdEncoding.EncodeToString(data)
+	timestamp, nonce := strconv.FormatInt(time.Now().Unix(), 10), rand.Text()
+	return json.Marshal(map[string]string{"msg_signature": c.signature(timestamp, nonce, encrypted), "timeStamp": timestamp, "nonce": nonce, "encrypt": encrypted})
+}
+
+// Acknowledge returns the same encrypted success for a URL check and a committed event.
+func (c Callback) Acknowledge(client string) ([]byte, error) { return c.seal(client, "success") }
