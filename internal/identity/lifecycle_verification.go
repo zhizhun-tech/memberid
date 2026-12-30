@@ -11,8 +11,8 @@ import (
 )
 
 // verifyReturn performs one lookup without database locks. The returned
-// function records only the evidence. The reviewed action owns the return,
-// including any selected corrections, even when automatic rehire is enabled.
+// function records only the evidence. The reviewed action owns the return
+// even when automatic rehire is enabled.
 func (s *ManagementService) verifyReturn(ctx context.Context, org, id string, source EmploymentSource) (func(pgx.Tx) error, error) {
 	switch source.Type {
 	case "dingtalk":

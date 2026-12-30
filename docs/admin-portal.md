@@ -105,11 +105,11 @@ the application publisher.
   previews the impact and confirms the change. The portal still hides these
   controls on the acting administrator's own Member
   ([#929](https://github.com/zhizhun-tech/memberid/issues/929)).
-  With an enabled external authority you can preview **重新入职** or
-  **纠正误判** even when the source still shows **离职**. Confirmation checks
-  that employee with the authority. A failed check keeps the restriction.
-  Rehiring restores no previous assignments. A correction restores only
-  selected entries. Check the resulting admission list and manual block.
+  With an enabled external authority you can preview **重新入职** even
+  when the source still shows **离职**. Confirmation checks the employee
+  with that authority. A failed check keeps the restriction. Review current
+  assignments, especially administrator roles. Automatic reactivation can
+  make them usable before manual review. Manual blocks remain in effect.
 - **登录诊断** explains current sign-in conditions and admission for each
   application. Inspect a single result for visible groups and API policy.
   **登录授权** lists grants with their current scope evidence. Neither
@@ -408,8 +408,8 @@ After a lost response check operation history first. See the equivalent
   under **设置范围** and confirm together. Existing lists stay in place.
   An empty restricted list
   admits nobody. Choose Members and groups by name or ID. Bulk changes
-  can replace or extend lists. A departed Member can be inspected but
-  cannot be added to a direct selection. Compare the current and proposed
+  can replace or extend lists. A departed Member cannot use an assignment
+  until eligible again. Compare the current and proposed
   lists and preview eligibility for a Member before saving. A preview grants
   no access. Adding a permission clears the individual consent waiver.
   After a conflict, read the current review before preparing a new change.

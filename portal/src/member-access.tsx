@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, Empty, Input, Select, Tabs, Tag } from "antd"
+import { Alert, Button, Empty, Input, Select, Tabs, Tag } from "antd"
 import { useState } from "react"
 import {
   client,
@@ -277,10 +277,6 @@ function Lifecycle({
 }: Props & { state: People["MemberLifecycle"] }) {
   const { review, feedback } = useReview(workspace)
   const [authority, setAuthority] = useState(state.authority)
-  const [correct, setCorrect] = useState(false)
-  const [groupIds, groups] = useState<string[]>([])
-  const [clientIds, apps] = useState<string[]>([])
-  const [apiScopeReviews, scopes] = useState<string[]>([])
   const [preview, show] = useState<People["LifecycleReview"]>()
   const path = { organizationId, memberId }
   const sources = state.sources ?? []
@@ -294,9 +290,7 @@ function Lifecycle({
     ? state.authority === "local" || current?.enabled
     : state.authority !== authority
   const change: People["LifecycleChange"] = state.departed
-    ? correct
-      ? { action: "correct", groupIds, clientIds, apiScopeReviews }
-      : { action: "rehire" }
+    ? { action: "rehire" }
     : { action: "assign", authority }
   const summary = (
     <>
@@ -305,11 +299,7 @@ function Lifecycle({
       </strong>
       {state.departed ? (
         <>
-          <p>
-            {correct ? "纠正误判" : "重新入职"} · 恢复 {groupIds.length} 个组、{clientIds.length}{" "}
-            个应用、{apiScopeReviews.length} 项 API 资格
-          </p>
-          {state.formerAdministrator && <Alert type="warning" title="原管理员角色不会恢复。" />}
+          <p>重新入职后，当前分组、应用准入和管理员权限将按现行策略生效。</p>
           {state.manualBlock && <Alert type="warning" title="手动停用仍然生效。" />}
         </>
       ) : (
@@ -323,7 +313,7 @@ function Lifecycle({
     const next = (
       await client.GET(lifecycle, { params: { path, header: headers(workspace) }, signal })
     ).data
-    return next?.revision === state.revision && next.departureId === state.departureId
+    return next?.revision === state.revision
   }
   function prepare() {
     review({
@@ -341,31 +331,6 @@ function Lifecycle({
     })
   }
   const admission = preview?.admissionAfter?.map((a) => a.displayName).join("、") || "无"
-  const restored = (
-    <>
-      {(state.groups ?? [])
-        .filter((g) => groupIds.includes(g.id))
-        .map((g) => (
-          <p key={g.id}>
-            成员组 · {g.displayName} · {g.id}
-          </p>
-        ))}
-      {(state.applications ?? [])
-        .filter((a) => clientIds.includes(a.id))
-        .map((a) => (
-          <p key={a.id}>
-            应用 · {a.displayName} · {a.id}
-          </p>
-        ))}
-      {state.apiScopes
-        ?.filter((s) => apiScopeReviews.includes(s.review))
-        .map((s) => (
-          <p key={s.review}>
-            {s.clientName} · {s.resourceUri} · {s.scope}
-          </p>
-        ))}
-    </>
-  )
   return (
     <div className="people-form">
       <div>
@@ -402,76 +367,7 @@ function Lifecycle({
       {!self && (
         <>
           {state.departed ? (
-            <>
-              <Alert
-                type="warning"
-                title="重新入职不会恢复原有权限。纠正误判时只恢复勾选项，成员组可能另行授予访问资格。"
-              />
-              <Checkbox
-                disabled={!!preview}
-                checked={correct}
-                onChange={(e) => {
-                  setCorrect(e.target.checked)
-                  groups([])
-                  apps([])
-                  scopes([])
-                }}
-              >
-                纠正误判，仅恢复勾选项
-              </Checkbox>
-              {correct && (
-                <>
-                  <div>
-                    无法恢复　{state.skippedGroups} 个组、{state.skippedApplications} 个应用、
-                    {state.skippedApiScopes ?? 0} 项 API 资格
-                  </div>
-                  {[
-                    { name: "成员组", items: state.groups, selected: groupIds, update: groups },
-                    {
-                      name: "应用准入",
-                      items: state.applications,
-                      selected: clientIds,
-                      update: apps,
-                    },
-                  ].map((section) => (
-                    <div key={section.name}>
-                      <strong>{section.name}</strong>
-                      <Checkbox.Group
-                        disabled={!!preview}
-                        value={section.selected}
-                        onChange={section.update}
-                        options={(section.items ?? []).map((item) => ({
-                          value: item.id,
-                          label:
-                            item.displayName +
-                            " · " +
-                            item.id +
-                            (item.applications?.length
-                              ? " · " + item.applications.map((a) => a.displayName).join("、")
-                              : ""),
-                        }))}
-                      />
-                    </div>
-                  ))}
-                  <div>直接授予的 API 申请资格</div>
-                  <Checkbox.Group
-                    disabled={!!preview}
-                    value={apiScopeReviews}
-                    onChange={scopes}
-                    options={(state.apiScopes ?? []).map((item) => ({
-                      value: item.review,
-                      label: [
-                        item.clientName,
-                        item.displayName,
-                        item.resourceUri,
-                        item.scope,
-                        item.description,
-                      ].join(" · "),
-                    }))}
-                  />
-                </>
-              )}
-            </>
+            <Alert type="warning" title="请先核对当前权限。重新入职后，保留的管理员身份也会生效。" />
           ) : (
             <label className="people-label">
               在职状态以谁为准
@@ -505,7 +401,6 @@ function Lifecycle({
                       details: (
                         <>
                           {summary}
-                          {restored}
                           <p>变更后准入的应用　{admission}</p>
                         </>
                       ),

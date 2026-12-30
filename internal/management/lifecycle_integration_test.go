@@ -21,6 +21,8 @@ func TestLifecycleManagementHTTP(t *testing.T) {
 	if _, err := f.store.Database().Exec(t.Context(), "UPDATE members SET external_departure=true,manual_block=true WHERE id=$1", m.ID); err != nil {
 		t.Fatal(err)
 	}
+	f.call(t, "POST", path+"/preview", `{"action":"correct"}`, 400, nil)
+	f.call(t, "POST", path+"/preview", `{"action":"rehire","groupIds":[]}`, 400, nil)
 	var review identity.LifecycleReview
 	f.call(t, "POST", path+"/preview", `{"action":"rehire"}`, 200, &review)
 	if !review.Departed || review.Confirmation == "" {

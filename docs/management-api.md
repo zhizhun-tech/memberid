@@ -113,7 +113,7 @@ parameters. Only the explicitly documented fields are accepted.
 | Member details | `GET /api/v1/organizations/{organizationId}/members/{memberId}` returns the record alone. Add `view=detail` for the separately authorized bindings, login names, email, lifecycle and assignments. Read `/email` before changing the address. An explicit empty address clears the assertion at the supplied revision. |
 | Safe retries | `PUT /api/v1/organizations/{organizationId}/members/{memberId}/updates/{updateId}` with `{"manualBlocked":true}` returns 201 and the receipt in `Location`. GET that URL after uncertainty. An identical authorized retry returns 200 with the saved receipt. A different change under that ID returns 409. Ordinary PATCH does not carry this guarantee. |
 | Access review | Use the Member's `/administrator`, `/bindings`, `/login-name`, `/password` and `/password/reset` operations. Replace the old password PATCH with login-name PUT and an explicit `expectedUsername`. Password issuance and reset require fresh platform authority. Preserve the [impact confirmation](#administrator-access-review) on protected changes. Operator recovery stays local. |
-| Lifecycle | Read the Member's `/lifecycle`, POST the proposal to `/lifecycle/preview`, then PUT that same proposal with the reviewed `confirmation` to `/lifecycle`. Recheck the state on conflict. For an external authority, preview can proceed without current evidence. Confirming a rehire or correction [verifies employment live](directory-synchronization.md#detecting-a-return) before committing. A rehire preserves independent manual blocks. |
+| Lifecycle | Read the Member's `/lifecycle`, POST the proposal to `/lifecycle/preview`, then PUT that same proposal with the reviewed `confirmation` to `/lifecycle`. Recheck the state on conflict. For an external authority, preview can proceed without current evidence. Confirming a rehire [verifies employment live](directory-synchronization.md#detecting-a-return) before committing. A rehire applies current assignments and preserves independent manual blocks. See the [client migration](database-upgrades.md#retiring-departure-snapshots). |
 | Eligibility | `POST /api/v1/eligibility` checks a single exact binding. `POST /api/v1/organizations/{organizationId}/member-eligibility` accepts `{"memberIds":["22222222-2222-4222-8222-222222222222"]}`. It returns only eligible IDs under the caller's current Member list or full directory read permission. Keep the management audience. SCIM does not perform this check. |
 | Access diagnostics | Use the Member's `/sign-in-checks`, or list `/grants` and read `/grants/{grantId}/api-scopes`. Only `checked` includes the resource partitions. Treat `unavailable` as unknown. Expired, revoked and ineligible grants also omit the partitions. A read cannot grant or extend access. |
 
@@ -1321,12 +1321,12 @@ for each grant. Restoring a path cannot revive an earlier grant's lost permissio
 
 Only administrators acting for the using organization can inspect or change
 its selections. A stale enrollment, approval or policy review returns 409.
-Unknown, foreign or departed direct selections return 404. Duplicate or
+Unknown or foreign direct selections return 404. Duplicate or
 unapproved scopes return 400. Management history records the actor and
 the previous and resulting decisions. A selection-only edit records
 `oauth.access.selection`. Deleting a referenced group records
 `oauth.access.groupRemoved` with affected scopes for each client.
-For a confirmed departure, see [correcting direct selections](member-lifecycle.md#correcting-direct-api-scope-selections).
+A [departed Member](member-lifecycle.md#departure-and-return) can remain selected but cannot exercise that access.
 
 ## Service Accounts
 

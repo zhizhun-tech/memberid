@@ -169,6 +169,33 @@ that source assigns fresh IDs, so discard IDs from an abandoned attempt.
 
 The source target is **62**. Existing OIDC uses start with [email sharing](management-api.md#oidc-email-sharing) disabled. Check the policy for each consuming organization before enabling it. New uses default to Member consent. Earlier approvals and credentials retain their original disclosure limits.
 
+### Retiring departure snapshots
+
+The pending 61 → 62 migration retires the separate correction workflow.
+Check for outstanding cases on the stopped installation or an isolated
+restored copy before upgrading. For schemas 54–61 run
+`SELECT count(*) FROM member_departures;` as the owner. Review any open
+cases with organization administrators. Complete intended corrections
+on the old version or keep the backup for later review.
+
+The upgrade records subsequent departures per binding so a secondary
+departure invalidates that method's pending proofs without ending
+independent continuing grants. It drops the four recovery tables.
+Historical selections are not
+active assignments. The upgrade grants no access and preserves the Member
+restriction, employment evidence and audit events. For unresolved cases,
+review the recorded departure and grant any necessary assignments through
+normal administration. New departures retain current assignments. Review
+automatic reactivation settings before restarting because a retained
+administrator role may become usable on verified return.
+
+Upgrade the management API, BFF and portal together. Replace `correct` with
+`rehire` and remove `groupIds`, `clientIds` and `apiScopeReviews` from lifecycle
+requests. Reload previews and stop reading recovery fields. Reapply the
+[runtime privileges](../scripts/runtime-grants.sql). To recover, restore
+the previous database, keys, configuration and matching executable together
+using the [recovery procedure](#recover-an-unusable-deployment).
+
 The pending `61 → 62` step creates an empty browser sign-in inventory and initializes each session's list of signed-out Members to empty. After a scoped sign-out, the session can still serve its other Members. Preserve these exclusions with their session. Preserve the schema 61 backup, installation, keys and 0.15.0 executable together. Reapply the [runtime grants](../scripts/runtime-grants.sql) before restarting. Verify that the Identity role can list, add, renew and expire inventory entries. Existing sessions, pending login requests and grants keep their original evidence and deadlines. Only presented, live browser credentials can populate the inventory. For a restore, clearing authentication sessions also clears the associated inventory by cascade.
 
 The frozen `60 → 61` step records delegated consent by organization, Member, client, recipient and permission. It assigns each existing registered API permission a UUIDv4 and binds each imported consumer approval to that specific definition. Legacy array entries without a nonempty string `name` remain in storage and receive no permission identity or approval. Removing a permission retires its UUID. Adding the same name creates a separate definition. An existing consumer waiver covers online use only. No personal decision is inferred from old sessions, grants or tokens. The same step classifies existing requests and grants before removing `grantIdleMinutes` and `grantMaxAgeMinutes`. It invalidates affected pending interactions and grants under the [cutover matrix](#preparing-the-oidc-renewal-cutover), preserves consumed code evidence and leaves unaffected deadlines intact. After classification, the migration deletes spent RT verifiers and drops their consumption column. Historical audit events are retained. The identity database role needs DELETE on expired refresh credentials and no longer needs UPDATE on this table. Never mix single-use and reusable RT issuers against the same database. Retain the schema 60 recovery set, configuration, keys and 0.14.0 executable. Stop writers, upgrade the database and reapply [runtime privileges](../scripts/runtime-grants.sql) before restarting either service. Verify that online approvals remain online only and that a fresh informed decision allows offline use for eligible clients.
@@ -205,7 +232,7 @@ The frozen `58 → 59` step introduces [operator client references](#operator-cl
 
 The frozen `57 → 58` step adds independent read grants for [enrolled organizations](scim.md#migrating-directory-readers) and the [group directory](scim.md#migrating-directory-readers), plus [per-Member API scope policies and loss records](authorization-boundaries.md#member-eligibility-for-registered-api-scopes). Existing identities and tokens start without either read grant. Saved group visibility lists remain unchanged. API policies and losses start empty, preserving access for all otherwise eligible Members. Clients and stored authorizations start at loss revision zero. Verify existing API renewal, independent sign-in, identifiers, other grants and token lifetimes before reopening traffic. Recover schema 57 using the original 0.11.0 executable, installation, keys and database.
 
-The same step adds an empty table for [direct API selections removed at departure](member-lifecycle.md#correcting-direct-api-scope-selections). Existing departure records start with zero API choices. Confirm the original selections after restart and require an explicit choice on new approvals. Reload any management reviews opened before upgrade.
+The frozen step also introduced recovery entries for removed direct API selections. [Schema 62 retires these snapshots](#retiring-departure-snapshots).
 
 The frozen `56 → 57` step initializes the login and API recipient revisions from each client's current edit revision. It copies each API resource revision to its access revision without rewriting approvals, grants, delegations or verifier lifetimes. Existing approval revisions remain the original bindings at permission version zero. Removed permissions, withdrawn decisions and expired credentials stay unavailable. It creates an empty installation-wide [private logout policy](oidc.md#private-logout-destinations). Existing pending requests and approvals retain their exact comparison values, including stale ones. Verify an existing login and API renewal after the upgrade. Recover schema 56 with its original 0.10.0 executable, installation, keys and database.
 

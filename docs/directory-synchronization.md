@@ -38,7 +38,7 @@ use synthetic directories. For periodic checks, size each provider by `eligible`
 | Capability | DingTalk | Feishu |
 | --- | --- | --- |
 | [Default Member match](#default-member-matching-on-return) | Match the verified UnionID on the same source. Fresh sign-in can recognize a changed UserID. | Match the verified OpenID on the same source. A new, unbound OpenID follows the new hire policy. |
-| Administrator rehire or correction through the external authority | Both actions accept a new, unoccupied UserID after a fresh check of the same source and UnionID. | Both actions require a fresh check of the original binding. A different OpenID cannot confirm it. |
+| Administrator rehire through the external authority | Accept a new, unoccupied UserID after a fresh check of the same source and UnionID. | Require a fresh check of the original binding. A different OpenID cannot confirm it. |
 | [Administrator choice of Member](#choosing-a-member-on-return) | **Accepted.** For example, start a separate Member even when the UnionID matches. | **Accepted.** For example, reuse the original Member even when the OpenID changes. |
 
 Both choices apply to both providers. [#923](https://github.com/zhizhun-tech/memberid/issues/923)
@@ -52,17 +52,13 @@ tracks implementation.
 | [Search and provision](management-api.md#review-and-add-up-to-50-employees) | Administrators can search, preview and add up to 50 selected employees. Background checks never import an entire roster. |
 | [Fresh external sign-in](#what-a-request-checks) | Verify identity and employment live. Automatic Member creation at first sign-in is optional and defaults to off. |
 | [Link an account](account-linking.md#verification-and-lifetime) | Verify the external identity and employment live. Linking preserves the existing Member and lifecycle authority. |
-| [Authoritative departure](member-lifecycle.md#departure-and-return) | Block all sign-in methods for the Member, retire affected access and remove assignments. |
+| [Authoritative departure](member-lifecycle.md#departure-and-return) | Block all sign-in methods for the Member, retire affected access and keep assignments, including administrator roles. |
 | [Secondary departure](member-lifecycle.md#outcomes) | Disable only the affected method and retire access that depends on it. |
-| [Verified return and correction](member-lifecycle.md#departure-and-return) | Require a fresh [check of the same binding](#detecting-a-return). Automatic reactivation is opt-in. Ordinary rehire does not restore prior assignments. Administrators can separately review a mistaken departure. |
+| [Verified return](member-lifecycle.md#departure-and-return) | Check the authoritative binding [on demand](#detecting-a-return) and apply current assignments and policies. Automatic reactivation is opt-in. |
 | [Inconclusive lookup without a trusted departure notice](member-lifecycle.md#time-and-detection) | Preserve the last confirmation. External authority requires positive evidence less than 72 hours old. |
 | [SSO, OIDC code redemption, refresh and SAML issuance](#what-a-request-checks) | Check current local eligibility. These operations never query the directory or renew employment evidence. |
 | [Concurrent checks](#concurrent-checks) | Unchanged confirmations and changes to other employees preserve eligible sign-ins and links. |
 | [Issuance concurrent with departure](#transaction-lock-order) | A committed departure prevents affected issuance. If issuance commits first, departure retires the dependent access. [Offline access](#access-after-departure) can outlast the change. |
-
-**Accepted, pending implementation in [#934](https://github.com/zhizhun-tech/memberid/issues/934).**
-The [simplified return workflow](member-lifecycle.md#simplifying-departure-and-return)
-will replace separate rehire and correction actions.
 
 ### Employee profile fields
 
@@ -247,7 +243,7 @@ Former employees consume no periodic directory requests.
 A direct sign-in through that provider or a matching add or change event
 where supported triggers verification. A missed event can leave the
 binding marked departed until someone initiates a check. An administrator
-can [preview a rehire or correction](member-lifecycle.md#administration)
+can [preview a rehire](member-lifecycle.md#administration)
 without a prior positive lookup. Confirmation checks the authoritative
 binding live. No prior sign-in or full scan is required when the
 [identity matches](#default-member-matching-on-return).
@@ -341,7 +337,7 @@ departure transaction, the change remained unapplied until another check.
 | Authenticated SAML response | Service provider → organization → session → request → current Member evidence. Check time limits again before signing. |
 | Account linking or ending a sign-in | Organization → session(s) in ID order → link request or affected grant(s). External linking takes the organization's write lock up front because admission needs it. |
 | Directory departure | Existing management coordination → organization → affected identity and employment rows → sessions → grants → pending authentication requests → account link requests |
-| Administrator rehire or correction | Existing management coordination → organization → Member → employment evidence and selected assignments on commit. Release all locks before contacting the provider. |
+| Administrator rehire | Existing management coordination → organization → Member → employment evidence on commit. Release all locks before contacting the provider. |
 
 For an external return, check authorization and the submitted confirmation
 before the lookup. Repeat the review in a new transaction after the lookup.
@@ -485,7 +481,7 @@ events against local lookups. A delayed first delivery can therefore
 block a Member after a verified return. The [targeted check for conflicting
 evidence](#conflicting-departure-evidence) is pending. Periodic checks cover missed
 departures. A restart can lose a queued return check. An operator can review the
-[return and correction options](member-lifecycle.md#departure-and-return).
+[return policy](member-lifecycle.md#departure-and-return).
 
 ### What a request checks
 

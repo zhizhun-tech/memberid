@@ -560,7 +560,6 @@ function Lists(
           <div>
             <ChooseMember
               {...props}
-              excludeDeparted
               selected={members}
               choose={(m) => membersSet([...members, m])}
             />

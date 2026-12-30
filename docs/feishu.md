@@ -43,7 +43,7 @@ It cannot establish continuity with the old binding by itself.
 
 | Directory observation | Stored effect |
 | --- | --- |
-| Matching open ID and explicit `is_resigned=true` | Deny this method. Apply [Member departure cleanup](member-lifecycle.md) only if this binding is the authority. |
+| Matching open ID and explicit `is_resigned=true` | Deny this method. Apply [the Member departure restriction](member-lifecycle.md) only if this binding is the authority. |
 | Matching open ID, `is_resigned=false`, `is_activated=true`, and explicit false frozen/exited/unjoined flags | Clear this binding's departure evidence after final revision checks. |
 | Frozen, exited, unjoined, inactive, missing status, unknown user, unexpected subject or ambiguous provider response | Retain existing evidence; report an unknown or unavailable outcome. These states never prove departure or restoration. |
 | Insufficient directory/field permissions | Retain existing evidence; report a permission or unknown-field outcome. |
