@@ -6,6 +6,8 @@ import subprocess
 import sys
 import time
 
+from integration_shards import targets
+
 
 def timings(lines):
     packages, tests = [], []
@@ -35,8 +37,8 @@ def timings(lines):
     return packages, tests
 
 
-def summary(packages, tests, elapsed, startup):
-    rows = ["### PostgreSQL integration", "",
+def summary(packages, tests, elapsed, startup, group="all"):
+    rows = [f"### PostgreSQL integration ({group})", "",
             f"Cluster startup {startup} s · Go test wall time {elapsed:.2f} s · {len(tests)} top-level tests", "",
             "Package times overlap when Go runs packages concurrently.", ""]
     for title, entries in [("Package", sorted(packages, reverse=True)),
@@ -49,11 +51,17 @@ def summary(packages, tests, elapsed, startup):
 
 if __name__ == "__main__":
     start = time.monotonic()
-    command = ["go", "test", "-json", "-count=1", *sys.argv[1:], "./..."]
+    group = os.environ.get("MEMBERID_TEST_GROUP", "all")
+    flags = sys.argv[1:]
+    command = ["go", "test", "-json", "-count=1", *flags, *targets(group, flags)]
     with subprocess.Popen(command, stdout=subprocess.PIPE, encoding="utf-8") as process:
         packages, tests = timings(process.stdout)
-    report = summary(packages, tests, time.monotonic() - start, os.environ["MEMBERID_PG_START_SECONDS"])
+    report = summary(packages, tests, time.monotonic() - start, os.environ["MEMBERID_PG_START_SECONDS"], group)
     print(report)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as file:
         file.write(report)
+    if group != "all" and "GITHUB_OUTPUT" in os.environ:
+        # A global top 20 can only contain entries from a group's own top 20.
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
+            print(f"{group}=" + json.dumps(sorted(tests, reverse=True)[:20]), file=file)
     sys.exit(process.returncode)
