@@ -219,8 +219,8 @@ preserves `persistentConnection` on upgrade. Use that mode in development
 and prefer `webhook` for hosted installations with public HTTPS ingress.
 There is no automatic switch or source override. Both modes keep periodic
 checks. The [local supervisor](local-development.md#directory-provider-isolation)
-disables real provider traffic. Feishu continues to use polling until
-[#515](https://github.com/zhizhun-tech/memberid/issues/515).
+disables real provider traffic. [Feishu events](feishu.md#directory-events) use the same setting when enabled.
+Complete [live acceptance](https://github.com/zhizhun-tech/memberid/issues/951) before production.
 
 Subscribe to `user_leave_org`, `user_add_org` and `user_modify_org`
 on each enterprise internal application. Grant directory read access to

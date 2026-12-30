@@ -1499,7 +1499,7 @@ SELECT gen_random_uuid(),$1,client_id,false,true,1 FROM c`,
 		t.Fatal(migrated, err)
 	}
 	for _, p := range providers {
-		if p.UsernameSource != "none" || p.RejectMissingUsername || !p.AutoCreateMembers || p.Revision != 3 {
+		if p.DirectoryEventsEnabled || p.CallbackRevision != 0 || p.UsernameSource != "none" || p.RejectMissingUsername || !p.AutoCreateMembers || p.Revision != 3 {
 			t.Fatal("provider changed", p)
 		}
 	}

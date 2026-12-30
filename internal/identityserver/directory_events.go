@@ -14,13 +14,19 @@ import (
 )
 
 // Route only event requests here. Leave the issuer's own path handling intact.
-func directoryReceiver(issuer http.Handler, d *identity.DingTalkDirectory) http.Handler {
+func directoryReceiver(issuer http.Handler, d *identity.DingTalkDirectory, f *identity.FeishuApplications) http.Handler {
 	if !d.Webhook {
 		return issuer
 	}
 	prefix := identity.DirectoryCallbackPath("dingtalk", "")
+	feishuPrefix := identity.DirectoryCallbackPath("feishu", "")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		kind, timeout := "dingtalk", 1200*time.Millisecond
 		id, match := strings.CutPrefix(r.URL.Path, prefix)
+		if !match && f != nil && f.Webhook {
+			id, match = strings.CutPrefix(r.URL.Path, feishuPrefix)
+			kind, timeout = "feishu", 2500*time.Millisecond
+		}
 		if !match {
 			issuer.ServeHTTP(w, r)
 			return
@@ -31,9 +37,9 @@ func directoryReceiver(issuer http.Handler, d *identity.DingTalkDirectory) http.
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		// Leave room for encoding and the return trip inside the provider's 1.5 s window.
+		// Leave room for encoding and the return trip inside each provider's window.
 		start := time.Now()
-		ctx, cancel := context.WithTimeout(r.Context(), 1200*time.Millisecond)
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		deadline, _ := ctx.Deadline()
 		controller := http.NewResponseController(w)
@@ -45,6 +51,8 @@ func directoryReceiver(issuer http.Handler, d *identity.DingTalkDirectory) http.
 		var reply []byte
 		if err != nil || qerr != nil {
 			err = identity.ErrInvalid
+		} else if kind == "feishu" {
+			reply, err = f.ReceiveCallback(ctx, id, r.Header, body)
 		} else {
 			reply, err = d.ReceiveCallback(ctx, id, query, body)
 		}
@@ -53,13 +61,13 @@ func directoryReceiver(issuer http.Handler, d *identity.DingTalkDirectory) http.
 			if errors.Is(err, identity.ErrInvalid) || errors.Is(err, identity.ErrNotFound) {
 				status = http.StatusBadRequest
 			}
-			slog.Warn("Directory callback failed", "provider", "dingtalk", "status", status, "timeout", errors.Is(ctx.Err(), context.DeadlineExceeded), "elapsedMs", time.Since(start).Milliseconds())
+			slog.Warn("Directory callback failed", "provider", kind, "status", status, "timeout", errors.Is(ctx.Err(), context.DeadlineExceeded), "elapsedMs", time.Since(start).Milliseconds())
 			w.WriteHeader(status)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if _, err := w.Write(reply); err != nil {
-			slog.Warn("Directory callback acknowledgement failed", "provider", "dingtalk")
+			slog.Warn("Directory callback acknowledgement failed", "provider", kind)
 		}
 	})
 }

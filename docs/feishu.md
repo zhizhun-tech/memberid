@@ -50,12 +50,12 @@ It cannot establish continuity with the old binding by itself.
 | Network failure, rate limit or temporary outage | Retain existing evidence and retry later. |
 | Confirmed application-level denial | Make only that authentication source unavailable; preserve all membership evidence and other factors' own policy. |
 
-The lookup is outside the database transaction and has a 20-second deadline. The commit locks the organization and rechecks organization lifecycle, Member eligibility, application configuration/authorization revisions, factor status and binding identity/status. A concurrent block, revocation or provider change rejects the stale result. Presence and departure both advance the binding observation revision. If another check has already confirmed the same active employment, the late positive result leaves the newer evidence intact. A departure or a check that started with pending employment still requires the original observation revision. No external events are consumed, so there is no event delivery/order contract.
+The lookup is outside the database transaction and has a 20-second deadline. The commit locks the organization and rechecks organization lifecycle, Member eligibility, application configuration/authorization revisions, factor status and binding identity/status. A concurrent block, revocation or provider change rejects the stale result. Presence and departure both advance the binding observation revision. If another check has already confirmed the same active employment, the late positive result leaves the newer evidence intact. A departure or a check that started with pending employment still requires the original observation revision. An event received during the lookup also supersedes its observation.
 
 ### Scheduling and recovery
 
 Compare Feishu and DingTalk in the [directory synchronization feature matrix](directory-synchronization.md#feature-matrix).
-See [departure detection](directory-synchronization.md#departure-detection) for the shared polling target and capacity test. The [rules for conflicting departure evidence](directory-synchronization.md#conflicting-departure-evidence) apply to the planned event support in #515.
+See [departure detection](directory-synchronization.md#departure-detection) for the shared polling target and capacity test. See [event delivery](#directory-events) for the corresponding notification path.
 
 One [elected worker](directory-synchronization.md#operations-and-capacity) starts on taking ownership and waits one minute after each completed batch. Each batch covers at most 100 admitted bindings across all sources. The worker selects missing attempts first, then the oldest attempts across all ready sources. It shares turns between sources once it has selected the batch. Sources in backoff come last. Failed lookups advance durable attempt ordering without renewing evidence. Restart preserves confirmed departures. The worker skips [confirmed departures](directory-synchronization.md#detecting-a-return), revoked bindings, disabled or unauthorized applications and disabled factors.
 
@@ -68,6 +68,83 @@ For `local_credentials`, check the configured provider key against the stored co
 Fresh Feishu login and linking require positive membership evidence. Final admission rechecks the binding and eligibility under [INV-003](invariants.md#inv-003). Reconfirming the same employment during lookup or before admission preserves the sign-in. Departure followed by rehire invalidates the earlier proof. The one-minute limit on that proof still applies. A verified return can lift an authoritative departure block only under the [return policy](member-lifecycle.md#departure-and-return). Linking preserves the current authority.
 
 The resulting binding or Member restriction is shared by SSO reuse, OIDC authorization/code redemption/refresh, online token validation/UserInfo and SAML assertion issuance. Final issuance and reconciliation use complementary organization locks. This blocks future MemberID authentication and issuance; it does not terminate downstream application sessions or immediately invalidate JWTs accepted by offline verifiers. Applications retain their own authorization and session policy.
+
+### Directory events
+
+**Implemented.** Existing and new sources use polling until an administrator
+enables **接收飞书通讯录事件** on a saved application. Keep directory reads
+and polling enabled. The installation selects one transport for both providers
+through [`directoryEvents.delivery`](dingtalk.md#directory-event-streams).
+The local offline supervisor starts neither transport.
+
+1. Publish the self-built application for the intended tenant and employees.
+   Verify the directory read permissions and data range above. Grant the
+   corresponding contact event permissions and subscribe to v2
+   [user creation](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/contact-v3/user/events/created),
+   [update](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/contact-v3/user/events/updated)
+   and [deletion](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/contact-v3/user/events/deleted).
+   Use the application-scoped `open_id`. Check the published subscription
+   with a synthetic employee in the authorized test range.
+2. With `persistentConnection` (default), select long connection in Feishu.
+   Allow outbound HTTPS to `open.feishu.cn` and WSS to `msg-frontier.feishu.cn`.
+   The elected Feishu worker opens the [application socket](https://github.com/larksuite/oapi-sdk-go/tree/v3_main/ws)
+   and reconnects with backoff. Check expected and connected counts.
+3. With `webhook`, use [encrypted requests](https://open.feishu.cn/document/server-docs/event-subscription-guide/event-subscription-configure-/encrypt-key-encryption-configuration-case).
+   Store the Verification Token and Encrypt Key together in the
+   [provider editor](admin-portal.md#identity-providers) or
+   [management API](management-api.md). Forward POST on
+   `/directory-events/feishu/{providerId}` to any Identity replica with
+   the original body and X-Lark headers. Enable events and use the exact
+   directory callback URL for Feishu's encrypted challenge. Verify delivery
+   in Feishu. The sign-in redirect is separate. During rotation replace both
+   values and verify the new challenge. Only the current pair works.
+   Keep credentials, headers, payloads and endpoint URLs out of logs.
+
+Both paths check the application and tenant. Only a matching active binding
+can change. An unknown employee is never provisioned. The receipt transaction
+deduplicates v2 `event_id` per source. A clear `contact.user.deleted_v3`
+commits the [employment decision](member-lifecycle.md#departure-and-return)
+before success. For `contact.user.created_v3`, `contact.user.updated_v3` or
+a [conflicting departure](directory-synchronization.md#conflicting-departure-evidence),
+it persists a targeted check before replying. This keeps directory calls
+outside [Feishu's three-second acknowledgement window](https://open.feishu.cn/document/event-subscription-guide/event-subscriptions/receive-and-handle-events).
+The owner resumes pending checks after restart with the existing request
+budget. A positive event alone grants no access. If a fresh check cannot
+resolve a trusted departure, the departure applies within that binding's scope.
+
+#### Cutover and recovery
+
+Use a maintenance window. Record the previous delivery settings and protect
+the credential pair needed for rollback. Validate configuration, coordinate
+the [DingTalk switch](dingtalk.md#switching-rotation-and-recovery) as applicable,
+change both ends, restart all Identity replicas and inspect delivery logs.
+To roll back, restore both ends and repeat verification. To use polling
+alone, clear the Feishu event checkbox and stop upstream subscriptions.
+Committed checks remain pending until processed.
+
+For every affected source, use protected operator access to the matching
+installation and database during cutover, rollback or a suspected gap.
+Keep the source and bindings stable during the scan.
+
+```sh
+memberid-operator feishu reconcile --directory .local/memberid \
+  --organization "$ORGANIZATION_ID" --provider "$PROVIDER_ID"
+```
+
+This explicit operation checks application authorization and all active
+bindings on that source in pages, including possible returns. Compare
+`checked`, `present` and `departed` with expected coverage. Require exit zero.
+A nonzero exit can mean partial coverage. Resolve pending, unavailable,
+permission-denied, unknown or conflicting results and repeat the scan.
+A credential check alone cannot establish coverage.
+
+On callback failures, interrupted sockets or delayed departure warnings,
+inspect Feishu delivery history. Failed transactions allow redelivery.
+For exhausted retries reconcile explicitly and escalate unresolved departures
+to the organization administrator. Periodic checks cover missed departures.
+Reconnect and periodic checks skip confirmed departures unless a targeted
+check is pending. Live verification in both modes is required before
+production under [#952](https://github.com/zhizhun-tech/memberid/issues/952).
 
 ### Database and validation
 

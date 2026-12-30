@@ -20,7 +20,7 @@ func TestDirectoryReceiverRouting(t *testing.T) {
 	issuer := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	for _, webhook := range []bool{false, true} {
 		d := &identity.DingTalkDirectory{Webhook: webhook}
-		server := httptest.NewTLSServer(directoryReceiver(issuer, d))
+		server := httptest.NewTLSServer(directoryReceiver(issuer, d, &identity.FeishuApplications{Webhook: webhook}))
 		defer server.Close()
 		check := func(method, path string, want int) {
 			t.Helper()
@@ -41,12 +41,14 @@ func TestDirectoryReceiverRouting(t *testing.T) {
 		check("POST", "/auth/dingtalk/callback", 204)
 		check("POST", "/account/dingtalk/callback", 204)
 		check("POST", "/api/v1/organizations", 204)
-		path := "/directory-events/dingtalk/private-route?signature=private-signature"
-		if webhook {
-			check("GET", path, 405)
-			check("POST", path, 400)
-		} else {
-			check("POST", path, 204)
+		for _, kind := range []string{"dingtalk", "feishu"} {
+			path := "/directory-events/" + kind + "/private-route?signature=private-signature"
+			if webhook {
+				check("GET", path, 405)
+				check("POST", path, 400)
+			} else {
+				check("POST", path, 204)
+			}
 		}
 	}
 	if strings.Contains(logs.String(), "private-") || !strings.Contains(logs.String(), "Directory callback failed") {

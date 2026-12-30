@@ -123,6 +123,9 @@ func Open(ctx context.Context, installation string) (http.Handler, func(), error
 	finished := make(chan struct{})
 	offline := directory.Offline()
 	directoryVerifier.Webhook = loaded.DirectoryEvents.Webhook() && !offline
+	if feishuApps != nil {
+		feishuApps.Webhook = directoryVerifier.Webhook
+	}
 	if offline {
 		slog.Info("Local directory providers offline, skipping DingTalk and Feishu synchronization")
 	}
@@ -159,7 +162,7 @@ func Open(ctx context.Context, installation string) (http.Handler, func(), error
 			}
 		}
 	}()
-	handler := directoryReceiver(provider, directoryVerifier)
+	handler := directoryReceiver(provider, directoryVerifier, feishuApps)
 	issuer, _ := url.Parse(loaded.Issuer)
 	handler = server.RestrictHosts(handler, issuer.Host)
 	return handler, func() {

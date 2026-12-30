@@ -76,7 +76,7 @@ func (p *directoryProgress) monitor(ctx context.Context, store *Store, provider 
 			if last := p.completed.Load(); last > 0 {
 				args = append(args, "lastSuccessfulCycle", time.Unix(last, 0).UTC())
 			}
-			if provider == "dingtalk" {
+			if provider == "dingtalk" || provider == "feishu" {
 				args = append(args, "streamsExpected", p.wanted.Load(), "streamsConnected", p.connected.Load())
 			}
 			slog.Info("Directory synchronization progress", args...)
