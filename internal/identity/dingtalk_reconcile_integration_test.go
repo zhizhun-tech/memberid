@@ -123,16 +123,7 @@ func TestReconcileRejectsChangesDuringProviderIO(t *testing.T) {
 						t.Fatal(err)
 					}
 				case "binding":
-					if _, err := store.pool.Exec(t.Context(), "UPDATE members SET authority_binding_id=NULL,authority_kind='local', eligibility_revision=eligibility_revision+1 WHERE id=$1", member.ID); err != nil {
-						t.Fatal(err)
-					}
-					bindings, err := store.Bindings(t.Context(), app.OrganizationID, member.ID)
-					if err != nil || len(bindings) != 1 {
-						t.Fatal(err)
-					}
-					if err := store.RevokeBinding(t.Context(), OperatorPrincipal(), app.OrganizationID, member.ID, bindings[0].FactorID); err != nil {
-						t.Fatal(err)
-					}
+					releaseReconciliationBinding(t, store, app.OrganizationID, member.ID)
 				case "fresh login":
 					current, err := verifier.Application(t.Context(), app.OrganizationID)
 					if err != nil {
@@ -153,6 +144,63 @@ func TestReconcileRejectsChangesDuringProviderIO(t *testing.T) {
 				t.Fatal("stale result blocked Member", err)
 			}
 		})
+	}
+}
+
+func releaseReconciliationBinding(t *testing.T, store *Store, organizationID, memberID string) {
+	t.Helper()
+	ctx := t.Context()
+	if _, err := store.pool.Exec(ctx, "UPDATE members SET authority_binding_id=NULL,authority_kind='local', eligibility_revision=eligibility_revision+1 WHERE id=$1", memberID); err != nil {
+		t.Fatal(err)
+	}
+	bindings, err := store.Bindings(ctx, organizationID, memberID)
+	if err != nil || len(bindings) != 1 {
+		t.Fatal("expected one binding", err)
+	}
+	if err := store.RevokeBinding(ctx, OperatorPrincipal(), organizationID, memberID, bindings[0].FactorID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReconcileContinuesAfterBindingRelease(t *testing.T) {
+	ctx := t.Context()
+	store, _, directory, verifier, app, _ := reconciliationFixture(t)
+	verifier.provider = loginDingTalkFunc(func(context.Context, string, string, string, string) (dingtalk.Member, error) {
+		return dingtalk.Member{UnionID: "second-union", UserID: "second-employee"}, nil
+	})
+	if _, err := admitLogin(ctx, verifier, verifiedLogin(t, verifier, app)); err != nil {
+		t.Fatal(err)
+	}
+	var released, remaining string
+	directory.provider = directoryDingTalkFunc(func(_ context.Context, _, _, _, union string) (dingtalk.Member, error) {
+		// UUID ordering varies. Release whichever binding the scan visits first.
+		if released == "" {
+			err := store.pool.QueryRow(ctx, "SELECT member_id FROM dingtalk_identities WHERE provider_id=$1 AND union_id=$2", app.ProviderID, union).Scan(&released)
+			if err != nil {
+				t.Fatal(err)
+			}
+			releaseReconciliationBinding(t, store, app.OrganizationID, released)
+			return dingtalk.Member{}, dingtalk.ErrNotMember
+		}
+		remaining = union
+		employee := "example-employee"
+		if union == "second-union" {
+			employee = "second-employee"
+		}
+		return dingtalk.Member{UnionID: union, UserID: employee, DepartmentIDs: []string{"93"}}, nil
+	})
+	result, err := directory.Reconcile(ctx, app.OrganizationID)
+	if !errors.Is(err, ErrSynchronizationIncomplete) || result.Checked != 2 || result.Conflicts != 1 || result.Present != 1 || result.Departed != 0 {
+		t.Fatalf("checked=%d conflicts=%d present=%d departed=%d err=%v", result.Checked, result.Conflicts, result.Present, result.Departed, err)
+	}
+	current, err := store.Member(ctx, ParseKey[Organization](app.OrganizationID), ParseKey[Member](released))
+	if err != nil || current.Status != "active" {
+		t.Fatal("stale departure blocked the released Member", err)
+	}
+	var departments string
+	err = store.pool.QueryRow(ctx, "SELECT department_ids::text FROM dingtalk_identities WHERE provider_id=$1 AND union_id=$2", app.ProviderID, remaining).Scan(&departments)
+	if err != nil || departments != `["93"]` {
+		t.Fatal("later Member did not receive updated evidence", err)
 	}
 }
 
