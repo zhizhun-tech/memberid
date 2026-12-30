@@ -69,8 +69,29 @@ will replace separate rehire and correction actions.
 | Capability | Status for both providers |
 | --- | --- |
 | [Initial login username](management-api.md#initial-directory-usernames) | Implemented. An optional rule uses a job number or the local part of an email address at creation. |
-| Ongoing display name and managed email updates | Pending in [#508](https://github.com/zhizhun-tech/memberid/issues/508) and [#325](https://github.com/zhizhun-tech/memberid/issues/325). |
-| Bulk changes to profile sources and review of sync problems | Pending in [#520](https://github.com/zhizhun-tech/memberid/issues/520) and [#521](https://github.com/zhizhun-tech/memberid/issues/521). |
+| [Display name and managed email](#primary-source-and-profile-fields) | **Accepted.** Map fields on the primary connection. [#508](https://github.com/zhizhun-tech/memberid/issues/508) covers names and [#325](https://github.com/zhizhun-tech/memberid/issues/325) covers email. |
+| Review sync problems and fill missing login usernames | Pending in [#521](https://github.com/zhizhun-tech/memberid/issues/521). |
+
+## Primary source and profile fields
+
+**Accepted, pending implementation.** Each Member has one primary source
+for employment and profile data. It is the existing [employment authority](member-lifecycle.md),
+either MemberID or a verified external binding. Members in the same
+organization can use different primary sources. Other connections can
+provide sign-in without changing the Member's profile.
+
+Administrators choose field mappings once per connection. They apply to
+all existing and new Members who use that connection as their primary
+source, without per-Member overrides. MemberID manages unsupported and
+unmapped fields locally. A mapped field stays under directory control
+even when the employee has no value or the directory is unavailable.
+
+Changing the primary source or a mapping can replace existing values
+with data from the new source. Fields that return to local management
+keep their current values.
+
+Members in one organization may share an [email address](member-email.md).
+An address alone establishes neither identity nor control of a mailbox.
 
 ## Employment changes and access
 
@@ -645,14 +666,10 @@ during a long pass. Inspect both providers independently.
   `pendingStreamSources` for sources with queued work. See
   [Stream diagnostics](dingtalk.md#directory-event-streams).
 
-Keep employment and profile decisions independent. A matching employment
-lookup can also supply optional department data. Missing profile fields
-establish nothing about employment. A profile write alone cannot renew
-evidence. [Email](https://github.com/zhizhun-tech/memberid/issues/325) and
-[display name](https://github.com/zhizhun-tech/memberid/issues/508) retain
-separate 24-hour refresh plans. Share a response only for the same source,
-tenant and binding when permissions, fields and refresh times all match.
-Evaluate and persist each result separately.
+A matching employment lookup can also supply optional department data.
+Even with a [shared primary source](#primary-source-and-profile-fields),
+missing profile fields say nothing about employment. Updating a profile
+alone cannot renew employment evidence.
 
 ### Synthetic recovery results
 

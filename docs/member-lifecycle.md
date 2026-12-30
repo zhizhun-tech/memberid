@@ -4,6 +4,10 @@ Each Member in an organization has one lifecycle authority. The MemberID managem
 
 Manual and local API creation start under local management. A new Member created by verified external login or explicit directory provisioning starts under that connection. Reuse and linking leave both the authority and creation record intact. An administrator must move authority before revoking that binding. System organization admission still requires its existing approval and verification. Neither a lifecycle change nor a rehire creates an administrator role.
 
+**Accepted, pending implementation.** The same authority will serve as the
+Member's [primary source for mapped profile fields](directory-synchronization.md#primary-source-and-profile-fields).
+Changing it can therefore affect both employment and profile data.
+
 ## Outcomes
 
 | Observation | Authority for this Member | Any other connection |

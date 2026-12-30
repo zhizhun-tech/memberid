@@ -2,6 +2,11 @@
 
 MemberID stores one administrator-managed email attribute per Member and can release it through SAML and OIDC under independent policies. It is an organization-owned directory assertion, not proof of mailbox ownership, an authentication factor, a binding, or an account identifier. Member IDs, OIDC subjects, and persistent SAML NameIDs remain independent of the value.
 
+**Accepted, pending implementation in [#325](https://github.com/zhizhun-tech/memberid/issues/325).**
+Email will follow the [primary source's field mappings](directory-synchronization.md#primary-source-and-profile-fields).
+Local and synchronized addresses may repeat within an organization.
+The sections below describe the current behavior.
+
 ## Authority and provenance
 
 The only supported source is `administrator`. Platform administrators can manage any organization; organization administrators can manage only their own. Admin Portal operations resolve current management authority and require the separate `organizations/{organizationId}/members/{memberId}/email` permission. Ordinary Members, account self-service, and external authentication callbacks cannot update the value. Protected local operator commands retain installation authority. The management API checks the acting Member or application identity.
@@ -10,7 +15,7 @@ Reads return `address`, `source`, `mailboxVerified`, `revision`, `updatedBy`, an
 
 Every effective change records the actor, organization, Member, previous address/revision, resulting value/provenance, and timestamp in the management audit. Attribute and audit commit together; an audit failure rolls back the change. Management history contains personal data and requires appropriate access, backup, and retention controls. Authentication events do not include email values.
 
-Provider contact/profile changes and login methods cannot replace this source. There is no fallback to upstream email, phone numbers, or synthetic addresses. Adding an upstream source requires a separate explicit ownership and conflict policy.
+Provider contact/profile changes and login methods cannot replace this source. There is no fallback to upstream email, phone numbers, or synthetic addresses.
 
 ## Values and updates
 
