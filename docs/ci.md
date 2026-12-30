@@ -23,6 +23,8 @@ Release calculation, publication and their Python tests run the automation tests
 
 ## Nightly failures and release verification
 
+If the registry reports `unknown blob` at the end of a failed SHA image push, CI retries that same tested image after 5 and 15 seconds. Other push errors stop publication immediately. CI records a receipt only when Docker reports a digest for the expected tag and the tested image lists the same repository and digest. Versioned release publication is unchanged.
+
 Full CI is scheduled for 03:17 Beijing time (19:17 UTC on the previous day). Use GitHub Actions notifications for failed runs. Open the failed job and note the selected SHA and digest before investigating. Fix reproducible regressions on a normal PR. For a transient runner failure, rerun the failed jobs for that snapshot.
 
 The full PostgreSQL suite and PR test selections allow 35 minutes per Go package. The OIDC and SAML tests share one package and repeatedly initialize isolated databases under the race detector in Full CI. Two full runs reached 20 minutes with different tests active for only one or two seconds. If a package times out, compare its elapsed time with previous runs and check how long the active test ran before investigating it as a hang.

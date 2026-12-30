@@ -1,9 +1,11 @@
 import json
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+import ci_image
 import full_ci
 from pr_checks import select
 from run_selected_tests import verify
@@ -151,6 +153,43 @@ class PRChecks(unittest.TestCase):
         for changes in ({"Action": "skip"}, {"Action": "fail"}, {"Test": "TestOther"}, {"Package": "other"}):
             with self.assertRaisesRegex(ValueError, "TestSelected"):
                 verify(selection, [json.dumps(event | changes)])
+
+
+class SnapshotPush(unittest.TestCase):
+    repo = "ghcr.io/example/memberid"
+    tag = "sha-" + "1" * 40
+    image = repo + ":" + tag
+    digest = "sha256:" + "2" * 64
+    success = subprocess.CompletedProcess([], 0, f"{tag}: digest: {digest} size: 1153\n")
+    missing = subprocess.CompletedProcess([], 1, "layer: Pushed\nunknown blob\n")
+
+    def test_retry_same_snapshot_and_check_digest(self):
+        pinned = self.repo + "@" + self.digest
+        with (patch.object(ci_image.time, "sleep") as sleep,
+              patch.object(subprocess, "run", side_effect=[self.missing, self.success]) as run,
+              patch.object(subprocess, "check_output", return_value=json.dumps([pinned])) as inspect):
+            self.assertEqual(ci_image.push_snapshot(self.image), pinned)
+            self.assertEqual([call.args[0] for call in run.call_args_list], [["docker", "push", self.image]] * 2)
+            self.assertIn(self.image, inspect.call_args.args[0])
+            sleep.assert_called_once()
+
+    def test_bound_retries_and_stop_on_other_errors(self):
+        denied = subprocess.CompletedProcess([], 1, "denied\n")
+        for failures in ([denied], [self.missing, denied], [self.missing] * 3):
+            with (patch.object(ci_image.time, "sleep") as sleep,
+                  patch.object(subprocess, "run", side_effect=failures) as run,
+                  self.assertRaises(subprocess.CalledProcessError)):
+                ci_image.push_snapshot(self.image)
+            self.assertEqual(run.call_count, len(failures))
+            self.assertEqual(sleep.call_count, len(failures) - 1)
+
+    def test_no_receipt_for_missing_or_mismatched_digest(self):
+        for result in (self.success, subprocess.CompletedProcess([], 0, "layer: Pushed\n")):
+            with (patch.object(subprocess, "run", return_value=result) as run,
+                  patch.object(subprocess, "check_output", return_value='["ghcr.io/other@' + self.digest + '"]'),
+                  self.assertRaises(ValueError)):
+                ci_image.push_snapshot(self.image)
+            run.assert_called_once()
 
 
 class FullValidation(unittest.TestCase):
