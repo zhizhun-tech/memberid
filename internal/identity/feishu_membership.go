@@ -78,6 +78,7 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 		slog.Warn("Applying Feishu departure after inconclusive verification", "providerId", snapshot.providerID)
 		waiting, departed = "", true
 	} else if err != nil {
+		apps.store.profileReadFailure(ctx, snapshot.bindingID, fields, err)
 		return snapshot, false, err
 	}
 	observedAt := time.Now().UTC()

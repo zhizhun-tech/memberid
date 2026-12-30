@@ -34,6 +34,10 @@ func TestPortalProviders(t *testing.T) {
 			return got
 		}
 		org := "organizations/" + f.member.OrganizationID
+		call("GET", "organizations/"+f.otherMember.OrganizationID+"/directory-sync", "", 403)
+		call("GET", org+"/directory-sync", "", 200)
+		call("GET", org+"/directory-sync?after=invalid", "", 400)
+		call("POST", org+"/members/"+f.member.ID+"/directory-sync", fmt.Sprintf(`{"action":"retryProfile","bindingId":%q,"mappingRevision":1,"usernameSource":"none"}`, f.member.ID), 409)
 		sources := org + "/providers"
 		foreign := "organizations/" + f.otherMember.OrganizationID + "/providers"
 		call("GET", foreign, "", 403)

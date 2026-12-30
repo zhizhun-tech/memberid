@@ -60,7 +60,7 @@ func TestFeishuDirectoryScope(t *testing.T) {
 			t.Fatal("optional work data", err)
 		}
 		if denied {
-			if fields.EmployeeID != nil || fields.Department != nil || fields.HireDate != nil {
+			if len(fields.DeniedFields) != 3 || fields.EmployeeID != nil || fields.Department != nil || fields.HireDate != nil {
 				t.Fatal("denied field applied")
 			}
 		} else if fields.EmployeeID == nil || *fields.EmployeeID != "001" || fields.Department == nil || *fields.Department != "Quality" || fields.HireDate == nil || *fields.HireDate != "2025-02-01T00:00:00Z" {

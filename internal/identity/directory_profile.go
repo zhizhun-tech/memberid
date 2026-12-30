@@ -117,10 +117,14 @@ func applyDirectoryProfile(ctx context.Context, tx pgx.Tx, binding string, field
 }
 
 func recordProfileCheck(ctx context.Context, tx pgx.Tx, binding, field, status string, fields *directory.Fields) (bool, error) {
-	tag, err := tx.Exec(ctx, `INSERT INTO directory_profile_checks(binding_id,field,mapping_revision,started_at,status)
- VALUES($1,$2,$3,$4,$5) ON CONFLICT(binding_id,field) DO UPDATE SET
- mapping_revision=EXCLUDED.mapping_revision,started_at=EXCLUDED.started_at,status=EXCLUDED.status
- WHERE directory_profile_checks.mapping_revision<EXCLUDED.mapping_revision OR directory_profile_checks.started_at<EXCLUDED.started_at`, binding, field, fields.Revision, fields.Started, status)
+	reason := fields.FailureReason
+	if status == "unavailable" && slices.Contains(fields.DeniedFields, field) {
+		reason = "permission_denied"
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO directory_profile_checks(binding_id,field,mapping_revision,started_at,status,failure_reason)
+ VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(binding_id,field) DO UPDATE SET
+ mapping_revision=EXCLUDED.mapping_revision,started_at=EXCLUDED.started_at,status=EXCLUDED.status,failure_reason=EXCLUDED.failure_reason
+ WHERE directory_profile_checks.mapping_revision<EXCLUDED.mapping_revision OR directory_profile_checks.started_at<EXCLUDED.started_at`, binding, field, fields.Revision, fields.Started, status, reason)
 	return tag.RowsAffected() == 1, err
 }
 

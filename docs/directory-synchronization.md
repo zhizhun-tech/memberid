@@ -68,7 +68,7 @@ implements both workflows.
 | [Managed email](member-email.md) | **Implemented.** Choose the directory email, enterprise mailbox or local management on the primary connection. |
 | [Display name](#primary-source-and-profile-fields) | **Implemented.** Choose the directory name or, on Feishu, the English name. |
 | [Employee ID, primary department, job title and hire date](management-api.md#member-work-profile) | **Implemented.** [Select work fields](#work-profile-sources) on the primary connection. |
-| Review sync problems and fill missing login usernames | Pending in [#521](https://github.com/zhizhun-tech/memberid/issues/521). |
+| [Review sync problems and fill missing login usernames](management-api.md#directory-sync-review) | **Implemented.** Inspect the current primary source and affected fields. Retry mapped fields or separately apply the username rule to a selected Member. |
 
 ## Primary source and profile fields
 
@@ -107,6 +107,11 @@ OIDC and SAML attributes under the existing disclosure settings.
 Members in one organization may share an [email address](member-email.md).
 An address alone establishes neither identity nor control of a mailbox.
 
+
+The [administrator review](admin-portal.md#directory-sync-review) follows
+the current binding and mapping. A failed read can explain a stale value
+without releasing the field for local editing. Review missing usernames
+separately because fixing a profile should never rename a login.
 ### Work profile sources
 
 Select any of the four fields on a saved connection. A job number is text.
@@ -377,6 +382,7 @@ departure transaction, the change remained unapplied until another check.
 | Bind a directory selection | After the provider call, existing management coordination → organization and source → employee evidence → factor and new binding |
 | Release a directory binding | Existing management coordination → organization → binding and factor → current directory mapping → dependent sessions, grants and requests in departure order |
 | Administrator rehire | Existing management coordination → organization → Member → employment evidence on commit. Release all locks before contacting the provider. |
+| Retry profile sync or fill a missing username | Read the provider first. On commit take existing management coordination → Member → field outcomes and profile values or new login binding. Recheck the actor and source before writing. |
 
 For an external return, check authorization and the submitted confirmation
 before the lookup. Repeat the review in a new transaction after the lookup.

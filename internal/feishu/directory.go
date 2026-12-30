@@ -257,6 +257,26 @@ func (c *Client) Employee(ctx context.Context, id, secret, openID string, userna
 			for key, code := range a.Fields {
 				if code != 0 {
 					unreadable[key] = true
+					if code == 1000 {
+						var field string
+						switch key {
+						case "base_info.name":
+							field = "displayName"
+						case "work_info.job_number":
+							field = "employeeId"
+						case "work_info.job_title", "work_info.job_title.job_title_name":
+							field = "jobTitle"
+						case "base_info.departments", "base_info.departments.name", "base_info.departments.department_id", "base_info.employee_order_in_departments":
+							field = "department"
+						case "work_info.join_date":
+							field = "employeeHireDate"
+						case mail:
+							field = "email"
+						}
+						if field != "" {
+							username.DeniedFields = append(username.DeniedFields, field)
+						}
+					}
 				}
 			}
 			if a.Fields["base_info.name"] != 0 {

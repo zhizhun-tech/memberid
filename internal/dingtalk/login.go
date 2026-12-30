@@ -3,6 +3,7 @@ package dingtalk
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -107,7 +108,7 @@ func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret
 		username.HireDate = directory.HireTimestamp(detail.Result.Hired, time.Millisecond)
 	}
 	if username.Wants("department") {
-		username.Department = client.primaryDepartment(ctx, applicationToken, ids, detail.Result.Orders)
+		username.Department = client.primaryDepartment(ctx, applicationToken, ids, detail.Result.Orders, username)
 	}
 	return Member{UnionID: unionID, UserID: detail.Result.UserID, DisplayName: name, DepartmentIDs: ids}, nil
 }
@@ -133,7 +134,7 @@ func departments(raw json.RawMessage) []string {
 
 // dept_order_list ranks an employee within a department. It cannot pick
 // between departments, but it can reveal an incomplete membership list.
-func (client *Client) primaryDepartment(ctx context.Context, token string, ids []string, raw json.RawMessage) *string {
+func (client *Client) primaryDepartment(ctx context.Context, token string, ids []string, raw json.RawMessage, fields *directory.Fields) *string {
 	if ids == nil || len(ids) > 1 {
 		return nil
 	}
@@ -161,6 +162,9 @@ func (client *Client) primaryDepartment(ctx context.Context, token string, ids [
 	lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	_, err := client.request(lookup, http.MethodPost, "https://oapi.dingtalk.com/topapi/v2/department/get?access_token="+url.QueryEscape(token), map[string]int64{"dept_id": id}, "", false, &reply)
+	if errors.Is(err, ErrDirectoryPermission) {
+		fields.DeniedFields = append(fields.DeniedFields, "department")
+	}
 	if err != nil || reply.Result.ID != id || reply.Result.Name == "" {
 		return nil
 	}

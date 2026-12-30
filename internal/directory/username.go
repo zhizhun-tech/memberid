@@ -45,6 +45,8 @@ func (f *Field) UnmarshalJSON(raw []byte) error {
 // Fields selects independent values from the same directory response.
 // Source and Value belong to the initial username rule.
 type Fields struct {
+	FailureReason                              string
+	DeniedFields                               []string
 	Source, Value                              string
 	Revision                                   int64
 	Started                                    time.Time

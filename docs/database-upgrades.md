@@ -170,8 +170,9 @@ that source assigns fresh IDs, so discard IDs from an abandoned attempt.
 The source target is **62**. Existing OIDC uses start with [email sharing](management-api.md#oidc-email-sharing) disabled. Check the policy for each consuming organization before enabling it. New uses default to Member consent. Earlier approvals and credentials retain their original disclosure limits.
 
 The pending migration permits shared [Member email](member-email.md) and
-adds optional email, display name and work profile mappings and field outcomes. Existing values and audit
-history remain intact. All sources start without mappings. Review downstream
+adds optional email, display name and work profile mappings. Field outcomes
+include a failure category for [administrator review](management-api.md#directory-sync-review).
+Existing values and audit history remain intact. All sources start without mappings. Review downstream
 accounts that rely on unique addresses before permitting duplicates.
 
 The pending migration also adds independent DingTalk and Feishu callback credentials,

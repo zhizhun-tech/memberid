@@ -271,6 +271,20 @@ func (s *Service) registerPeople(routes routeMux) {
 		}
 		return peopleResult(result.JSON200)
 	}))
+	routes.HandleFunc("GET "+organizationPath+"/directory-sync", s.peopleRead([]string{"after"}, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.ListDirectorySyncWithResponse(ctx, p.org, &api.ListDirectorySyncParams{XRequestID: p.id, After: p.value("after")})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("POST "+memberPath+"/directory-sync", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.SyncRequest) (any, error) {
+		result, err := s.sdk.RecoverDirectorySyncWithResponse(ctx, p.org, p.member, &api.RecoverDirectorySyncParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET "+memberPath+"/work-profile", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.GetMemberWorkProfileWithResponse(ctx, p.org, p.member, &api.GetMemberWorkProfileParams{XRequestID: p.id})
 		if err != nil {

@@ -3610,6 +3610,39 @@
         }
       }
     },
+    "/bff/v1/organizations/{organizationId}/directory-sync": {
+      "get": {
+        "operationId": "listDirectorySync",
+        "summary": "List up to 50 Members with profile issues or missing usernames",
+        "parameters": [
+          {"$ref":"#/components/parameters/OrganizationId"},
+          {"$ref":"#/components/parameters/CSRF"},
+          {"in":"query","name":"after","schema":{"type":"string"}}
+        ],
+        "responses": {
+          "200": {"description":"Current issues by Member","content":{"application/json":{"schema":{"$ref":"#/components/schemas/DirectorySyncPage"}}}},
+          "default": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/members/{memberId}/directory-sync": {
+      "post": {
+        "operationId": "recoverDirectorySync",
+        "summary": "Retry mapped fields or assign a missing login username",
+        "parameters": [
+          {"$ref":"#/components/parameters/OrganizationId"},
+          {"$ref":"#/components/parameters/PeopleMember"},
+          {"$ref":"#/components/parameters/CSRF"},
+          {"$ref":"#/components/parameters/Origin"},
+          {"$ref":"#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/SyncRequest"}}}},
+        "responses": {
+          "200": {"description":"Outcome of the selected action","content":{"application/json":{"schema":{"$ref":"#/components/schemas/SyncResult"}}}},
+          "default": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/members/{memberId}/work-profile": {
       "put": {
         "operationId": "putMemberWorkProfile",
@@ -4535,6 +4568,56 @@
         "properties": {
           "consentId": {"$ref": "#/components/schemas/ResourceID"},
           "expectedReview": {"type": "string"}
+        }
+      },
+      "SyncProblem": {
+        "type": "object", "additionalProperties": false,
+        "required": ["field","source","reason"],
+        "properties": {
+          "field": {"type":"string"},
+          "source": {"type":"string"},
+          "reason": {"type":"string"}
+        }
+      },
+      "MemberSync": {
+        "type":"object","additionalProperties":false,
+        "required":["memberId","displayName","mappingRevision","usernameSource","missingUsername","ready","problems"],
+        "properties": {
+          "memberId": {"$ref":"#/components/schemas/ResourceID"},
+          "displayName": {"type":"string"},
+          "providerId": {"$ref":"#/components/schemas/ResourceID"},
+          "providerName": {"type":"string"},
+          "bindingId": {"$ref":"#/components/schemas/ResourceID"},
+          "mappingRevision": {"type":"integer","format":"int64","minimum":0},
+          "usernameSource": {"type":"string"},
+          "missingUsername": {"type":"boolean"},
+          "ready": {"type":"boolean"},
+          "problems": {"type":"array","items":{"$ref":"#/components/schemas/SyncProblem"}}
+        }
+      },
+      "DirectorySyncPage": {
+        "type":"object","additionalProperties":false,
+        "required":["items"],
+        "properties": {
+          "items": {"type":"array","items":{"$ref":"#/components/schemas/MemberSync"}},
+          "nextAfter": {"type":"string"}
+        }
+      },
+      "SyncRequest": {
+        "type":"object","additionalProperties":false,
+        "required":["action","bindingId","mappingRevision","usernameSource"],
+        "properties": {
+          "action": {"type":"string","enum":["retryProfile","fillUsername"]},
+          "bindingId": {"$ref":"#/components/schemas/ResourceID"},
+          "mappingRevision": {"type":"integer","format":"int64","minimum":0},
+          "usernameSource": {"type":"string"}
+        }
+      },
+      "SyncResult": {
+        "type":"object","additionalProperties":false,
+        "required":["outcome"],
+        "properties": {
+          "outcome": {"type":"string","enum":["retried","assigned","missing","invalid","taken"]}
         }
       },
       "MemberWorkProfile": {

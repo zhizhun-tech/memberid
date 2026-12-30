@@ -26,6 +26,7 @@ import {
 } from "@ant-design/icons"
 import { lazy, Suspense, useState } from "react"
 import { AssignmentReview } from "./administrator.tsx"
+import { DirectorySync } from "./directory-sync.tsx"
 import { WorkProfile } from "./work-profile.tsx"
 import { MemberFields, CustomValues } from "./member-fields.tsx"
 import {
@@ -65,6 +66,7 @@ export default function Members({
   const [candidates, choose] = useState(false)
   const [assignment, assign] = useState<Row>()
   const [target, setTarget] = useState<MemberPath>()
+  const [sync, showSync] = useState(false)
   const [importing, showImport] = useState(false)
   const [name, setName] = useState("")
   const { review, feedback } = useReview(workspace)
@@ -171,6 +173,9 @@ export default function Members({
                 从通讯录添加
               </Button>
             )}
+            {!admins && ordinary && (
+              <Button onClick={() => showSync(true)}>同步问题</Button>
+            )}
             {admins && !candidates && (
               <Button type="primary" icon={<PlusOutlined />} onClick={() => changeCandidates(true)}>
                 添加管理员
@@ -184,6 +189,20 @@ export default function Members({
           </Space>
         )}
       </Flex>
+      {sync && !admins && !global && ordinary && (
+        <Drawer title="同步问题" open size="large" onClose={() => showSync(false)}>
+          <DirectorySync
+            key={organizationId}
+            workspace={workspace}
+            organizationId={organizationId}
+            changed={reload}
+            open={(memberId) => {
+              showSync(false)
+              setTarget({ memberId, organizationId })
+            }}
+          />
+        </Drawer>
+      )}
       <Form<Filters>
         key={String(candidates)}
         layout="inline"

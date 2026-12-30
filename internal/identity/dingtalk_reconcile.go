@@ -189,6 +189,7 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 	}
 	member, departed, err := directory.applications.lookupEmployee(ctx, directory.provider, app, snapshot, fields)
 	if err != nil {
+		directory.applications.store.profileReadFailure(ctx, snapshot.bindingID, fields, err)
 		return false, err
 	}
 	// A background check can confirm only the mapping it started with.

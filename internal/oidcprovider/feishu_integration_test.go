@@ -233,6 +233,33 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 		t.Fatalf("unexpected number of provider code exchanges: %d", calls)
 	}
 
+	orgPath := "/api/v1/organizations/" + f.member.OrganizationID
+	syncPath := orgPath + "/members/" + memberB + "/directory-sync"
+	reviewSync := func() map[string]any {
+		t.Helper()
+		for _, raw := range server.request("GET", orgPath+"/directory-sync", "", 200)["items"].([]any) {
+			if item := raw.(map[string]any); item["memberId"] == memberB && item["providerId"] == second && item["missingUsername"] == true {
+				return item
+			}
+		}
+		t.Fatal("missing primary provider")
+		return nil
+	}
+	row := reviewSync()
+	body, err := json.Marshal(map[string]any{"action": "retryProfile", "bindingId": row["bindingId"], "mappingRevision": row["mappingRevision"], "usernameSource": row["usernameSource"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.membershipError = feishu.ErrPermissionDenied
+	server.request("POST", syncPath, string(body), 503)
+	if problem := reviewSync()["problems"].([]any); len(problem) != 1 || problem[0].(map[string]any)["reason"] != "permission_denied" {
+		t.Fatal("missing reason", problem)
+	}
+	provider.membershipError = nil
+	if result := server.request("POST", syncPath, string(body), 200); result["outcome"] != "retried" || len(reviewSync()["problems"].([]any)) != 0 {
+		t.Fatal("retry", result)
+	}
+
 	info := f.userinfo(tokensB["access_token"].(string))
 	f.status(info, 200)
 	if claims := jsonObject(t, info); claims["name"] != "Mapped Name" || claims["sub"] != memberB {

@@ -68,6 +68,21 @@ name. Only platform administrators can set or reset a password. Save the
 one-time result before closing it. Never repeat a write after losing a
 response without checking the current record and operation history.
 
+### Directory sync review
+
+In **成员 → 同步问题**, choose a Member to see the current profile and
+edit local fields. For a mapped field, correct the value in the directory.
+If the application lacks permission, grant it upstream and check the
+employee's visibility. To manage the field locally instead, remove the
+mapping for the connection. That change affects everyone who uses it
+as their primary source.
+
+Use **重试资料同步** to read all mapped fields for one Member now, or
+wait for periodic reconciliation. Check the refreshed list for any
+remaining problems. **补齐用户名** applies the connection's username
+rule separately. If the source value is unavailable or the name is
+taken, open the Member to set a username manually.
+
 ### Domain verification
 
 Open **组织设置 → 域名验证** for the selected organization. Enter a domain
