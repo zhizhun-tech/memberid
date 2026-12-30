@@ -70,6 +70,7 @@ will replace separate rehire and correction actions.
 | --- | --- |
 | [Initial login username](management-api.md#initial-directory-usernames) | Implemented. An optional rule uses a job number or the local part of an email address at creation. |
 | [Display name and managed email](#primary-source-and-profile-fields) | **Accepted.** Map fields on the primary connection. [#508](https://github.com/zhizhun-tech/memberid/issues/508) covers names and [#325](https://github.com/zhizhun-tech/memberid/issues/325) covers email. |
+| [Employee ID, primary department, job title and hire date](management-api.md#member-work-profile) | Administrators maintain these fields locally today. **Accepted.** Sync mapped fields from the primary connection under [#941](https://github.com/zhizhun-tech/memberid/issues/941). |
 | Review sync problems and fill missing login usernames | Pending in [#521](https://github.com/zhizhun-tech/memberid/issues/521). |
 
 ## Primary source and profile fields
@@ -89,6 +90,12 @@ even when the employee has no value or the directory is unavailable.
 Changing the primary source or a mapping can replace existing values
 with data from the new source. Fields that return to local management
 keep their current values.
+
+The [work profile](management-api.md#member-work-profile) follows the same
+mapping rules for employee ID, primary department name, job title and hire
+date. Clear a field only when the source confirms it is empty. Keep the
+last value if the field is unreadable or ambiguous. A profile change alone
+leaves login usernames, employment status and group memberships unchanged.
 
 Members in one organization may share an [email address](member-email.md).
 An address alone establishes neither identity nor control of a mailbox.
