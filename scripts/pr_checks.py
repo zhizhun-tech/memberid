@@ -106,6 +106,8 @@ def integration_tests(paths, previous, database_changed):
                                       "TestAccountLinkKeepsOrganizationsIndependent", "TestPersonalReauthenticationKeepsMember"])
     if CLAIM_PATHS.intersection(paths):
         add("internal/oidcprovider", ["TestMemberTokenOrganization"])
+    if "internal/identity/store.go" in paths or "internal/identity/dingtalk_reconcile.go" in paths:
+        add("internal/identity", ["TestReconcileContinuesAfterBindingRelease"])
     if "scripts/runtime-grants.sql" in paths:
         # Use the deployed roles, including tests that require CREATEROLE.
         add("internal/managementserver", ["TestIndependentServices"])

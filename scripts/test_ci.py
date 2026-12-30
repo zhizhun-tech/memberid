@@ -37,6 +37,15 @@ class PRChecks(unittest.TestCase):
         unrelated = json.loads(select(["internal/oidcprovider/login.go"])["integration"])
         self.assertTrue(historical.isdisjoint(unrelated["internal/identity"]))
 
+    def test_dingtalk_release_during_reconciliation(self):
+        test = "TestReconcileContinuesAfterBindingRelease"
+        for path in ("store.go", "dingtalk_reconcile.go"):
+            with self.subTest(path=path):
+                selected = json.loads(select(["internal/identity/" + path])["integration"])
+                self.assertIn(test, selected["internal/identity"])
+        unrelated = json.loads(select(["internal/identity/administrators.go"])["integration"])
+        self.assertNotIn(test, unrelated["internal/identity"])
+
     def test_portal_database_lifecycle(self):
         for path in ("internal/portalstore/0001_portal.sql", "internal/portalstore/sessions.go",
                      "internal/operatorcli/bff.go", "internal/recovery/backup.go",
