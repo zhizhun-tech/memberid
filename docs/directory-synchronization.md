@@ -38,7 +38,7 @@ use synthetic directories. For periodic checks, size each provider by `eligible`
 | Capability | DingTalk | Feishu |
 | --- | --- | --- |
 | [Default Member match](#default-member-matching-on-return) | Match the verified UnionID on the same source. Fresh sign-in can recognize a changed UserID. | Match the verified OpenID on the same source. A new, unbound OpenID follows the new hire policy. |
-| Administrator rehire or correction through the external authority | Both actions require a fresh check and can fail when the UserID changes despite a stable UnionID ([#925](https://github.com/zhizhun-tech/memberid/issues/925)). | Both actions require a fresh check of the original binding. A different OpenID cannot confirm it. |
+| Administrator rehire or correction through the external authority | Both actions accept a new, unoccupied UserID after a fresh check of the same source and UnionID. | Both actions require a fresh check of the original binding. A different OpenID cannot confirm it. |
 | [Administrator choice of Member](#choosing-a-member-on-return) | **Accepted.** For example, start a separate Member even when the UnionID matches. | **Accepted.** For example, reuse the original Member even when the OpenID changes. |
 
 Both choices apply to both providers. [#923](https://github.com/zhizhun-tech/memberid/issues/923)
@@ -144,13 +144,11 @@ may therefore recognize its existing account and retain permissions it manages.
 A new Member receives a distinct subject. Neither outcome restores revoked
 MemberID access.
 
-**Current DingTalk limitation.** When DingTalk manages employment and
-automatic reactivation is enabled, a
-[fresh sign-in](../internal/identity/dingtalk_login.go) can record a new
-UserID for the same UnionID. With it disabled, a blocked sign-in rolls back
-that update. [Administrator confirmation](../internal/identity/lifecycle_verification.go)
-uses a [lookup](../internal/identity/dingtalk_reconcile.go) that requires the
-stored UserID. A preview can succeed while both rehire and correction fail.
+When DingTalk manages employment, [administrator confirmation](../internal/identity/lifecycle_verification.go)
+can update the UserID on the original Member even with automatic reactivation
+off. The Member keeps the same subject. A conflicting mapping or a new
+departure during verification prevents the return. [Background checks](../internal/identity/dingtalk_reconcile.go)
+still require the stored UserID.
 
 ### Choosing a Member on return
 
@@ -251,8 +249,8 @@ where supported triggers verification. A missed event can leave the
 binding marked departed until someone initiates a check. An administrator
 can [preview a rehire or correction](member-lifecycle.md#administration)
 without a prior positive lookup. Confirmation checks the authoritative
-binding live. With unchanged identifiers, no prior sign-in or full scan
-is required. See the [changed UserID limitation](#default-member-matching-on-return).
+binding live. No prior sign-in or full scan is required when the
+[identity matches](#default-member-matching-on-return).
 Operators can also explicitly reconcile a DingTalk source.
 
 Resume polling on positive employment evidence committed for that binding.

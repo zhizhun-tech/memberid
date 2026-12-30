@@ -121,6 +121,126 @@ func TestLifecycleReturnOnDemand(t *testing.T) {
 	}
 }
 
+func TestLifecycleDingTalkChangedUserID(t *testing.T) {
+	for _, action := range []string{"rehire", "correct"} {
+		t.Run(action, func(t *testing.T) {
+			ctx := t.Context()
+			store, apps, dir, verifier, app, member := reconciliationFixture(t)
+			org := member.OrganizationID
+			api := NewManagementService(store, apps, nil, time.Hour)
+			admin := groupAdmin(t, store, org, 70)
+			group, err := api.CreateGroup(ctx, admin, org, "Field", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := api.SetGroupMember(ctx, admin, org, group.ID, member.ID, 1, true); err != nil {
+				t.Fatal(err)
+			}
+			stale := verifiedLogin(t, verifier, app)
+			if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, "leave", "user_leave_org", 1)); err != nil {
+				t.Fatal(err)
+			}
+			returning := verifiedLogin(t, verifier, app)
+			returning.member.UserID = "new-employee"
+			if _, err := admitLogin(ctx, verifier, returning); !errors.Is(err, ErrNotFound) {
+				t.Fatal("automatic reactivation disabled", err)
+			}
+			dir.provider = directoryDingTalkFunc(func(_ context.Context, _, _, _, union string) (dingtalk.Member, error) {
+				if union != returning.member.UnionID {
+					t.Fatal("wrong UnionID", union)
+				}
+				return returning.member, nil
+			})
+			apps.checker = testDingTalkChecks{apps.checker, dir.provider}
+			change := LifecycleChange{Action: action}
+			if action == "correct" {
+				change.GroupIDs = []string{group.ID}
+				change.ClientIDs = []string{}
+			}
+			review, err := api.ChangeLifecycle(ctx, admin, org, member.ID, change, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			change.Confirmation = review.Confirmation
+			if _, err := api.ChangeLifecycle(ctx, admin, org, member.ID, change, true); err != nil {
+				t.Fatal("confirm return with new UserID", err)
+			}
+			var assigned bool
+			if err := store.pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM member_group_memberships WHERE member_id=$1 AND group_id=$2)", member.ID, group.ID).Scan(&assigned); err != nil || assigned != (action == "correct") {
+				t.Fatal("group selection", assigned, err)
+			}
+			if result, err := dir.Reconcile(ctx, org); err != nil || result.Present != 1 {
+				t.Fatal("current mapping unavailable to reconciliation", result, err)
+			}
+			stale.member.UserID = returning.member.UserID
+			if _, err := admitLogin(ctx, verifier, stale); !errors.Is(err, ErrStaleVerification) {
+				t.Fatal("revived pre-departure proof", err)
+			}
+			fresh := verifiedLogin(t, verifier, app)
+			fresh.member.UserID = returning.member.UserID
+			verified, err := admitLogin(ctx, verifier, fresh)
+			if err != nil {
+				t.Fatal(err)
+			}
+			members, err := store.EligibleMembers(ctx, verified.Factor.ID)
+			if err != nil || len(members) != 1 || members[0].ID != member.ID {
+				t.Fatal("changed Member or subject", members, err)
+			}
+		})
+	}
+}
+
+func TestLifecycleDingTalkReturnConflict(t *testing.T) {
+	ctx := t.Context()
+	store, apps, dir, verifier, app, member := reconciliationFixture(t)
+	org := member.OrganizationID
+	api := NewManagementService(store, apps, nil, time.Hour)
+	admin := groupAdmin(t, store, org, 70)
+	other := verifiedLogin(t, verifier, app)
+	other.member.UserID, other.member.UnionID = "occupied", "other-union"
+	verified, err := admitLogin(ctx, verifier, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, "leave", "user_leave_org", 1)); err != nil {
+		t.Fatal(err)
+	}
+	change := LifecycleChange{Action: "rehire"}
+	review, err := api.ChangeLifecycle(ctx, admin, org, member.ID, change, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change.Confirmation = review.Confirmation
+	for _, employee := range []dingtalk.Member{
+		{UnionID: "different", UserID: "example-employee"},
+		{UnionID: "example-union"},
+		{UnionID: "example-union", UserID: "occupied"},
+		{UnionID: "example-union", UserID: "departing"},
+	} {
+		apps.checker = testDingTalkChecks{apps.checker, directoryDingTalkFunc(func(call context.Context, _, _, _, _ string) (dingtalk.Member, error) {
+			if employee.UserID == "departing" {
+				leave := directoryEvent(app, "next", "user_leave_org", 2)
+				leave.UserIDs = []string{employee.UserID}
+				if err := dir.acceptDirectoryEvent(call, app, leave); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return employee, nil
+		})}
+		if _, err := api.ChangeLifecycle(ctx, admin, org, member.ID, change, true); !errors.Is(err, ErrConflict) {
+			t.Fatal("expected conflicting evidence", employee, err)
+		}
+		state, err := readDirectorySnapshot(ctx, store.pool, org, member.ID)
+		if err != nil || !state.departed || !state.externalDeparture || state.employeeID != "example-employee" {
+			t.Fatal("failed confirmation changed the binding", state, err)
+		}
+	}
+	members, err := store.EligibleMembers(ctx, verified.Factor.ID)
+	if err != nil || len(members) != 1 || members[0].ID == member.ID {
+		t.Fatal("unrelated Member affected", members, err)
+	}
+}
+
 func TestLifecycleDepartureAndCorrection(t *testing.T) {
 	ctx := t.Context()
 	s, apps, dir, _, app, m := reconciliationFixture(t)

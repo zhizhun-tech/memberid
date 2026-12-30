@@ -53,7 +53,16 @@ func (s *ManagementService) verifyReturn(ctx context.Context, org, id string, so
 			if current.directoryEligibility != snapshot.directoryEligibility || current.employmentRevision != snapshot.employmentRevision || !at.Add(time.Minute).After(time.Now()) {
 				return ErrConflict
 			}
-			if err := recordDingTalkPresence(ctx, tx, id, member, at); err != nil {
+			// A departure for the newly verified UserID may not yet be
+			// associated with this Member in the local directory.
+			interrupted, err := dingTalkDepartureSince(ctx, tx, app.DingTalkApplication, snapshot.employeeID, member.UserID)
+			if err != nil {
+				return err
+			}
+			if interrupted {
+				return ErrConflict
+			}
+			if err := recordDingTalkPresence(ctx, tx, id, app.ProviderID, snapshot.employeeID, member, at); err != nil {
 				return err
 			}
 			return writeEmployment(ctx, tx, source.BindingID, at, false)

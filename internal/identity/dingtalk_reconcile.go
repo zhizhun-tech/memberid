@@ -189,6 +189,10 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 	if err != nil {
 		return false, err
 	}
+	// A background check can confirm only the mapping it started with.
+	if !departed && member.UserID != snapshot.employeeID {
+		return false, ErrConflict
+	}
 	return departed, directory.persistObservation(ctx, app, memberID, snapshot, member, departed)
 }
 
@@ -212,7 +216,7 @@ func (apps *DingTalkApplications) lookupEmployee(ctx context.Context, provider D
 	if err != nil && !departed {
 		return dingtalk.Member{}, false, unavailableProvider(err)
 	}
-	if !departed && (member.UnionID != snapshot.unionID || member.UserID != snapshot.employeeID) {
+	if !departed && (member.UnionID != snapshot.unionID || member.UserID == "") {
 		return dingtalk.Member{}, false, ErrConflict
 	}
 	return member, departed, nil
@@ -263,11 +267,32 @@ func (directory *DingTalkDirectory) persistObservation(ctx context.Context, app 
 		if departed {
 			return invalidateDingTalkVerifications(ctx, tx, app.ProviderID, []string{snapshot.employeeID})
 		}
-		return recordDingTalkPresence(ctx, tx, memberID, member, observedAt)
+		return recordDingTalkPresence(ctx, tx, memberID, app.ProviderID, snapshot.employeeID, member, observedAt)
 	})
 }
 
-func recordDingTalkPresence(ctx context.Context, tx pgx.Tx, memberID string, member dingtalk.Member, observedAt time.Time) error {
+// The organization lock excludes new departures while we check both UserIDs.
+func dingTalkDepartureSince(ctx context.Context, tx pgx.Tx, app DingTalkApplication, previous, current string) (bool, error) {
+	var interrupted bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM dingtalk_provisioning_guards
+ WHERE provider_id=$1 AND external_member_id IN ($2,$3) AND departure_revision>$4)`,
+		app.ProviderID, previous, current, app.directoryRevision).Scan(&interrupted)
+	return interrupted, err
+}
+
+func recordDingTalkPresence(ctx context.Context, tx pgx.Tx, memberID, providerID, previous string, member dingtalk.Member, observedAt time.Time) error {
+	if previous != member.UserID {
+		// Keep the interruption visible to older proofs for the same UnionID.
+		_, err := tx.Exec(ctx, `INSERT INTO dingtalk_provisioning_guards AS g(provider_id,external_member_id,departure_revision,expires_at)
+ SELECT provider_id,$3,departure_revision,expires_at FROM dingtalk_provisioning_guards
+ WHERE provider_id=$1 AND external_member_id=$2 AND departure_revision>0 AND expires_at>clock_timestamp()
+ ON CONFLICT (provider_id,external_member_id) DO UPDATE SET
+ departure_revision=greatest(g.departure_revision,excluded.departure_revision),
+ expires_at=greatest(g.expires_at,excluded.expires_at)`, providerID, previous, member.UserID)
+		if err != nil {
+			return err
+		}
+	}
 	var err error
 	var departments []byte
 	if member.DepartmentIDs != nil {
@@ -276,6 +301,6 @@ func recordDingTalkPresence(ctx context.Context, tx pgx.Tx, memberID string, mem
 			return err
 		}
 	}
-	_, err = tx.Exec(ctx, "UPDATE dingtalk_identities SET department_ids=COALESCE($2::jsonb,department_ids),verified_at=$3 WHERE member_id=$1", keyOf[Member](memberID), departments, observedAt)
-	return err
+	_, err = tx.Exec(ctx, "UPDATE dingtalk_identities SET external_member_id=$2,department_ids=COALESCE($3::jsonb,department_ids),verified_at=$4 WHERE member_id=$1", keyOf[Member](memberID), member.UserID, departments, observedAt)
+	return storageError(err)
 }

@@ -173,9 +173,9 @@ Compare DingTalk and Feishu in the [directory synchronization feature matrix](di
 See [departure detection](directory-synchronization.md#departure-detection) for how Stream and periodic checks work together and how to measure the delay. The [targeted check for conflicting departure evidence](directory-synchronization.md#conflicting-departure-evidence) is accepted for #513 and awaits implementation.
 
 See [default Member matching on return](directory-synchronization.md#default-member-matching-on-return)
-when the UnionID stays the same and the UserID changes. Reconciliation and
-administrator confirmation currently require the stored UserID. With automatic
-reactivation off, a departed Member cannot complete this change by signing in.
+when the UnionID stays the same and the UserID changes. With automatic
+reactivation off, an administrator can confirm the new UserID during rehire
+or correction. Reconciliation uses the updated mapping after confirmation.
 
 The configured authentication process (`memberid-identity --directory`) starts a reconciliation worker. The elected worker checks enabled DingTalk applications in enabled organizations on startup, then waits 15 minutes after each completed pass. Applications configured during a pass are picked up by that or a subsequent pass. It checks stored application credentials first, including recovery of previously revoked authorization. For an active application, it visits admitted external identities that retain an active DingTalk binding without a confirmed departure, in bounded pages. Explicit operator reconciliation includes [possible returns](directory-synchronization.md#detecting-a-return). It does not enumerate arbitrary provider users, provision new Members, restore revoked bindings, or create login sessions and grants.
 
