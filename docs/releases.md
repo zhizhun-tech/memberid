@@ -42,7 +42,7 @@ Apply the [schema version policy](database-upgrades.md#schema-version-policy) to
 
 ## Confirm and publish
 
-Before publication, compare the selected build with the latest frozen schema and its migration history. Keep checksum evidence with the operator record. The release workflow reads the numeric target from source and offers `rc`, `stable`, and `promote`.
+Preview and publication both [check frozen migrations](database-upgrades.md#checking-frozen-migrations) on the exact commit selected by the CI run or RC before updating registry aliases or creating a release. A new freeze since preview can therefore block confirmation. Keep checksum evidence with the operator record. The release workflow reads the numeric target from source and offers `rc`, `stable`, and `promote`.
 
 Unversioned commits and Alpha releases follow the same schema rules. Both leave a pending migration open under its current target number, as do PR merges and `sha-<commit>` images. Only publication of a numbered service release other than Alpha freezes the schema. If the same commit later ships as a Beta, RC, or stable release, the freeze takes effect at that publication.
 

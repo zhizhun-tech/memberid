@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import check_migrations as migrations
 import ci_image
 import publish_release as publish
 from release_version import git, impact, plan
@@ -33,6 +34,130 @@ class ReleaseTests(unittest.TestCase):
     def commit(self, title):
         git("commit", "--quiet", "--allow-empty", "-m", title)
         return git("rev-parse", "HEAD")
+
+    def migration_fixture(self):
+        core = Path("internal/identity/migrations/0062_browser_sign_ins.sql")
+        portal = Path("internal/portalstore/0002_accounts.sql")
+        spec = Path("packaging/components.json")
+        for path in (core, portal, spec):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        core.write_text("SELECT 62;\n")
+        portal.write_text("SELECT 2;\n")
+        spec.write_text(json.dumps({"schemaVersion": 62, "bffSchemaVersion": 2, "components": {}}))
+        Path("internal/identity/database_upgrade.go").write_text("package identity\nconst SchemaVersion = 62\n")
+        git("add", ".")
+        self.commit("feat: establish released migrations")
+        return core, portal
+
+    def test_staged_migrations(self):
+        core, portal = self.migration_fixture()
+        pending = core.with_name("0063_directory_sync.sql")
+        pending.write_text("SELECT 63;\n")
+        git("add", ".")
+        with self.assertRaisesRegex(ValueError, "git fetch --tags"):
+            migrations.check_staged()
+        git("tag", "0.17.0")
+        core.write_text("unstaged edit")
+        migrations.check_staged()
+        git("add", ".")
+        core.write_text("SELECT 62;\n")
+        with self.assertRaisesRegex(ValueError, "0.17.0.*0062_browser_sign_ins"):
+            migrations.check_staged()
+        git("add", ".")
+        pending.write_text("revised pending step")
+        portal.with_name("0003_pending.sql").write_text("new step")
+        git("add", ".")
+        migrations.check_staged()
+        for change in ("add", "delete", "rename"):
+            with self.subTest(change=change):
+                extra = portal.with_name("0002_extra.sql")
+                if change == "add":
+                    extra.write_text("additional frozen fragment")
+                elif change == "delete":
+                    portal.unlink()
+                else:
+                    portal.rename(portal.with_name("0003_renamed.sql"))
+                git("add", "-A")
+                with self.assertRaisesRegex(ValueError, "0.17.0.*portalstore/0002_"):
+                    migrations.check_staged()
+                if change == "add":
+                    extra.unlink()
+                elif change == "delete":
+                    portal.write_text("SELECT 2;\n")
+
+    def release(self, tag, schema=62, bff=2):
+        git("tag", tag)
+        receipt = {"version": tag, "commit": git("rev-parse", "HEAD"),
+                   "schemaVersion": schema, "bffSchemaVersion": bff}
+        return {"tag_name": tag, "draft": False, "published_at": "2026-01-01",
+                "body": "```json\n" + json.dumps(receipt) + "\n```"}
+
+    def test_published_migrations(self):
+        core, _ = self.migration_fixture()
+        stable = self.release("0.17.0")
+        pending = core.with_name("0063_directory_sync.sql")
+        pending.write_text("pending")
+        git("add", ".")
+        self.commit("feat: open a pending step")
+        alpha = self.release("0.18.0-alpha.1", 63)
+        draft = dict(self.release("0.18.0-beta.1", 63), draft=True)
+        beta = self.release("0.18.0-beta.2", 63)
+        rc = self.release("0.18.0-rc.1", 63)
+        pending.write_text("revised")
+        git("add", ".")
+        candidate = self.commit("fix: revise a pending step")
+        with patch.object(migrations, "gh") as gh:
+            gh.return_value = "[[]]"
+            with self.assertRaisesRegex(ValueError, "No published release"):
+                migrations.check_published("example/memberid", candidate)
+            gh.return_value = json.dumps([[dict(stable, body="")]])
+            with self.assertRaisesRegex(ValueError, "receipt"):
+                migrations.check_published("example/memberid", candidate)
+            wrong_commit = stable["body"].replace(git("rev-parse", "0.17.0"), candidate)
+            gh.return_value = json.dumps([[dict(stable, body=wrong_commit)]])
+            with self.assertRaisesRegex(ValueError, "tag disagree"):
+                migrations.check_published("example/memberid", candidate)
+            gh.return_value = json.dumps([[alpha, draft], [stable]])
+            migrations.check_published("example/memberid", candidate)
+            for frozen in (beta, rc):
+                gh.return_value = json.dumps([[stable], [frozen]])
+                with self.assertRaisesRegex(ValueError, frozen["tag_name"] + ".*0063_directory"):
+                    migrations.check_published("example/memberid", candidate)
+
+    def test_independent_portal_freeze(self):
+        _, portal = self.migration_fixture()
+        stable = self.release("0.17.0")
+        candidate = git("rev-parse", "HEAD")
+        portal.with_name("0003_sessions.sql").write_text("new portal step")
+        git("add", ".")
+        self.commit("feat: extend the portal schema")
+        patch_release = self.release("0.17.1", bff=3)
+        with patch.object(migrations, "gh", return_value=json.dumps([[stable, patch_release]])):
+            with self.assertRaisesRegex(ValueError, "0.17.1.*portalstore/0003_sessions"):
+                migrations.check_published("example/memberid", candidate)
+
+    def test_release_checks_selected_commit_before_writes(self):
+        core, _ = self.migration_fixture()
+        stable = self.release("0.17.0")
+        core.write_text("directory changes under 62")
+        git("add", ".")
+        selected = self.commit("feat: change a frozen step")
+        core.write_text("SELECT 62;\n")
+        git("add", ".")
+        self.commit("fix: restore the base migration")
+        digest = "sha256:" + "a" * 64
+        env = {"GITHUB_REPOSITORY": "example/memberid", "RELEASE_MODE": "stable", "RELEASE_SOURCE": "123/1",
+               "STAGING_BUILD": f"{selected}@{digest}"}
+        with (patch.object(publish, "os", SimpleNamespace(environ=env)),
+              patch.object(publish, "from_run", return_value=(selected, digest)),
+              patch.object(migrations, "gh", return_value=json.dumps([[stable]])),
+              patch.object(publish, "api") as api, patch.object(publish, "Registry") as registry):
+            for confirm in ("", "0.18.0"):
+                env["CONFIRM_VERSION"] = confirm
+                with self.assertRaisesRegex(ValueError, "0.17.0.*0062_browser_sign_ins"):
+                    publish.main()
+            registry.assert_not_called()
+            api.assert_not_called()
 
     def test_titles_and_bumps(self):
         for title in ("missing type", "fix: ", "fix: first\nsecond", "fix scope: incorrect"):
@@ -104,6 +229,7 @@ class ReleaseTests(unittest.TestCase):
                "CONFIRM_VERSION": "", "ROLLING_FROM": "", "DECLARE_API": "false"}
         with (patch.object(publish, "os", SimpleNamespace(environ=env)),
               patch.object(publish, "from_run", return_value=(self.sha, digest)),
+              patch.object(publish, "check_published") as check_migrations,
               patch.object(publish, "api", side_effect=api) as api_mock,
               patch.object(ci_image, "api", side_effect=api),
               patch.object(publish, "validated_run", return_value="321/1") as validate,
@@ -138,6 +264,7 @@ class ReleaseTests(unittest.TestCase):
             env["STAGING_BUILD"] = f"{self.sha}@{digest}"
             publish.main()
             publish.main()
+            check_migrations.assert_called_with(repo, self.sha)
             self.assertEqual(git("rev-parse", "0.1.0"), self.sha)
             self.assertEqual(aliases, {"0.1.0-rc.1": digest, "0.1.0": digest})
             receipt = json.loads(releases["0.1.0"]["body"].splitlines()[1])
@@ -174,6 +301,7 @@ class ReleaseTests(unittest.TestCase):
                "RELEASE_SOURCE": "123/1", "ROLLING_FROM": "0.1.0"}
         with (patch.object(publish, "os", SimpleNamespace(environ=env)),
               patch.object(publish, "from_run", return_value=(self.sha, "sha256:" + "a" * 64)),
+              patch.object(publish, "check_published"),
               patch.object(publish, "component_metadata", return_value={"bffSchemaVersion": 2}),
               patch.object(publish, "from_release", return_value={"schemaVersion": 30, "bffSchemaVersion": 1}),
               patch.object(publish, "Registry") as registry):
@@ -188,6 +316,7 @@ class ReleaseTests(unittest.TestCase):
         env["STAGING_BUILD"] = f"{self.sha}@{digest}"
         with (patch.object(publish, "os", SimpleNamespace(environ=env)),
               patch.object(publish, "from_run", return_value=(self.sha, digest)),
+              patch.object(publish, "check_published"),
               patch.object(publish, "validated_run") as validate, patch.object(publish, "api") as api,
               patch.object(publish, "Registry") as registry, contextlib.redirect_stdout(io.StringIO())):
             validate.side_effect = ["10/1", ValueError("GitLab session was skipped")]

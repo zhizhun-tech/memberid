@@ -74,6 +74,7 @@ class PRChecks(unittest.TestCase):
             return {key for key, value in select(paths).items() if value == "true"}
 
         for path in ("scripts/release_version.py", "scripts/publish_release.py", "scripts/test_release.py",
+                     "scripts/check_migrations.py",
                      ".github/workflows/release.yml"):
             self.assertEqual(checks(path), {"automation"})
         self.assertEqual(checks("packaging/Dockerfile"), {"package", "image"})

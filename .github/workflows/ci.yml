@@ -144,6 +144,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check frozen database migrations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/check_migrations.py --published
       - name: Install reviewed Gitleaks release
         run: |
           curl --fail --silent --show-error --location \

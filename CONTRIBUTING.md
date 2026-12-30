@@ -10,9 +10,9 @@ From the repository root, inspect the existing hooks configuration and verify th
 git config --local core.hooksPath .githooks
 ```
 
-The hooks require Gitleaks on Git's PATH and reject whitespace errors, detected secrets, and known coding-agent attribution patterns. Never bypass them with `--no-verify`. Review identities, messages, and raw collaboration text against the [attribution rules](AGENTS.md#coding-agent-attribution) even when automated checks pass.
+The hooks require Python 3 and Gitleaks on Git's PATH and reject whitespace errors, detected secrets, and known coding-agent attribution patterns. Never bypass them with `--no-verify`. Review identities, messages, and raw collaboration text against the [attribution rules](AGENTS.md#coding-agent-attribution) even when automated checks pass.
 
-Every commit requires a successful scan of exactly what is staged. If the versioned pre-commit hook is unavailable, run `git diff --cached --check` and `gitleaks git --pre-commit --staged --redact` directly. Repeat the checks whenever the staged content changes. If Gitleaks is missing, fails to finish, or reports a finding, stop before committing and report the reason with secrets redacted. Obtain explicit installation approval separately from permission to commit.
+Every commit requires a successful scan of exactly what is staged. If the versioned pre-commit hook is unavailable, run `git diff --cached --check`, `python3 -B scripts/check_migrations.py --staged` and `gitleaks git --pre-commit --staged --redact` directly. Repeat the checks whenever the staged content changes. If Gitleaks is missing, fails to finish, or reports a finding, stop before committing and report the reason with secrets redacted. Obtain explicit installation approval separately from permission to commit.
 
 Review each fixture exception. For a confirmed false positive, add the finding's fingerprint to `.gitleaksignore` or limit a `.gitleaks.toml` allowlist entry to that specific finding. Include the following section when creating `.gitleaks.toml` to keep the built-in rules active.
 
@@ -83,6 +83,8 @@ If an affected grant cannot safely be narrowed, explain why it must end, identif
 Follow the [schema version policy](docs/database-upgrades.md#schema-version-policy). Keep the schema 26 fixture and all released migration steps intact. Check the latest frozen schema and the pending step on `main` before assigning a number. The first change requiring an upgrade opens the next step. Fold concurrent changes into that step while it is pending and test the combined result in execution order.
 
 You may set `SchemaVersion` to `N+1` in the first commit that requires a migration, before assigning a service version. Keep editing that step under `N+1` across unversioned commits, PR merges, SHA snapshots, and Alpha releases. None of these events consumes another schema number or freezes the step.
+
+The pre-commit hook checks staged migration changes offline against the highest local Beta, RC or stable version tag and its component manifest. Run `git fetch --tags` to refresh missing or stale tags. A local tag can precede publication. The required `Repository security` check uses [published releases](docs/database-upgrades.md#checking-frozen-migrations) for the PR merge result.
 
 Recheck the release history before merging. If a numbered service release other than Alpha has shipped that step, preserve its exact contents and move any further database changes into the next forward migration. This applies even between two Betas or two RCs for the same service version.
 

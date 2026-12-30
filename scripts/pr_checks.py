@@ -25,7 +25,7 @@ DATABASE_INPUTS = (
     "dev/postgres.mjs", "scripts/native-integration.mjs", "scripts/ci-postgres.sh", "internal/pgtools/*",
 )
 RELEASE_AUTOMATION = {
-    "scripts/ci_image.py", "scripts/full_ci.py", "scripts/publish_release.py",
+    "scripts/check_migrations.py", "scripts/ci_image.py", "scripts/full_ci.py", "scripts/publish_release.py",
     "scripts/release_version.py", "scripts/test_release.py", "scripts/test_ci.py",
     ".github/workflows/release.yml",
 }
