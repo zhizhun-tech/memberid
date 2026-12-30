@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -116,6 +117,31 @@ class PRChecks(unittest.TestCase):
             tests = json.loads(select([path], {path: before})["integration"])["internal/oidcprovider"]
             self.assertIn(expected, tests)
             self.assertNotIn("TestManagementQueryProfile", tests)
+
+    def test_local_helper_runs_its_file_but_shared_or_uncertain_changes_run_the_package(self):
+        header = "//go:build integration\n\npackage example\n"
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "local_test.go"
+            other = path.with_name("other_test.go")
+
+            def selected(helper, indirect="", sibling=""):
+                current = (header + helper + "\n" + indirect + "\n"
+                           "func TestLocal(t *testing.T) { local() }\nfunc TestAnother(t *testing.T) {}\n")
+                path.write_text(current, encoding="utf-8")
+                other.write_text(header + "func TestOther(t *testing.T) { " + sibling + " }\n", encoding="utf-8")
+                previous = {path.as_posix(): current.replace("before()", "after()")}
+                return json.loads(select(list(previous), previous)["integration"])[path.parent.as_posix()]
+
+            helper = "func local() { before() }"
+            self.assertEqual(selected(helper), ["TestAnother", "TestLocal"])
+            method = "func (f fixture) local() { before() }"
+            self.assertEqual(selected(method, "func wrapper() { f.local() }"), ["TestAnother", "TestLocal"])
+            for args in ((helper, "", "local()"), (helper, "func shared() { local() }", "shared()"),
+                         ("func init() { before() }",), (method, "type caller interface { local() }"),
+                         (method, "", "f.local()"),
+                         ("var local = before()",)):
+                with self.subTest(args=args):
+                    self.assertIn("TestOther", selected(*args))
 
     def test_expected_results_require_named_pass_in_correct_package(self):
         selection = {"internal/example": ["TestSelected"]}
