@@ -296,9 +296,10 @@ preserves the revision. The `member.workProfile.update` audit event records
 the actor, organization, Member, changed field names and revision transition
 without copying the profile values.
 
-These are locally maintained values. An employee ID preserves leading zeros
-and may repeat. Never use it to identify or link accounts. Department
-membership in a group and activation dates require separate decisions.
+Administrators currently maintain these values locally. Employee IDs
+preserve leading zeros and may repeat. Never use them to identify or link
+accounts. Department names do not assign groups. Hire dates do not
+activate Members.
 
 | Integration | Effect of saving a work profile |
 | --- | --- |
@@ -306,6 +307,10 @@ membership in a group and activation dates require separate decisions.
 | OIDC | No new ID Token or UserInfo claims, including under `profile`. |
 | SCIM | No additional User attributes. Potential mappings to enterprise `employeeNumber`, enterprise `department` and core `title` are deferred. No hire-date mapping is assumed. |
 | Directory sources | No import, synchronization or outbound provisioning. |
+
+**Accepted, pending implementation in [#941](https://github.com/zhizhun-tech/memberid/issues/941).**
+The four work profile fields will follow the [primary source mappings](directory-synchronization.md#primary-source-and-profile-fields).
+The department field will hold a single primary department name.
 
 ## Signed-in Member access
 
