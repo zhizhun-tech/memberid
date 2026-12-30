@@ -72,6 +72,7 @@ func TestDirectoryCallbackCutover(t *testing.T) {
 	}
 	keys := DirectoryCallbackInput{ExpectedRevision: new(int64(0)), Token: rand.Text(), EncryptionKey: strings.Repeat(rand.Text(), 2)[:43]}
 	challenge, wire := callbackRequest(t, app, keys, `{"EventType":"check_url"}`)
+	challenge.Set("msg_signature", challenge.Get("signature"))
 	proof := verifiedLogin(t, verifier, app)
 	save(keys, nil)
 	if _, err := admitLogin(ctx, verifier, proof); err != nil {
