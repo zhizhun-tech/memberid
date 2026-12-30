@@ -132,6 +132,16 @@ UPDATE authentication_factors f SET status='disabled',released_order=nextval('au
 FROM member_auth_factor_bindings b
 WHERE f.id=b.authentication_factor_id AND b.status='revoked' AND b.factor_type IN ('dingtalk','feishu');
 
+-- Keep callback credentials and concurrency checks independent of sign-in.
+ALTER TABLE dingtalk_applications
+    ADD COLUMN callback_revision bigint NOT NULL DEFAULT 0 CHECK (callback_revision >= 0),
+    ADD COLUMN callback_ciphertext bytea,
+    ADD CONSTRAINT dingtalk_callback_credentials CHECK ((callback_revision=0)=(callback_ciphertext IS NULL));
+
+-- Recover a verified change notification even after process or ownership loss.
+ALTER TABLE dingtalk_identities ADD COLUMN pending_directory_check boolean NOT NULL DEFAULT false;
+CREATE INDEX dingtalk_pending_checks ON dingtalk_identities(provider_id,member_id) WHERE pending_directory_check;
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 62;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 62);

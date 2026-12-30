@@ -98,6 +98,7 @@ func TestStreamAcknowledgementsAndRedaction(t *testing.T) {
 		for i, test := range frames {
 			id := strconv.Itoa(i)
 			frame := streamFrame{Type: test.kind, Headers: map[string]string{"messageId": id, "topic": test.topic, "eventId": "example-event", "eventCorpId": "example-corp", "eventType": test.event, "eventBornTime": test.time}, Data: test.data}
+			start := time.Now()
 			if err := wsjson.Write(ctx, socket, frame); err != nil {
 				t.Error(err)
 				return
@@ -106,6 +107,9 @@ func TestStreamAcknowledgementsAndRedaction(t *testing.T) {
 			if err := wsjson.Read(ctx, socket, &reply); err != nil {
 				t.Error(err)
 				return
+			}
+			if test.event == "user_leave_org" {
+				t.Logf("local Stream round trip with stub consumer %v", time.Since(start))
 			}
 			if reply.Code != test.code || reply.Headers["messageId"] != id || reply.Headers["contentType"] != "application/json" || reply.Message != "ok" || reply.Data != test.want {
 				t.Errorf("unexpected acknowledgement: %+v", reply)

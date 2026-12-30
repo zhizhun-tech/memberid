@@ -136,7 +136,7 @@ func TestLifecycleDingTalkChangedUserID(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := verifiedLogin(t, verifier, app)
-	if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, "leave", "user_leave_org", 1)); err != nil {
+	if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, "leave", "user_leave_org", time.Now().UnixMilli())); err != nil {
 		t.Fatal(err)
 	}
 	returning := verifiedLogin(t, verifier, app)
@@ -195,7 +195,7 @@ func TestLifecycleDingTalkReturnConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, "leave", "user_leave_org", 1)); err != nil {
+	if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, "leave", "user_leave_org", time.Now().UnixMilli())); err != nil {
 		t.Fatal(err)
 	}
 	change := LifecycleChange{Action: "rehire"}
@@ -212,7 +212,7 @@ func TestLifecycleDingTalkReturnConflict(t *testing.T) {
 	} {
 		apps.checker = testDingTalkChecks{apps.checker, directoryDingTalkFunc(func(call context.Context, _, _, _, _ string) (dingtalk.Member, error) {
 			if employee.UserID == "departing" {
-				leave := directoryEvent(app, "next", "user_leave_org", 2)
+				leave := directoryEvent(app, "next", "user_leave_org", time.Now().UnixMilli()+1)
 				leave.UserIDs = []string{employee.UserID}
 				if err := dir.acceptDirectoryEvent(call, app, leave); err != nil {
 					t.Fatal(err)
@@ -406,7 +406,7 @@ func TestLifecycleReturningAdministrator(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, revoke := range []bool{false, true} {
-		if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, string(rune('a'+i)), "user_leave_org", int64(i+1))); err != nil {
+		if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, string(rune('a'+i)), "user_leave_org", time.Now().UnixMilli()+int64(i))); err != nil {
 			t.Fatal(err)
 		}
 		detail, err := service.Member(ctx, admin, org, m.ID)

@@ -32,7 +32,7 @@ components from a separate checkout with a fresh temporary instance.
 The native supervisor sets `MEMBERID_LOCAL_DIRECTORY_OFFLINE=true` on
 every start, including packaged runs. The local Operator wrapper sets it
 too. Use only synthetic connections. Identity skips DingTalk polling and
-Stream subscriptions and Feishu application and membership checks. Both
+Stream subscriptions, HTTP event reception and Feishu application and membership checks. Both
 provider clients reject outbound requests locally, including management
 credential checks and employee searches. Offline failures cannot verify
 a credential, confirm a departure or establish a login.

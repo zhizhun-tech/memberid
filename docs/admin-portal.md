@@ -154,6 +154,11 @@ ID are fixed. Create another source for a new application. Where at most one
 DingTalk connection exists, **钉钉应用凭据** can configure it or rotate only
 its credential.
 
+For [DingTalk HTTP delivery](dingtalk.md#https-delivery), edit the saved
+source. Copy **通讯录事件回调地址** and set both callback credentials together.
+Leave both blank to preserve them. Changing the pair requires updating the
+upstream application. The operator controls the installation delivery mode.
+
 **检查已保存凭据** checks a stored credential. **检查通讯录** separately
 tests directory access for a sample name. A successful credential check
 alone does not establish directory access. Review each reported step.

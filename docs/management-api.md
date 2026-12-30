@@ -206,6 +206,16 @@ They do not grant directory read access to a downstream application.
   settings change use `PUT …/providers/{kind}/{providerId}` with the original
   tenant and client, the reviewed settings and `expectedRevision`. Omit
   `clientSecret` to preserve the stored credential.
+- For a saved DingTalk application with an HTTPS issuer, use
+  `directoryCallbackUrl` from the list for [event delivery](dingtalk.md#https-delivery).
+  To set or replace credentials, include `directoryCallback` in the provider
+  PUT with `token`, `encryptionKey` and its own `expectedRevision`. Use the
+  listed `callbackRevision` or zero for first setup. Supply the ordinary
+  provider revision separately. Omission preserves the callback credentials.
+  Replacing the pair alone leaves sign-ins and the provider revision intact.
+  Both secrets are write-only. Audit records indicate replacement.
+  The [Management CLI](management-cli.md) accepts the same PUT through
+  `memberid request` with protected JSON on standard input.
 - For a single DingTalk connection, `GET …/dingtalk-application` and
   `PUT …/dingtalk-application` retain the narrower credential workflow.
   Supply `corpId`, `clientId`, `clientSecret` and `expectedRevision` (0 on

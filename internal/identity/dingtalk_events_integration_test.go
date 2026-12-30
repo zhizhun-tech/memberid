@@ -64,12 +64,60 @@ func TestDirectoryEventsPersistBeforeSuccessAndPreserveBlocks(t *testing.T) {
 	}
 }
 
+func TestDelayedDingTalkDeparture(t *testing.T) {
+	for _, outcome := range []string{"present", "absent", "unknown", "timeout", "different mapping"} {
+		t.Run(outcome, func(t *testing.T) {
+			store, _, dir, _, app, member := reconciliationFixture(t)
+			ctx := t.Context()
+			calls := 0
+			dir.provider = directoryDingTalkFunc(func(call context.Context, _, _, _, union string) (dingtalk.Member, error) {
+				calls++
+				if union != "example-union" {
+					t.Fatal("checked unrelated identity")
+				}
+				switch outcome {
+				case "timeout":
+					<-call.Done()
+					return dingtalk.Member{}, call.Err()
+				case "unknown":
+					return dingtalk.Member{}, dingtalk.ErrTransport
+				case "absent":
+					return dingtalk.Member{}, dingtalk.ErrNotMember
+				case "different mapping":
+					return dingtalk.Member{UserID: "another", UnionID: union}, nil
+				}
+				return dingtalk.Member{UserID: "example-employee", UnionID: union}, nil
+			})
+			delayed := directoryEvent(app, "delayed", "user_leave_org", time.Now().Add(-time.Hour).UnixMilli())
+			start := time.Now()
+			for range 2 {
+				if err := dir.acceptDirectoryEvent(ctx, app, delayed); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Logf("notice and replay %s", time.Since(start))
+			snap, err := readDirectorySnapshot(ctx, store.pool, app.OrganizationID, member.ID)
+			if err != nil || calls != 1 || snap.departed != (outcome != "present") || snap.externalDeparture != snap.departed {
+				t.Fatal("delayed notice", calls, snap.departed, err)
+			}
+			delayed.ID = "other-transport"
+			if err := dir.acceptDirectoryEvent(ctx, app, delayed); err != nil {
+				t.Fatal(err)
+			}
+			after, err := readDirectorySnapshot(ctx, store.pool, app.OrganizationID, member.ID)
+			if err != nil || snap != after || calls != 1 {
+				t.Fatal("cutover replay changed employment", err)
+			}
+		})
+	}
+}
+
 func TestDirectoryEventOrderingAndVerifiedReturn(t *testing.T) {
 	store, _, directory, _, app, member := reconciliationFixture(t)
 	if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET auto_reactivate_members=true WHERE provider_id=$1", app.ProviderID); err != nil {
 		t.Fatal(err)
 	}
-	born := time.Now().Add(-time.Minute).UnixMilli()
+	born := time.Now().Add(time.Second).UnixMilli()
 	accept := func(id, kind string, at int64) {
 		t.Helper()
 		if err := directory.acceptDirectoryEvent(t.Context(), app, directoryEvent(app, id, kind, at)); err != nil {

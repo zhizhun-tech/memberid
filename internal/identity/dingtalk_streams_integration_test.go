@@ -167,9 +167,11 @@ func TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks(t *testing.
 	eventuallyStream(t, func() bool { return revision() > 1 })
 	born := time.Now().UnixMilli()
 	leave := directoryEvent(app, "leave", "user_leave_org", born)
+	start := time.Now()
 	if err := first.consume(t.Context(), leave); err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("Stream consumption through departure commit %v", time.Since(start))
 	var departed bool
 	if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=resource_uuid($1,'mbr')", member.ID).Scan(&departed); err != nil || !departed {
 		t.Fatal("success preceded committed departure", err)

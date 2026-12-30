@@ -35,10 +35,18 @@ func (directory *DingTalkDirectory) synchronizeAsLeader(ctx context.Context, tim
 	return ownDirectory(ctx, directory.applications.store, dingtalkSynchronizationLock, timing.heartbeat, func(work context.Context) {
 		work, finish := context.WithCancel(work)
 		worker := *directory
-		worker.background = newDirectoryBudget(dingTalkPolicy)
+		// The leader shares per-source request spacing with local event checks.
+		worker.background = worker.events
 		defer worker.background.progress.monitor(work, worker.applications.store, "dingtalk")()
 		streamsDone := make(chan struct{})
-		go func() { defer close(streamsDone); worker.superviseStreams(work, timing, report) }()
+		go func() {
+			defer close(streamsDone)
+			if worker.Webhook {
+				worker.recoverCallbacks(work, timing.retry, report)
+			} else {
+				worker.superviseStreams(work, timing, report)
+			}
+		}()
 		defer func() { finish(); <-streamsDone }()
 		for work.Err() == nil {
 			if err := worker.reconcileAll(work, report); err == nil {
@@ -145,4 +153,45 @@ func waitSynchronization(ctx context.Context, delay time.Duration) bool {
 	case <-timer.C:
 		return true
 	}
+}
+
+// Receipts can arrive on any replica. Only the elected worker spends the
+// background lookup budget. The partial index is empty when there is no work.
+func (directory *DingTalkDirectory) recoverCallbacks(ctx context.Context, retry time.Duration, report func(SynchronizationReport)) {
+	for ctx.Err() == nil {
+		if err := directory.checkPending(ctx, report); err != nil {
+			reportDingTalkFailure(ctx, report, "callback_inventory", err, "database")
+		}
+		if !waitSynchronization(ctx, retry) {
+			return
+		}
+	}
+}
+
+func (directory *DingTalkDirectory) checkPending(ctx context.Context, report func(SynchronizationReport)) error {
+	rows, err := directory.applications.store.pool.Query(ctx, `SELECT DISTINCT i.organization_id,i.provider_id
+ FROM dingtalk_identities i JOIN dingtalk_applications a ON a.provider_id=i.provider_id JOIN organizations o ON o.id=i.organization_id
+ WHERE i.pending_directory_check AND o.status='enabled' AND a.enabled AND a.authorization_status='active'
+ ORDER BY i.organization_id,i.provider_id`)
+	if err != nil {
+		return err
+	}
+	scans, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (dingTalkScan, error) {
+		scan := dingTalkScan{stream: true}
+		err := row.Scan(ScanKey[Organization](&scan.organization), &scan.provider)
+		return scan, err
+	})
+	if err != nil {
+		return err
+	}
+	if directory.background != nil {
+		directory.background.progress.pending.Store(int64(len(scans)))
+	}
+	runSourcePages(ctx, directory.background, scans, func(scan *dingTalkScan) bool { return directory.nextPage(ctx, scan) })
+	var pass dingTalkPass
+	for i := range scans {
+		pass.record(&scans[i])
+	}
+	pass.send(ctx, report, "callback_")
+	return ctx.Err()
 }

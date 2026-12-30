@@ -3,6 +3,7 @@
 package oidcprovider
 
 import (
+	"crypto/rand"
 	"fmt"
 	"net/http/httptest"
 	"strings"
@@ -23,10 +24,11 @@ func TestPortalProviders(t *testing.T) {
 	fei := new(testFeishu)
 	runPortalWithProviders(t, ding, fei, func(f *fixture, portal *httptest.Server, csrf string) {
 		secret := config.RandomSecret()
+		token, key := rand.Text(), strings.Repeat(rand.Text(), 2)[:43]
 		call := func(method, path, body string, want int) map[string]any {
 			t.Helper()
 			got := portalAction(t, f, portal, method, path, csrf, body, want)
-			if strings.Contains(fmt.Sprint(got), secret) {
+			if strings.Contains(fmt.Sprint(got), secret) || strings.Contains(fmt.Sprint(got), token) || strings.Contains(fmt.Sprint(got), key) {
 				t.Fatal("secret in response")
 			}
 			return got
@@ -46,6 +48,15 @@ func TestPortalProviders(t *testing.T) {
 		update := `{"displayName":"Team","tenantId":"example-corp","clientId":"example-client","enabled":true,"expectedRevision":1}`
 		call("PUT", path, update, 200)
 		call("PUT", path, update, 409)
+		callback := fmt.Sprintf(`{"displayName":"Team","tenantId":"example-corp","clientId":"example-client","enabled":true,"expectedRevision":2,"directoryCallback":{"expectedRevision":0,"token":%q,"encryptionKey":%q}}`, token, key)
+		call("PUT", foreign+"/dingtalk/"+id, callback, 403)
+		call("PUT", path, strings.Replace(callback, key, "short", 1), 400)
+		call("PUT", path, callback, 200)
+		call("PUT", path, callback, 409)
+		item := call("GET", sources, "", 200)["items"].([]any)[0].(map[string]any)
+		if item["callbackRevision"] != float64(1) || item["revision"] != float64(2) || !strings.HasSuffix(fmt.Sprint(item["directoryCallbackUrl"]), "/directory-events/dingtalk/"+id) {
+			t.Fatal("missing callback status")
+		}
 		rotate := fmt.Sprintf(`{"corpId":"example-corp","clientId":"example-client","clientSecret":%q,"expectedRevision":2}`, config.RandomSecret())
 		if item := call("PUT", single, rotate, 200); item["displayName"] != "Team" || item["enabled"] != true {
 			t.Fatal("presentation changed")

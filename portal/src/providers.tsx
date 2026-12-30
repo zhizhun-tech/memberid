@@ -248,6 +248,9 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
   const [tenantId, tenant] = useState(item?.tenantId ?? "")
   const [clientId, app] = useState(item?.clientId ?? "")
   const [secret, change] = useState("")
+  const [callbackToken, token] = useState("")
+  const [encryptionKey, key] = useState("")
+  const replaceCallback = !!callbackToken || !!encryptionKey
   const [enabled, enable] = useState(item?.enabled ?? true)
   const [usernameSource, select] = useState<Provider["usernameSource"]>(
     item?.usernameSource ?? "none"
@@ -257,7 +260,8 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
   const [autoReactivateMembers, reactivate] = useState(item?.autoReactivateMembers ?? false)
   const { review, feedback } = useReview(workspace)
   const ready =
-    !!displayName.trim() && !!clientId.trim() && !!tenantId.trim() && (!!item || !!secret)
+    !!displayName.trim() && !!clientId.trim() && !!tenantId.trim() && (!!item || !!secret) &&
+    (!replaceCallback || (!!callbackToken.trim() && encryptionKey.length === 43))
   function save() {
     const body = {
       displayName: displayName.trim(),
@@ -282,6 +286,7 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
             {body.clientId} · {body.tenantId}
           </p>
           <Settings item={body} />
+          {replaceCallback && <Alert type="warning" title="保存后仅新回调凭据有效。请同步更新钉钉事件订阅配置。" />}
           {item && secret && <Alert type="warning" title="将替换已保存的应用密钥。" />}
           {item?.enabled && !enabled && (
             <Alert type="warning" title="成员将不能通过该来源登录，相关会话和授权可能失效。" />
@@ -293,7 +298,16 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
         item
           ? client.PUT(source, {
               params: { path: { ...path, providerId: item.id }, header: headers(workspace, c) },
-              body: { ...body, expectedRevision: item.revision, clientSecret: secret || undefined },
+              body: {
+                ...body,
+                expectedRevision: item.revision,
+                clientSecret: secret || undefined,
+                directoryCallback: replaceCallback ? {
+                  expectedRevision: item.callbackRevision ?? 0,
+                  token: callbackToken,
+                  encryptionKey,
+                } : undefined,
+              },
               signal,
             })
           : client.POST(`${providers}/{kind}`, {
@@ -343,6 +357,22 @@ function Edit(props: Editor & { directory: People["ProviderList"] }) {
           onChange={(e) => change(e.target.value)}
         />
       </label>
+      {item?.directoryCallbackUrl && (
+        <>
+          <label className="people-label">
+            通讯录事件回调地址
+            <Input readOnly value={item.directoryCallbackUrl} />
+          </label>
+          <label className="people-label">
+            {item.callbackRevision ? "新回调 Token（留空不变）" : "回调 Token"}
+            <Input.Password autoComplete="new-password" value={callbackToken} onChange={(e) => token(e.target.value)} />
+          </label>
+          <label className="people-label">
+            {item.callbackRevision ? "新回调 AES Key（留空不变）" : "回调 AES Key"}
+            <Input.Password autoComplete="new-password" value={encryptionKey} onChange={(e) => key(e.target.value)} />
+          </label>
+        </>
+      )}
       <Checkbox checked={enabled} onChange={(e) => enable(e.target.checked)}>
         启用
       </Checkbox>

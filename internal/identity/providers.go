@@ -18,6 +18,8 @@ func providerReadColumns(columns string) string {
 }
 
 type Provider struct {
+	CallbackRevision      int64     `json:"callbackRevision,omitempty"`
+	DirectoryCallbackURL  string    `json:"directoryCallbackUrl,omitempty"`
 	UsernameSource        string    `json:"usernameSource"`
 	RejectMissingUsername bool      `json:"rejectMissingUsername"`
 	ID                    string    `json:"id"`
@@ -33,22 +35,32 @@ type Provider struct {
 	CreatedAt             time.Time `json:"createdAt"`
 }
 
+type DirectoryCallbackInput struct {
+	ExpectedRevision *int64 `json:"expectedRevision"`
+	Token            string `json:"token"`
+	EncryptionKey    string `json:"encryptionKey"`
+}
+
 type ProviderInput struct {
-	UsernameSource        *string `json:"usernameSource"`
-	RejectMissingUsername *bool   `json:"rejectMissingUsername"`
-	DisplayName           string  `json:"displayName"`
-	TenantID              string  `json:"tenantId"`
-	ClientID              string  `json:"clientId"`
-	ClientSecret          string  `json:"clientSecret"`
-	Enabled               *bool   `json:"enabled"`
-	AutoCreateMembers     *bool   `json:"autoCreateMembers"`
-	AutoReactivateMembers *bool   `json:"autoReactivateMembers"`
-	ExpectedRevision      int64   `json:"expectedRevision"`
+	DirectoryCallback     *DirectoryCallbackInput `json:"directoryCallback"`
+	UsernameSource        *string                 `json:"usernameSource"`
+	RejectMissingUsername *bool                   `json:"rejectMissingUsername"`
+	DisplayName           string                  `json:"displayName"`
+	TenantID              string                  `json:"tenantId"`
+	ClientID              string                  `json:"clientId"`
+	ClientSecret          string                  `json:"clientSecret"`
+	Enabled               *bool                   `json:"enabled"`
+	AutoCreateMembers     *bool                   `json:"autoCreateMembers"`
+	AutoReactivateMembers *bool                   `json:"autoReactivateMembers"`
+	ExpectedRevision      int64                   `json:"expectedRevision"`
 }
 
 func (service *ManagementService) ConfigureProvider(ctx context.Context, principal Principal, organizationID, kind, id string, input ProviderInput) (Provider, error) {
 	if !principal.management() {
 		return Provider{}, ErrForbidden
+	}
+	if input.DirectoryCallback != nil && (kind != "dingtalk" || id == "") {
+		return Provider{}, ErrInvalid
 	}
 	dingTalk, feishu := service.dingTalk, service.feishu
 	var store *Store
@@ -89,7 +101,7 @@ func validProviderInput(organizationID, providerID string, input ProviderInput, 
 }
 
 func (app DingTalkApplication) Provider() Provider {
-	return Provider{app.UsernameSource, app.RejectMissingUsername, app.ProviderID, "dingtalk", app.DisplayName, app.CorpID, app.ClientID, app.Enabled, app.AutoCreateMembers, app.AutoReactivateMembers, app.AuthorizationStatus, app.Revision, app.CreatedAt}
+	return Provider{app.callbackRevision, "", app.UsernameSource, app.RejectMissingUsername, app.ProviderID, "dingtalk", app.DisplayName, app.CorpID, app.ClientID, app.Enabled, app.AutoCreateMembers, app.AutoReactivateMembers, app.AuthorizationStatus, app.Revision, app.CreatedAt}
 }
 
 func (service *ManagementService) Providers(ctx context.Context, principal Principal, organizationID string) ([]Provider, error) {
@@ -104,12 +116,12 @@ func (store *Store) Providers(ctx context.Context, organizationID string) ([]Pro
 	if _, err := store.Organization(ctx, ParseKey[Organization](organizationID)); err != nil {
 		return nil, err
 	}
-	rows, err := store.pool.Query(ctx, `SELECT provider_id,type,display_name,tenant_id,client_id,enabled,auto_create_members,auto_reactivate_members,username_source,reject_missing_username,authorization_status,revision,created_at
+	rows, err := store.pool.Query(ctx, `SELECT provider_id,type,display_name,tenant_id,client_id,enabled,auto_create_members,auto_reactivate_members,username_source,reject_missing_username,authorization_status,revision,created_at,callback_revision
  FROM (
- SELECT provider_id,'dingtalk' AS type,display_name,corp_id AS tenant_id,client_id,enabled,auto_create_members,auto_reactivate_members,username_source,reject_missing_username,authorization_status,revision,created_at
+ SELECT provider_id,'dingtalk' AS type,display_name,corp_id AS tenant_id,client_id,enabled,auto_create_members,auto_reactivate_members,username_source,reject_missing_username,authorization_status,revision,created_at,callback_revision
  FROM dingtalk_applications WHERE organization_id=$1
  UNION ALL
- SELECT provider_id,'feishu',display_name,tenant_key,client_id,enabled,auto_create_members,auto_reactivate_members,username_source,reject_missing_username,authorization_status,revision,created_at
+ SELECT provider_id,'feishu',display_name,tenant_key,client_id,enabled,auto_create_members,auto_reactivate_members,username_source,reject_missing_username,authorization_status,revision,created_at,0
  FROM feishu_applications WHERE organization_id=$1
  ) providers ORDER BY type,display_name,provider_id`, ParseKey[Organization](organizationID))
 	if err != nil {
@@ -119,7 +131,7 @@ func (store *Store) Providers(ctx context.Context, organizationID string) ([]Pro
 	items := []Provider{}
 	for rows.Next() {
 		var item Provider
-		if err := rows.Scan(&item.ID, &item.Type, &item.DisplayName, &item.TenantID, &item.ClientID, &item.Enabled, &item.AutoCreateMembers, &item.AutoReactivateMembers, &item.UsernameSource, &item.RejectMissingUsername, &item.AuthorizationStatus, &item.Revision, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Type, &item.DisplayName, &item.TenantID, &item.ClientID, &item.Enabled, &item.AutoCreateMembers, &item.AutoReactivateMembers, &item.UsernameSource, &item.RejectMissingUsername, &item.AuthorizationStatus, &item.Revision, &item.CreatedAt, &item.CallbackRevision); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -178,7 +190,7 @@ func finishProviderManagement(ctx context.Context, tx pgx.Tx, principal Principa
 	}
 	return managementEvent(ctx, tx, principal, organizationID, "", "provider.configure", map[string]any{
 		"providerId": result.ID, "type": result.Type, "displayName": result.DisplayName, "enabled": result.Enabled, "autoCreateMembers": result.AutoCreateMembers, "autoReactivateMembers": result.AutoReactivateMembers, "usernameSource": result.UsernameSource, "rejectMissingUsername": result.RejectMissingUsername,
-		"created": current.Revision == 0, "credentialsUpdated": credentialsUpdated,
+		"created": current.Revision == 0, "credentialsUpdated": credentialsUpdated, "directoryCallbackUpdated": result.CallbackRevision > 0,
 		"authorizationStatus": result.AuthorizationStatus,
 	}, previous)
 }
