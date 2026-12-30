@@ -531,6 +531,46 @@ func TestLifecycleAPIScopeSelections(t *testing.T) {
 	}
 }
 
+func TestAdministratorLocalAuthorityDeparture(t *testing.T) {
+	ctx := t.Context()
+	s, apps, dir, verifier, app, m := reconciliationFixture(t)
+	org := m.OrganizationID
+	api := NewManagementService(s, apps, nil, time.Hour)
+	if err := s.SetAdministrator(ctx, OperatorPrincipal(), org, m.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	verified, err := admitLogin(ctx, verifier, verifiedLogin(t, verifier, app))
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor := administratorActor(t, s, m, verified.Factor)
+	phone := boundPhone(t, s, org, m.ID, "+12025550103")
+	move := LifecycleChange{Action: "assign", Authority: "local"}
+	review, err := api.ChangeLifecycle(ctx, actor.Principal(), org, m.ID, move, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	move.Confirmation = review.Confirmation
+	if _, err = api.ChangeLifecycle(ctx, actor.Principal(), org, m.ID, move, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = api.Actor(ctx, m.ID, actor.GrantID); err != nil {
+		t.Fatal("switch retired eligible access", err)
+	}
+	if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, "secondary", "user_leave_org", time.Now().UnixMilli())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.Actor(ctx, m.ID, actor.GrantID); !errors.Is(err, ErrManagementSession) {
+		t.Fatal("DingTalk grant survived departure", err)
+	}
+	if status, err := s.AdministratorStatus(ctx, OperatorPrincipal(), org); err != nil || status.Available != 1 {
+		t.Fatal(status, err)
+	}
+	if phoneAccess, err := s.Eligibility(ctx, org, m.ID, phone.ID, "phone"); err != nil || !phoneAccess.Eligible {
+		t.Fatal(phoneAccess, err)
+	}
+}
+
 func TestLifecycleAuthorityAndExpiry(t *testing.T) {
 	ctx := t.Context()
 	s, apps, dir, _, app, m := reconciliationFixture(t)

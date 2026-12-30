@@ -100,11 +100,11 @@ the application publisher.
 - **在职管理** shows who determines the Member's employment status. For
   example, **在职状态以钉钉为准** means a confirmed departure from that DingTalk
   connection blocks all sign-in methods for the Member. To [change the
-  source](member-lifecycle.md#administration), another administrator selects
-  **MemberID 管理员** or a verified connection under **在职状态以谁为准**,
-  previews the impact and confirms the change. The portal still hides these
-  controls on the acting administrator's own Member
-  ([#929](https://github.com/zhizhun-tech/memberid/issues/929)).
+  source](member-lifecycle.md#administration), select **MemberID 管理员**
+  or a verified connection under **在职状态以谁为准**, preview the impact
+  and confirm. These controls also apply to your own Member. If you switch
+  to local management, a later departure from that connection leaves other
+  eligible methods and your administrator assignment available.
   With an enabled external authority you can preview **重新入职** even
   when the source still shows **离职**. Confirmation checks the employee
   with that authority. A failed check keeps the restriction. Review current

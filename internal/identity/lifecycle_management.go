@@ -109,7 +109,7 @@ func (state LifecycleState) validate(change LifecycleChange) error {
 // covers the reviewed state and application admission. It never authorizes a caller.
 func (s *ManagementService) ChangeLifecycle(ctx context.Context, p Principal, org, id string, input LifecycleChange, apply bool) (LifecycleReview, error) {
 	var result LifecycleReview
-	if p.kind != memberPrincipal || p.memberID.String() == id {
+	if p.kind != memberPrincipal {
 		return result, ErrForbidden
 	}
 	organization, member := ParseKey[Organization](org), ParseKey[Member](id)

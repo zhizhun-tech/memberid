@@ -285,18 +285,24 @@ function Lifecycle({
     id === "local"
       ? "MemberID 管理员"
       : (sources.find((s) => s.bindingId === id)?.displayName ?? "来源不可用")
-  const self = workspace.session.actor.memberId === memberId
   const canChange = state.departed
     ? state.authority === "local" || current?.enabled
     : state.authority !== authority
   const change: People["LifecycleChange"] = state.departed
     ? { action: "rehire" }
     : { action: "assign", authority }
+  const impact = change.action === "assign" && authority === "local" && state.authority !== "local" && (
+    <Alert
+      type="warning"
+      title="改由 MemberID 管理后，原来源的离职通知只会停用该登录方式和依赖它的访问。已授予的管理员身份会保留，其他符合条件的方式仍可登录。"
+    />
+  )
   const summary = (
     <>
       <strong>
         {record.displayName} · {memberId}
       </strong>
+      {impact}
       {state.departed ? (
         <>
           <p>重新入职后，当前分组、应用准入和管理员权限将按现行策略生效。</p>
@@ -364,70 +370,67 @@ function Lifecycle({
           <code className="people-muted"> {s.bindingId}</code>
         </div>
       ))}
-      {!self && (
-        <>
-          {state.departed ? (
-            <Alert type="warning" title="请先核对当前权限。重新入职后，保留的管理员身份也会生效。" />
-          ) : (
-            <label className="people-label">
-              在职状态以谁为准
-              <Select
-                disabled={!!preview}
-                value={authority}
-                onChange={setAuthority}
-                options={[
-                  { value: "local", label: label("local") },
-                  ...sources
-                    .filter((s) => s.current || s.bindingId === state.authority)
-                    .map((s) => ({
-                      value: s.bindingId,
-                      label: s.displayName,
-                      disabled: !s.current,
-                    })),
-                ]}
-              />
-            </label>
-          )}
-          {preview ? (
-            <>
-              <p>变更后准入的应用　{admission}</p>
-              <div className="people-tools">
-                <Button onClick={() => show(undefined)}>重新选择</Button>
-                <Button
-                  type="primary"
-                  onClick={() =>
-                    review({
-                      title: "变更在职状态",
-                      details: (
-                        <>
-                          {summary}
-                          <p>变更后准入的应用　{admission}</p>
-                        </>
-                      ),
-                      check,
-                      send: (signal, c) =>
-                        client.PUT(lifecycle, {
-                          params: { path, header: headers(workspace, c) },
-                          body: { ...change, confirmation: preview.confirmation },
-                          signal,
-                        }),
-                      done: reload,
-                      failed: reload,
-                    })
-                  }
-                >
-                  应用变更
-                </Button>
-              </div>
-            </>
-          ) : (
-            <Button disabled={!canChange} onClick={prepare}>
-              预览影响
-            </Button>
-          )}
-          {feedback}
-        </>
+      {state.departed ? (
+        <Alert type="warning" title="请先核对当前权限。重新入职后，保留的管理员身份也会生效。" />
+      ) : (
+        <label className="people-label">
+          在职状态以谁为准
+          <Select
+            disabled={!!preview}
+            value={authority}
+            onChange={setAuthority}
+            options={[
+              { value: "local", label: label("local") },
+              ...sources
+                .filter((s) => s.current || s.bindingId === state.authority)
+                .map((s) => ({
+                  value: s.bindingId,
+                  label: s.displayName,
+                  disabled: !s.current,
+                })),
+            ]}
+          />
+        </label>
       )}
+      {preview ? (
+        <>
+          {impact}
+          <p>变更后准入的应用　{admission}</p>
+          <div className="people-tools">
+            <Button onClick={() => show(undefined)}>重新选择</Button>
+            <Button
+              type="primary"
+              onClick={() =>
+                review({
+                  title: "变更在职状态",
+                  details: (
+                    <>
+                      {summary}
+                      <p>变更后准入的应用　{admission}</p>
+                    </>
+                  ),
+                  check,
+                  send: (signal, c) =>
+                    client.PUT(lifecycle, {
+                      params: { path, header: headers(workspace, c) },
+                      body: { ...change, confirmation: preview.confirmation },
+                      signal,
+                    }),
+                  done: reload,
+                  failed: reload,
+                })
+              }
+            >
+              应用变更
+            </Button>
+          </div>
+        </>
+      ) : (
+        <Button disabled={!canChange} onClick={prepare}>
+          预览影响
+        </Button>
+      )}
+      {feedback}
     </div>
   )
 }

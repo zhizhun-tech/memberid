@@ -1905,8 +1905,8 @@ Fresh initialization creates the enabled system organization with a generated or
 
 See [INV-004](invariants.md#inv-004) for the distinction between managing
 one's own Member and directly revoking one's own administrator assignment.
-The [lifecycle guide](member-lifecycle.md#administration) covers the current
-limitation on changing one's own employment authority.
+Administrators can [change their own employment authority](member-lifecycle.md#administration)
+through the same preview and confirmation as for a peer in scope.
 
 **Client migration.** Retire handling of `last_administrator`. A Member's direct attempt to remove their own assignment with `PUT /api/v1/organizations/{organizationId}/members/{memberId}/administrator` returns 403 `self_revocation` regardless of the number of other administrators. No confirmation overrides this rule. Otherwise authorized operations can leave zero available administrators.
 
