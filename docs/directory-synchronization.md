@@ -16,14 +16,14 @@ implementation. Deployment and live provider verification are separate.
 | Capability | DingTalk | Feishu |
 | --- | --- | --- |
 | [Startup and periodic checks](#what-starts-a-check) | Start on election. Check all enabled sources, then wait 15 minutes. | Start on election. Check applications and up to 100 bindings across sources, then wait one minute. |
-| Persistent connection | [Stream](dingtalk.md#directory-event-streams) runs alongside polling. | Polling only today. WebSocket is accepted under [#515](https://github.com/zhizhun-tech/memberid/issues/515). |
-| HTTPS directory webhooks | [Application callbacks](dingtalk.md#https-delivery) on any Identity replica. | Accepted under [#515](https://github.com/zhizhun-tech/memberid/issues/515). |
-| [Connection or reconnect](#how-dingtalk-events-interact-with-polling) | Scan that source for missed departures. Keep pending event targets. | No directory connection yet. |
-| Employee added or changed | Commit pending checks of matching identities before acknowledging. | No event delivery yet. Use sign-in or administrator verification for a return. |
-| Confirmed departure | Commit the event receipt and restriction before acknowledging. Polling covers missed departures. | Commit the restriction when a lookup confirms departure. |
-| [Return after confirmed departure](#detecting-a-return) | Stop polling. Check on a matching add or change, direct sign-in, administrator confirmation or explicit operator reconciliation. | Stop polling. Check on direct sign-in or administrator confirmation. |
-| [Delayed leave notification after a return](#conflicting-departure-evidence) | Check the employee when evidence conflicts. Follow a trusted departure notice if the check is inconclusive. | No inbound events yet. The same decision applies to #515. |
-| Manual check in the Operator CLI | `dingtalk sync` checks authorization. `dingtalk reconcile` also checks membership. | No equivalent command. |
+| Persistent connection | [Stream](dingtalk.md#directory-event-streams) runs alongside polling. | [WebSocket](feishu.md#directory-events) when explicitly enabled. Polling continues. |
+| HTTPS directory webhooks | [Application callbacks](dingtalk.md#https-delivery) on any Identity replica. | [Encrypted callbacks](feishu.md#directory-events) on any Identity replica when enabled. |
+| [Connection or reconnect](#how-dingtalk-events-interact-with-polling) | Scan that source for missed departures. Keep pending event targets. | Resume pending checks and continue periodic batches. |
+| Employee added or changed | Commit pending checks of matching identities before acknowledging. | Persist a targeted check before acknowledging, including possible returns. |
+| Confirmed departure | Commit the event receipt and restriction before acknowledging. Polling covers missed departures. | Commit the receipt and restriction before acknowledging a clear departure. Polling covers missed events. |
+| [Return after confirmed departure](#detecting-a-return) | Stop polling. Check on a matching add or change, direct sign-in, administrator confirmation or explicit operator reconciliation. | Stop polling. Check on a matching add or change, direct sign-in, administrator confirmation or explicit operator reconciliation. |
+| [Delayed leave notification after a return](#conflicting-departure-evidence) | Check the employee when evidence conflicts. Follow a trusted departure notice if the check is inconclusive. | Persist a targeted check and alert the operator. Apply the trusted notice if the check is inconclusive. |
+| Manual check in the Operator CLI | `dingtalk sync` checks authorization. `dingtalk reconcile` also checks membership. | [`feishu reconcile`](feishu.md#cutover-and-recovery) checks authorization and membership for one source. |
 | [Worker ownership and recovery](#operations-and-capacity) | One elected owner per database. Periodic checks cover missed departures. | One independently elected owner per database. Attempt times survive restart. |
 | [Background request spacing](#scheduling-and-provider-limits) | 100 ms per source, shared by the worker and local event checks. | 80 ms per source. Oldest attempts across ready sources go first. |
 
@@ -185,7 +185,7 @@ through the same operations.
 
 ### Conflicting departure evidence
 
-**Implemented for DingTalk. Accepted for Feishu under [#515](https://github.com/zhizhun-tech/memberid/issues/515).** A trusted
+**Implemented for both providers.** A trusted
 notice must come from the verified source and identify the affected
 employee. Arrival order alone cannot distinguish a delayed notice from
 a second departure. Request a targeted check only when the evidence
@@ -437,8 +437,8 @@ adapter is enabled.
 | --- | --- | --- |
 | Startup and periodic work | One [elected worker](../internal/identity/dingtalk_worker.go) starts a pass on taking ownership. It visits enabled sources in enabled organizations, then waits **15 minutes** after the pass finishes. | One independently elected worker starts a [batch](../internal/identity/feishu_membership.go) on taking ownership and waits **1 minute** after each batch finishes. |
 | Scope of one pass or batch | For each source, [check authorization](../internal/identity/dingtalk_reconcile.go), then visit active bindings without confirmed departures if authorized. Each page covers up to ten bindings. | Check all enabled applications in enabled organizations, then visit **at most 100 bindings total** without confirmed departures across eligible sources. Within each source, untried bindings precede the oldest attempts. Attempt times persist across restarts. |
-| Directory changes | [Stream or HTTPS](dingtalk.md#directory-event-streams) receives additions, changes and departures. Periodic passes continue. | Polling only. The interactive sign-in callback does not receive directory events. |
-| Manual checks | The [Operator CLI](../internal/operatorcli/dingtalk.go) runs `dingtalk sync` for application authorization or `dingtalk reconcile` for authorization and membership on the selected source. | The periodic worker checks authorization and membership. There is no corresponding Feishu operator command. |
+| Directory changes | [Stream or HTTPS](dingtalk.md#directory-event-streams) receives additions, changes and departures. Periodic passes continue. | [WebSocket or HTTPS](feishu.md#directory-events) after opt-in. Periodic batches continue. |
+| Manual checks | The [Operator CLI](../internal/operatorcli/dingtalk.go) runs `dingtalk sync` for application authorization or `dingtalk reconcile` for authorization and membership on the selected source. | `feishu reconcile` checks authorization and membership on the selected source. |
 | Sign-in or linking | Verify the DingTalk identity and corporate membership before admission. | Verify the configured tenant, application-scoped identity and employment before admission. |
 
 The management [credential check](../internal/identity/provider_checks.go)
@@ -556,7 +556,7 @@ The Identity service and PostgreSQL coordinate the current workers.
    **Implemented.** [Delivery configuration and recovery](dingtalk.md#directory-event-streams)
    cover both modes. Keep live provider acceptance separate from synthetic tests.
 3. [Feishu delivery, #515](https://github.com/zhizhun-tech/memberid/issues/515).
-   **Accepted, pending implementation.** Keep existing sources on polling until explicitly enabled for events.
+   **Implemented.** Keep existing sources on polling until [explicit activation](feishu.md#directory-events).
    Use WebSocket or HTTPS according to the same installation setting.
 
 For both providers, test [conflicting departure evidence](#conflicting-departure-evidence)
@@ -728,4 +728,6 @@ bindings. The affected four recovered in one batch after the delay cleared.
 When the oldest 100 belong to a source throttled on its first membership
 request, the worker can still check 99 bindings from another source.
 Burst tests combine 1,000 duplicate requests and
-100 reconnects. Repeat transport acceptance in #513 and #515.
+100 reconnects. Complete real delivery acceptance before production in
+[#951](https://github.com/zhizhun-tech/memberid/issues/951) and
+[#952](https://github.com/zhizhun-tech/memberid/issues/952).

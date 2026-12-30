@@ -169,9 +169,10 @@ that source assigns fresh IDs, so discard IDs from an abandoned attempt.
 
 The source target is **62**. Existing OIDC uses start with [email sharing](management-api.md#oidc-email-sharing) disabled. Check the policy for each consuming organization before enabling it. New uses default to Member consent. Earlier approvals and credentials retain their original disclosure limits.
 
-The pending migration also adds independent DingTalk callback credentials
-and durable pending check markers. Existing sources start with neither.
-Stream remains the default. Follow the [cutover procedure](dingtalk.md#switching-rotation-and-recovery)
+The pending migration also adds independent DingTalk and Feishu callback credentials,
+durable pending checks and Feishu event receipts. Existing Feishu sources
+continue polling until [explicit activation](feishu.md#directory-events).
+DingTalk Stream remains the default. Follow the [cutover procedure](dingtalk.md#switching-rotation-and-recovery)
 when enabling HTTPS event delivery.
 
 ### Releasing revoked directory identities

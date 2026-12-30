@@ -18,7 +18,7 @@ func (s *operations) registerProviderRoutes(prefix string, installation *config.
 	s.providerRoute("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 		items, err := s.management.Providers(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"))
 		for i := range items {
-			if items[i].Type == "dingtalk" && strings.HasPrefix(installation.Issuer, "https://") {
+			if strings.HasPrefix(installation.Issuer, "https://") {
 				items[i].DirectoryCallbackURL = installation.Issuer + identity.DirectoryCallbackPath(items[i].Type, items[i].ID)
 			}
 		}

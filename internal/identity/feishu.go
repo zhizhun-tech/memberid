@@ -18,6 +18,7 @@ type FeishuProvider interface {
 }
 
 type FeishuApplications struct {
+	Webhook    bool
 	background *directoryBudget
 	store      *Store
 	cipher     cipher.AEAD
@@ -120,7 +121,10 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 	if !input.applyUsernameRule(&candidate.UsernameSource, &candidate.RejectMissingUsername) {
 		return Provider{}, ErrInvalid
 	}
-	candidate.Revision++
+	// Transport changes do not replace the identity or sign-in credentials.
+	if candidate.Provider != current.Provider || input.ClientSecret != "" {
+		candidate.Revision++
+	}
 	secret := input.ClientSecret
 	checked := secret != ""
 	if checked {
@@ -168,6 +172,11 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 		}
 		if err != nil {
 			return err
+		}
+		if providerID != "" {
+			if err := apps.configureEvents(ctx, tx, input, &current, &result); err != nil {
+				return err
+			}
 		}
 		return finishProviderManagement(ctx, tx, principal, organizationID, current.Provider, result.Provider, credentialsUpdated)
 	})

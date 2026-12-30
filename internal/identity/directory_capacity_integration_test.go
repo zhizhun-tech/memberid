@@ -189,9 +189,12 @@ func TestDirectoryRecoveryCapacity(t *testing.T) {
 			t.Fatal("expected 100, 1000 or 10000")
 		}
 	}
-	for _, mode := range []string{"dingtalk", "dingtalk-webhook", "feishu"} {
+	for _, mode := range []string{"dingtalk", "dingtalk-webhook", "feishu", "feishu-websocket", "feishu-webhook"} {
 		t.Run(mode, func(t *testing.T) {
 			kind := mode
+			if mode == "feishu-websocket" || mode == "feishu-webhook" {
+				kind = "feishu"
+			}
 			if mode == "dingtalk-webhook" {
 				kind = "dingtalk"
 			}
@@ -207,6 +210,7 @@ func TestDirectoryRecoveryCapacity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			apps.Webhook = mode == "feishu-webhook"
 			worker.Webhook = mode == "dingtalk-webhook"
 			ding.checker = checkDingTalkFunc(func(ctx context.Context, _, client, secret string) error {
 				return p.CheckAuthorization(ctx, client, secret)
@@ -223,6 +227,11 @@ func TestDirectoryRecoveryCapacity(t *testing.T) {
 					source = app.ProviderID
 				} else {
 					source = sampleFeishuSource(t, apps, org, client).ID
+					if mode != "feishu" {
+						if _, err := store.pool.Exec(ctx, "UPDATE feishu_applications SET events_enabled=true WHERE provider_id=$1", source); err != nil {
+							t.Fatal(err)
+						}
+					}
 				}
 				if i == 0 {
 					firstSource = source

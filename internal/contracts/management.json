@@ -8135,6 +8135,7 @@
         "additionalProperties": false,
         "required": ["displayName", "clientId", "enabled", "usernameSource", "rejectMissingUsername", "autoCreateMembers", "autoReactivateMembers", "revision", "authorizationStatus", "createdAt", "id", "type", "tenantId"],
         "properties": {
+          "directoryEventsEnabled": { "type": "boolean", "description": "Feishu event subscription. Omission on update preserves the setting." },
           "directoryCallbackUrl": { "type": "string" },
           "callbackRevision": { "type": "integer", "format": "int64", "minimum": 1 },
           "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -8186,6 +8187,7 @@
         "additionalProperties": false,
         "required": ["displayName", "clientId", "enabled", "tenantId", "expectedRevision"],
         "properties": {
+          "directoryEventsEnabled": { "type": "boolean", "description": "Feishu event subscription. Omission on update preserves the setting." },
           "directoryCallback": {
             "type": "object",
             "additionalProperties": false,

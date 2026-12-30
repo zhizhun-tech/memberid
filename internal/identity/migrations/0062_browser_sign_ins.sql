@@ -142,6 +142,26 @@ ALTER TABLE dingtalk_applications
 ALTER TABLE dingtalk_identities ADD COLUMN pending_directory_check boolean NOT NULL DEFAULT false;
 CREATE INDEX dingtalk_pending_checks ON dingtalk_identities(provider_id,member_id) WHERE pending_directory_check;
 
+-- Existing Feishu installations continue polling until explicitly enabled.
+ALTER TABLE feishu_applications
+    ADD COLUMN events_enabled boolean NOT NULL DEFAULT false,
+    ADD COLUMN callback_revision bigint NOT NULL DEFAULT 0 CHECK (callback_revision >= 0),
+    ADD COLUMN callback_ciphertext bytea,
+    ADD CONSTRAINT feishu_callback_credentials CHECK ((callback_revision=0)=(callback_ciphertext IS NULL));
+
+CREATE TABLE feishu_events (
+    provider_id uuid NOT NULL REFERENCES feishu_applications(provider_id) ON DELETE CASCADE,
+    event_id text NOT NULL,
+    event_hash bytea NOT NULL,
+    PRIMARY KEY (provider_id,event_id)
+);
+
+ALTER TABLE feishu_memberships
+    ADD COLUMN event_revision bigint NOT NULL DEFAULT 0,
+    ADD COLUMN last_event_ms bigint NOT NULL DEFAULT 0,
+    ADD COLUMN pending_check text NOT NULL DEFAULT '' CHECK (pending_check IN ('','verify','departure'));
+CREATE INDEX feishu_pending_checks ON feishu_memberships(attempted_at,binding_id) WHERE pending_check<>'';
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 62;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 62);
