@@ -4,12 +4,39 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
+import time
 
 from release_version import SHA, git
 
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 MAINTENANCE = re.compile(r"release/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+
+
+def push_snapshot(image):
+    """Retry a missing registry blob without rebuilding or retagging the tested image."""
+    for delay in (5, 15, None):
+        result = subprocess.run(["docker", "push", image], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True)
+        print(result.stdout, file=sys.stderr, end="")
+        if result.returncode == 0:
+            break
+        if delay is None or result.stdout.rstrip().splitlines()[-1:] != ["unknown blob"]:
+            result.check_returncode()
+        print(f"Retrying the same SHA image in {delay}s", file=sys.stderr)
+        time.sleep(delay)
+
+    repository, tag = image.rsplit(":", 1)
+    match = re.search(rf"^{re.escape(tag)}: digest: ({DIGEST.pattern})\b", result.stdout, re.M)
+    if not match:
+        raise ValueError("Docker did not report the pushed tag's digest")
+    pinned = repository + "@" + match[1]
+    digests = subprocess.check_output(
+        ["docker", "image", "inspect", image, "--format", "{{json .RepoDigests}}"], text=True)
+    if pinned not in json.loads(digests):
+        raise ValueError("The pushed digest does not match the tested image")
+    return pinned
 
 
 def gh(*args):
@@ -71,3 +98,7 @@ def from_release(repo, name):
             or not DIGEST.fullmatch(receipt["digest"]) or receipt["image"] != f"ghcr.io/{repo}@{receipt['digest']}"):
         raise ValueError("Release record, Git tag and image reference must agree")
     return receipt
+
+
+if __name__ == "__main__":
+    print(push_snapshot(sys.argv[1]))

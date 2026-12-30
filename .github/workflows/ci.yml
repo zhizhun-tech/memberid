@@ -139,8 +139,7 @@ jobs:
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Publish the tested image
         run: |
-          docker push "$MEMBERID_IMAGE"
-          digest=$(docker image inspect "$MEMBERID_IMAGE" --format '{{index .RepoDigests 0}}')
+          digest=$(python3 -B scripts/ci_image.py "$MEMBERID_IMAGE")
           printf '{"commit":"%s","digest":"%s"}\n' "$GITHUB_SHA" "${digest##*@}" > "$RUNNER_TEMP/image.json"
           printf 'Published `%s`\n\nPinned snapshot `%s`.\n' "$MEMBERID_IMAGE" "$digest" >> "$GITHUB_STEP_SUMMARY"
           printf '\nManual release source: `%s/%s`.\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
