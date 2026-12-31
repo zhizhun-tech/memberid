@@ -166,6 +166,8 @@ func TestDirectoryCallbackCutover(t *testing.T) {
 	replica, _ := NewDingTalkDirectory(apps, dir.provider)
 	replica.Webhook = true
 	accept(replica, leave, body, true)
+	retry, retryBody := callbackRequest(t, app, newKeys, fmt.Sprintf(`{"EventType":"user_leave_org","eventId":"leave","CorpId":%q,"userId":["example-employee"],"timeStamp":"%d"}`, app.CorpID, born))
+	accept(replica, retry, retryBody, true)
 	conflict, badBody := notice("user_modify_org", "leave", born+1)
 	accept(replica, conflict, badBody, false)
 	if snapshot() != blocked {
@@ -173,7 +175,7 @@ func TestDirectoryCallbackCutover(t *testing.T) {
 	}
 	count(1)
 	for i, kind := range []string{"user_add_org", "user_modify_org"} {
-		q, b := notice(kind, kind, born+int64(i)+1)
+		q, b := callbackRequest(t, app, newKeys, fmt.Sprintf(`{"EventType":%q,"eventId":%q,"CorpId":%q,"userId":["example-employee"],"timeStamp":"%d"}`, kind, kind, app.CorpID, born+int64(i)+1))
 		accept(replica, q, b, true)
 		if s := snapshot(); !s.pending || !s.departed || !s.externalDeparture {
 			t.Fatal("missing durable check or unverified return")

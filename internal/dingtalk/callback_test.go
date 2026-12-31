@@ -128,3 +128,41 @@ func TestCallbackFailureReasons(t *testing.T) {
 		}
 	}
 }
+
+func TestCallbackUsesEventBodyTime(t *testing.T) {
+	c := Callback{Token: rand.Text(), EncryptionKey: strings.Repeat(rand.Text(), 2)[:43]}
+	for _, test := range []struct {
+		fields string
+		want   int64
+	}{
+		{`"timeStamp":"1685501863357"`, 1685501863357},
+		{`"EventTime":0,"timeStamp":1685501863357`, 1685501863357},
+		{`"EventTime":1663143335567,"timeStamp":"1685501863357"`, 1663143335567},
+		{`"EventTime":1663143335567,"timeStamp":{}`, 1663143335567},
+		{`"EventTime":-1,"timeStamp":"1685501863357"`, 0},
+		{`"timeStamp":"1685501863"`, 0},
+		{`"timeStamp":"168550186335x"`, 0},
+		{`"timeStamp":null`, 0},
+		{`"timeStamp":1685501863357.5`, 0},
+		{`"BizId":"1685501863357"`, 0},
+	} {
+		payload := `{"EventType":"user_modify_org","CorpId":"tenant","eventId":"change","userId":["employee"],` + test.fields + "}"
+		wire, err := c.seal("app", payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]string
+		if err := json.Unmarshal(wire, &fields); err != nil {
+			t.Fatal(err)
+		}
+		q := url.Values{"signature": {fields["msg_signature"]}, "timestamp": {fields["timeStamp"]}, "nonce": {fields["nonce"]}}
+		event, err := c.Receive(q, wire, "app", "tenant")
+		if test.want == 0 {
+			if err == nil || event != nil {
+				t.Fatal("accepted invalid event timestamp", test.fields)
+			}
+		} else if err != nil || event == nil || event.BornTime != test.want {
+			t.Fatal("wrong event timestamp", test.fields, CallbackFailureReason(err))
+		}
+	}
+}
