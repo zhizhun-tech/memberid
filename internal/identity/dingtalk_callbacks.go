@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
@@ -41,7 +42,7 @@ func (directory *DingTalkDirectory) ReceiveCallback(ctx context.Context, id stri
 	}
 	event, err := secret.Receive(query, body, app.ClientID, app.CorpID)
 	if err != nil {
-		return nil, ErrInvalid
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if event != nil {
 		if err := directory.acceptDirectoryEvent(ctx, app, *event); err != nil {

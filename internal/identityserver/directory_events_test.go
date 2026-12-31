@@ -46,12 +46,14 @@ func TestDirectoryReceiverRouting(t *testing.T) {
 			if webhook {
 				check("GET", path, 405)
 				check("POST", path, 400)
+				check("POST", path+"%zz", 400)
 			} else {
 				check("POST", path, 204)
 			}
 		}
 	}
-	if strings.Contains(logs.String(), "private-") || !strings.Contains(logs.String(), "Directory callback failed") {
+	if strings.Contains(logs.String(), "private-") || !strings.Contains(logs.String(), "Directory callback failed") ||
+		!strings.Contains(logs.String(), `"reason":"request"`) || !strings.Contains(logs.String(), `"reason":"route_or_event"`) {
 		t.Fatal("callback diagnostic missing or contains sensitive data")
 	}
 }

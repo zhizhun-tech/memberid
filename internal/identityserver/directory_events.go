@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zhizhun-tech/memberid/internal/dingtalk"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
@@ -49,19 +50,30 @@ func directoryReceiver(issuer http.Handler, d *identity.DingTalkDirectory, f *id
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 		query, qerr := url.ParseQuery(r.URL.RawQuery)
 		var reply []byte
+		reason := "processing"
 		if err != nil || qerr != nil {
 			err = identity.ErrInvalid
+			reason = "request"
 		} else if kind == "feishu" {
 			reply, err = f.ReceiveCallback(ctx, id, r.Header, body)
 		} else {
 			reply, err = d.ReceiveCallback(ctx, id, query, body)
+			if err != nil {
+				if category := dingtalk.CallbackFailureReason(err); category != "" {
+					reason = category
+				} else if errors.Is(err, identity.ErrNotFound) {
+					reason = "not_found"
+				} else if errors.Is(err, identity.ErrInvalid) {
+					reason = "route_or_event"
+				}
+			}
 		}
 		if err != nil {
 			status := http.StatusServiceUnavailable
 			if errors.Is(err, identity.ErrInvalid) || errors.Is(err, identity.ErrNotFound) {
 				status = http.StatusBadRequest
 			}
-			slog.Warn("Directory callback failed", "provider", kind, "status", status, "timeout", errors.Is(ctx.Err(), context.DeadlineExceeded), "elapsedMs", time.Since(start).Milliseconds())
+			slog.Warn("Directory callback failed", "provider", kind, "reason", reason, "status", status, "timeout", errors.Is(ctx.Err(), context.DeadlineExceeded), "elapsedMs", time.Since(start).Milliseconds())
 			w.WriteHeader(status)
 			return
 		}
