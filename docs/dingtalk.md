@@ -267,7 +267,10 @@ then checks the corporation on employee events. A verified `check_url`
 returns encrypted `success` without recording an event. See the [provider
 examples](https://github.com/open-dingtalk/DingTalk-Callback-Crypto).
 For HTTP application subscriptions, use the [current event format](https://open.dingtalk.com/document/orgapp/event-v3user-modify-org)
-with `eventId`, `EventTime`, `EventType`, `CorpId` and `userId`.
+with `eventId`, `EventType`, `CorpId` and `userId`. Prefer `EventTime`
+for ordering. When it is absent or zero, accept the verified event body's
+`timeStamp` as a 13-digit Unix millisecond value (string or integer).
+The query timestamp and local arrival time never substitute for event time.
 Stream uses `eventId`, `eventBornTime`, `eventType` and `eventCorpId`
 in the headers and `userId` in the data. A Stream `messageId` identifies
 a delivery. Neither a request timestamp nor a delivery ID identifies a

@@ -126,11 +126,12 @@ func (c Callback) Receive(query url.Values, body []byte, client, corp string) (*
 		return nil, err
 	}
 	var raw struct {
-		Type  string   `json:"EventType"`
-		ID    string   `json:"eventId"`
-		Time  int64    `json:"EventTime"`
-		Corp  string   `json:"CorpId"`
-		Users []string `json:"userId"`
+		Type      string          `json:"EventType"`
+		ID        string          `json:"eventId"`
+		Time      int64           `json:"EventTime"`
+		Timestamp json.RawMessage `json:"timeStamp"`
+		Corp      string          `json:"CorpId"`
+		Users     []string        `json:"userId"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		var mismatch *json.UnmarshalTypeError
@@ -150,6 +151,18 @@ func (c Callback) Receive(query url.Values, body []byte, client, corp string) (*
 	}
 	if !supportedDirectoryEvent(raw.Type) {
 		return nil, nil
+	}
+	// Some notifications only carry the event body's millisecond timestamp.
+	// The query timestamp belongs to the delivery and can change on retry.
+	if raw.Time == 0 && len(raw.Timestamp) != 0 {
+		var ms json.Number
+		if json.Unmarshal(raw.Timestamp, &ms) != nil || len(ms) != 13 {
+			return nil, callbackFailure("invalid_timeStamp")
+		}
+		raw.Time, err = ms.Int64()
+		if err != nil || raw.Time <= 0 {
+			return nil, callbackFailure("invalid_timeStamp")
+		}
 	}
 	var invalid []string
 	if raw.Corp != corp {
