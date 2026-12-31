@@ -27,7 +27,21 @@ type Callback struct {
 	EncryptionKey string `json:"encryptionKey"`
 }
 
-var errCallback = errors.New("invalid DingTalk callback")
+// Only fixed categories may cross the logging boundary. Never wrap input
+// values, JSON decoder messages or provider errors in a callbackFailure.
+type callbackFailure string
+
+func (callbackFailure) Error() string { return "invalid DingTalk callback" }
+
+func CallbackFailureReason(err error) string {
+	var failure callbackFailure
+	if errors.As(err, &failure) {
+		return string(failure)
+	}
+	return ""
+}
+
+const errCallback = callbackFailure("callback_key")
 
 func (c Callback) Valid() bool {
 	if !validValue(c.Token, 256) || len(c.EncryptionKey) != 43 {
@@ -72,14 +86,17 @@ func (c Callback) open(query url.Values, body []byte, client string) ([]byte, er
 	if len(signature) == 0 {
 		signature = alias
 	} else if len(alias) != 0 && !slices.Equal(signature, alias) {
-		return nil, errCallback
+		return nil, callbackFailure("signature_alias")
 	}
 	timestamp, nonce := query.Get("timestamp"), query.Get("nonce")
-	if len(signature) != 1 || len(query["timestamp"]) != 1 || len(query["nonce"]) != 1 || !validValue(nonce, 256) || json.Unmarshal(body, &envelope) != nil || envelope.Encrypt == "" {
-		return nil, errCallback
+	if len(signature) != 1 || len(query["timestamp"]) != 1 || len(query["nonce"]) != 1 || !validValue(nonce, 256) {
+		return nil, callbackFailure("parameters")
+	}
+	if json.Unmarshal(body, &envelope) != nil || envelope.Encrypt == "" {
+		return nil, callbackFailure("envelope")
 	}
 	if n, err := strconv.ParseInt(timestamp, 10, 64); err != nil || n <= 0 || subtle.ConstantTimeCompare([]byte(signature[0]), []byte(c.signature(timestamp, nonce, envelope.Encrypt))) != 1 {
-		return nil, errCallback
+		return nil, callbackFailure("signature")
 	}
 	block, iv, err := c.block()
 	if err != nil {
@@ -87,16 +104,16 @@ func (c Callback) open(query url.Values, body []byte, client string) ([]byte, er
 	}
 	data, err := base64.StdEncoding.DecodeString(envelope.Encrypt)
 	if err != nil || len(data) == 0 || len(data)%32 != 0 {
-		return nil, errCallback
+		return nil, callbackFailure("ciphertext")
 	}
 	cipher.NewCBCDecrypter(block, iv).CryptBlocks(data, data)
 	pad := int(data[len(data)-1])
 	if pad < 1 || pad > 32 || !bytes.Equal(data[len(data)-pad:], bytes.Repeat([]byte{byte(pad)}, pad)) {
-		return nil, errCallback
+		return nil, callbackFailure("ciphertext")
 	}
 	data = data[:len(data)-pad]
 	if len(data) < 20 || uint64(binary.BigEndian.Uint32(data[16:20]))+20+uint64(len(client)) != uint64(len(data)) || !bytes.HasSuffix(data, []byte(client)) {
-		return nil, errCallback
+		return nil, callbackFailure("application")
 	}
 	return data[20 : len(data)-len(client)], nil
 }
@@ -115,14 +132,40 @@ func (c Callback) Receive(query url.Values, body []byte, client, corp string) (*
 		Corp  string   `json:"CorpId"`
 		Users []string `json:"userId"`
 	}
-	if json.Unmarshal(data, &raw) != nil || !validValue(raw.Type, 128) || raw.Corp != "" && raw.Corp != corp {
-		return nil, errCallback
+	if err := json.Unmarshal(data, &raw); err != nil {
+		var mismatch *json.UnmarshalTypeError
+		if errors.As(err, &mismatch) {
+			switch mismatch.Field {
+			case "EventType", "eventId", "EventTime", "CorpId", "userId":
+				return nil, callbackFailure("type_" + mismatch.Field)
+			}
+		}
+		return nil, callbackFailure("event_json")
+	}
+	if !validValue(raw.Type, 128) {
+		return nil, callbackFailure("event_type")
+	}
+	if raw.Corp != "" && raw.Corp != corp {
+		return nil, callbackFailure("corporation")
 	}
 	if !supportedDirectoryEvent(raw.Type) {
 		return nil, nil
 	}
-	if raw.Corp != corp || raw.Time <= 0 || !validValue(raw.ID, 512) || len(raw.Users) == 0 {
-		return nil, errCallback
+	var invalid []string
+	if raw.Corp != corp {
+		invalid = append(invalid, "CorpId")
+	}
+	if raw.Time <= 0 {
+		invalid = append(invalid, "EventTime")
+	}
+	if !validValue(raw.ID, 512) {
+		invalid = append(invalid, "eventId")
+	}
+	if len(raw.Users) == 0 {
+		invalid = append(invalid, "userId")
+	}
+	if len(invalid) != 0 {
+		return nil, callbackFailure("invalid_" + strings.Join(invalid, "_"))
 	}
 	return &DirectoryEvent{ID: raw.ID, Type: raw.Type, CorpID: raw.Corp, UserIDs: raw.Users, BornTime: raw.Time}, nil
 }

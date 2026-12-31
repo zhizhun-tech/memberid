@@ -90,6 +90,10 @@ func TestDirectoryCallbackCutover(t *testing.T) {
 		}
 	}
 	accept(dir, challenge, wire, true)
+	badEvent, badBody := callbackRequest(t, app, keys, `{"EventType":"user_modify_org","userId":["private-user"]}`)
+	if reply, err := dir.ReceiveCallback(ctx, app.ProviderID, badEvent, badBody); len(reply) != 0 || !errors.Is(err, ErrInvalid) || dingtalk.CallbackFailureReason(err) != "invalid_CorpId_EventTime_eventId" {
+		t.Fatal("expected a categorized rejection without acknowledgement")
+	}
 	invalid := keys
 	invalid.EncryptionKey = "invalid"
 	invalid.ExpectedRevision = new(int64(1))

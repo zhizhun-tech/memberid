@@ -273,6 +273,14 @@ in the headers and `userId` in the data. A Stream `messageId` identifies
 a delivery. Neither a request timestamp nor a delivery ID identifies a
 business event. Treat transport IDs as potentially different on cutover.
 
+For `Directory callback failed`, check the Identity log's `reason` alongside
+`status`, `timeout` and `elapsedMs`. Request and envelope failures identify
+the failed check, such as `parameters`, `signature` or `application`.
+`corporation` indicates a tenant mismatch. After verification, `type_`
+names an unexpected JSON field type and `invalid_` lists missing or invalid
+employee event fields. Logs omit field values and the HTTP response does
+not disclose the reason. Verify employee delivery separately from the URL check.
+
 ### Switching, rotation and recovery
 
 Schedule a maintenance window. Check access, back up configuration and

@@ -103,3 +103,28 @@ func TestApplicationCallback(t *testing.T) {
 		}
 	}
 }
+
+func TestCallbackFailureReasons(t *testing.T) {
+	c := Callback{Token: rand.Text(), EncryptionKey: strings.Repeat(rand.Text(), 2)[:43]}
+	for _, test := range []struct{ event, want string }{
+		{`{"EventType":"user_modify_org","CorpId":"private-other"}`, "corporation"},
+		{`{"EventType":"user_modify_org","CorpId":"tenant","userId":["private-user"]}`, "invalid_EventTime_eventId"},
+		{`{"EventType":"user_modify_org","CorpId":"tenant","EventTime":"private-time"}`, "type_EventTime"},
+		{`{"EventType":"user_modify_org","userId":"private-user"}`, "type_userId"},
+		{`{"private-field":`, "event_json"},
+	} {
+		wire, err := c.seal("app", test.event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]string
+		if err := json.Unmarshal(wire, &fields); err != nil {
+			t.Fatal(err)
+		}
+		q := url.Values{"signature": {fields["msg_signature"]}, "timestamp": {fields["timeStamp"]}, "nonce": {fields["nonce"]}}
+		_, err = c.Receive(q, wire, "app", "tenant")
+		if got := CallbackFailureReason(err); got != test.want || strings.Contains(err.Error(), "private") {
+			t.Fatalf("got %q, want %q", got, test.want)
+		}
+	}
+}
