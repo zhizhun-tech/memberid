@@ -671,12 +671,15 @@ function DirectoryCheck({ result }: { result: People["ProviderDirectoryCheck"] }
     )
   return (
     <div role="status">
-      {(["applicationToken", "employeeSearch", "employeeDetail"] as const).map((key, i) => (
+      {(["applicationToken", "employeeSearch", "employeeDetail", "departureRecords"] as const).map((key, i) => (
         <p key={key}>
-          {["应用令牌", "员工查询", "员工详情"][i]}　{result[key].status}{" "}
-          {result[key].checkedAt && new Date(result[key].checkedAt).toLocaleString()}
+          {["应用令牌", "员工查询", "员工详情", "离职记录"][i]}　{result[key]?.status ?? "unchecked"}{" "}
+          {result[key]?.checkedAt && new Date(result[key].checkedAt).toLocaleString()}
         </p>
       ))}
+      {result.departureRecords?.status === "denied" && (
+        <Alert type="warning" title="请在钉钉开通通讯录基本数据读权限（Contact.Common.Read），以便核查漏收的离职通知。" />
+      )}
       {result.match && <p>匹配　{result.match}</p>}
       {result.requestReference && <p>请求参考号　{result.requestReference}</p>}
     </div>

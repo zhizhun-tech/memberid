@@ -88,7 +88,7 @@ func TestBackgroundMembershipRequestSpacing(t *testing.T) {
 		client, calls := memberTransport(t, loginResponses(), 2)
 		ctx := directory.WithRequestBudget(t.Context(), &directory.RequestBudget{Spacing: 100 * time.Millisecond})
 		start := time.Now()
-		if _, err := client.VerifyMember(ctx, "example-corp", "example-client", "synthetic-secret", "example-union", nil); err != nil {
+		if _, err := client.VerifyMember(ctx, "example-corp", "example-client", "synthetic-secret", Subject{UnionID: "example-union"}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if *calls != 3 || time.Since(start) != 200*time.Millisecond {
@@ -160,7 +160,7 @@ func TestOptionalDepartmentEvidencePreservesUnknownAndEmpty(t *testing.T) {
 
 func TestDirectoryVerificationNeedsOnlyApplicationCredentials(t *testing.T) {
 	client, calls := memberTransport(t, loginResponses(), 2)
-	member, err := client.VerifyMember(t.Context(), "example-corp", "example-client", "synthetic-secret", "example-union", nil)
+	member, err := client.VerifyMember(t.Context(), "example-corp", "example-client", "synthetic-secret", Subject{UnionID: "example-union"}, nil)
 	if err != nil || *calls != 3 || member.UnionID != "example-union" || member.UserID != "example-employee" {
 		t.Fatal("directory verification required fresh user authorization", err)
 	}
@@ -205,7 +205,7 @@ func TestDingTalkWorkFields(t *testing.T) {
 		}
 		c, calls := memberTransport(t, replies, 2)
 		fields := directory.Fields{Source: "jobNumber", WorkFields: directory.WorkKeys()}
-		_, err := c.VerifyMember(t.Context(), "example-corp", "example-client", "synthetic-secret", "example-union", &fields)
+		_, err := c.VerifyMember(t.Context(), "example-corp", "example-client", "synthetic-secret", Subject{UnionID: "example-union"}, &fields)
 		if err != nil || *calls != len(replies)-2 || fields.EmployeeID == nil || *fields.EmployeeID != "001" || fields.Value != "001" || fields.JobTitle == nil || *fields.JobTitle != "Analyst" || fields.HireDate == nil || *fields.HireDate != "2024-01-01T00:00:00Z" {
 			t.Fatal(tc, err)
 		}

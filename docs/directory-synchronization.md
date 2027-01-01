@@ -20,7 +20,7 @@ implementation. Deployment and live provider verification are separate.
 | HTTPS directory webhooks | [Application callbacks](dingtalk.md#https-delivery) on any Identity replica. | [Encrypted callbacks](feishu.md#directory-events) on any Identity replica when enabled. |
 | [Connection or reconnect](#how-dingtalk-events-interact-with-polling) | Scan that source for missed departures. Keep pending event targets. | Resume pending checks and continue periodic batches. |
 | Employee added or changed | Commit pending checks of matching identities before acknowledging. | Persist a targeted check before acknowledging, including possible returns. |
-| Confirmed departure | Commit the event receipt and restriction before acknowledging. Polling covers missed departures. | Commit the receipt and restriction before acknowledging a clear departure. Polling covers missed events. |
+| Confirmed departure | Commit the event receipt and restriction before acknowledging. Polling can [check departure history](dingtalk.md#resolving-a-missing-employee) for a missing employee. | Commit the receipt and restriction before acknowledging a clear departure. Polling covers missed events. |
 | [Return after confirmed departure](#detecting-a-return) | Stop polling. Check on a matching add or change, direct sign-in, administrator confirmation or explicit operator reconciliation. | Stop polling. Check on a matching add or change, direct sign-in, administrator confirmation or explicit operator reconciliation. |
 | [Delayed leave notification after a return](#conflicting-departure-evidence) | Check the employee when evidence conflicts. Follow a trusted departure notice if the check is inconclusive. | Persist a targeted check and alert the operator. Apply the trusted notice if the check is inconclusive. |
 | Manual check in the Operator CLI | `dingtalk sync` checks authorization. `dingtalk reconcile` also checks membership. | [`feishu reconcile`](feishu.md#cutover-and-recovery) checks authorization and membership for one source. |
@@ -268,10 +268,12 @@ MemberID to detect a departure.
 
 Apply the [lifecycle outcome](member-lifecycle.md#outcomes) as soon as a
 departure is confirmed, whichever path detects it first. Departure from
-the authoritative binding blocks all methods and triggers assignment
-cleanup. Departure from a secondary binding affects only its method and
+the authoritative binding blocks all methods and retires dependent access.
+Current assignments remain on the Member. Departure from a secondary binding affects only its method and
 dependent access. MemberID cannot end an existing downstream session or
 recall a token validated offline.
+
+For [#981](https://github.com/zhizhun-tech/memberid/issues/981), polling reconciles current employment. If both a departure and a return were missed, a positive check does not replay the gap or retroactively revoke sessions. This leaves [trusted event handling](#conflicting-departure-evidence) unchanged. The live DingTalk repeat remains part of [#951](https://github.com/zhizhun-tech/memberid/issues/951).
 
 ### Detecting a return
 

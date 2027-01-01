@@ -40,12 +40,13 @@ func (client *Client) Login(ctx context.Context, corpID, clientID, secret, code 
 	if _, err := client.request(ctx, http.MethodGet, "https://api.dingtalk.com/v1.0/contact/users/me", nil, token.AccessToken, false, &user); err != nil || !validValue(user.UnionID, 512) {
 		return Member{}, ErrUnavailable
 	}
-	return client.VerifyMember(ctx, corpID, clientID, secret, user.UnionID, username)
+	return client.VerifyMember(ctx, corpID, clientID, secret, Subject{UnionID: user.UnionID}, username)
 }
 
 // VerifyMember obtains current directory evidence for an already known provider subject.
 // An unavailable lookup does not establish that the person left the organization.
-func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret, unionID string, username *directory.Fields) (Member, error) {
+func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret string, subject Subject, username *directory.Fields) (Member, error) {
+	unionID := subject.UnionID
 	if !ValidCredentials(corpID, clientID, secret) || !validValue(unionID, 512) {
 		return Member{}, ErrUnavailable
 	}
@@ -61,6 +62,9 @@ func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret
 	}
 	info, err = client.request(ctx, http.MethodPost, "https://oapi.dingtalk.com/topapi/user/getbyunionid?access_token="+url.QueryEscape(applicationToken), map[string]string{"unionid": unionID}, "", false, &mapping)
 	if err != nil {
+		if info.code == "60121" && !subject.ConfirmedAt.IsZero() && validValue(subject.UserID, 512) {
+			return Member{}, client.checkDeparture(ctx, applicationToken, subject)
+		}
 		return Member{}, info.failure(MembershipLookup, err)
 	}
 	if !validValue(mapping.Result.UserID, 512) {

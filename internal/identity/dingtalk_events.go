@@ -211,7 +211,7 @@ func (directory *DingTalkDirectory) checkDelayedDeparture(ctx context.Context, a
 		var member dingtalk.Member
 		err := directory.events.check(lookup, app.ProviderID, func(call context.Context) error {
 			var err error
-			member, err = directory.provider.VerifyMember(call, app.CorpID, app.ClientID, credentials.Secret, c.UnionID, nil)
+			member, err = directory.provider.VerifyMember(call, app.CorpID, app.ClientID, credentials.Secret, dingtalk.Subject{UnionID: c.UnionID}, nil)
 			return err
 		})
 		c.present = err == nil && lookup.Err() == nil && member.UnionID == c.UnionID && member.UserID == c.Employee

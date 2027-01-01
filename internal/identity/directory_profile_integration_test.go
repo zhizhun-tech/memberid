@@ -45,13 +45,13 @@ func (p *profileDirectory) Membership(_ context.Context, _, _, _ string, fields 
 	return false, nil
 }
 
-func (p *profileDirectory) VerifyMember(_ context.Context, _, _, _, union string, fields *directory.Fields) (dingtalk.Member, error) {
+func (p *profileDirectory) VerifyMember(_ context.Context, _, _, _ string, subject dingtalk.Subject, fields *directory.Fields) (dingtalk.Member, error) {
 	if fields != nil {
 		fields.Email = p.email
 		fields.SelectName(p.name, p.english)
 		fields.EmployeeID, fields.Department, fields.JobTitle, fields.HireDate = p.work.EmployeeID, p.work.Department, p.work.JobTitle, p.work.HireDate
 	}
-	return dingtalk.Member{UnionID: union, UserID: "example-employee"}, nil
+	return dingtalk.Member{UnionID: subject.UnionID, UserID: "example-employee"}, nil
 }
 
 type profileLogin struct{ *profileDirectory }

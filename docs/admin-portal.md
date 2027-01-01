@@ -190,7 +190,9 @@ Leave both blank to preserve them. Changing the pair requires updating the
 upstream application. The operator controls the installation delivery mode.
 
 **检查已保存凭据** checks a stored credential. **检查通讯录** separately
-tests directory access for a sample name. A successful credential check
+tests directory access for a sample name. For DingTalk, review **离职记录**
+separately. If denied, [grant the required read permission](dingtalk.md#check-directory-access)
+and repeat the check. A successful credential check
 alone does not establish directory access. Review each reported step.
 
 To suspend sign-in temporarily, disable the connection. For permanent

@@ -341,7 +341,7 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 	timeout, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	field := directoryFields(ctx, s.store.pool, app.ProviderID, app.UsernameSource)
-	employee, err := provider.VerifyMember(timeout, app.CorpID, app.ClientID, app.Secret, check.Union, &field)
+	employee, err := provider.VerifyMember(timeout, app.CorpID, app.ClientID, app.Secret, dingtalk.Subject{UnionID: check.Union}, &field)
 	if err != nil {
 		return DirectoryProvisioningResult{}, s.directoryFailure(ctx, app.DingTalkApplication, err)
 	}
