@@ -121,6 +121,11 @@ func (client *Client) request(ctx context.Context, method, address string, body 
 	if legacyFailure != nil {
 		return info, legacyFailure
 	}
+	// Only a valid legacy HTTP 200 response may report a missing mapping.
+	if legacy && (len(envelope.Code) == 0 || zero(envelope.Code)) &&
+		(string(envelope.ErrCode) == "60121" || string(envelope.ErrCode) == `"60121"`) {
+		info.code = "60121"
+	}
 	for _, code := range []json.RawMessage{envelope.Code, envelope.ErrCode} {
 		if len(code) != 0 && string(code) != "null" && !zero(code) {
 			return info, ErrUnavailable

@@ -204,7 +204,8 @@ func (apps *DingTalkApplications) lookupEmployee(ctx context.Context, provider D
 		return dingtalk.Member{}, false, ErrConflict
 	}
 	check, cancel := context.WithTimeout(ctx, 15*time.Second)
-	member, err := provider.VerifyMember(check, app.CorpID, app.ClientID, app.Secret, snapshot.unionID, fields)
+	subject := dingtalk.Subject{UnionID: snapshot.unionID, UserID: snapshot.employeeID, ConfirmedAt: snapshot.confirmedAt}
+	member, err := provider.VerifyMember(check, app.CorpID, app.ClientID, app.Secret, subject, fields)
 	cancel()
 	if errors.Is(err, dingtalk.ErrAuthorizationDenied) {
 		if _, recordErr := apps.recordAuthorization(ctx, app.DingTalkApplication, snapshot.organizationRevision, "revoked"); recordErr != nil {

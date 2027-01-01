@@ -47,7 +47,8 @@ func (p *sampleDirectory) Membership(ctx context.Context, _, _, id string, field
 	}
 	return p.visible.Load() && (id == "sample-1" || id == "sample-2"), nil
 }
-func (p *sampleDirectory) VerifyMember(ctx context.Context, _, _, _, id string, field *directory.Fields) (dingtalk.Member, error) {
+func (p *sampleDirectory) VerifyMember(ctx context.Context, _, _, _ string, subject dingtalk.Subject, field *directory.Fields) (dingtalk.Member, error) {
+	id := subject.UnionID
 	departed, err := p.Membership(ctx, "", "", id, field)
 	if err != nil {
 		return dingtalk.Member{}, err

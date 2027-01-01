@@ -89,10 +89,10 @@ func TestManagementDingTalkDirectoryCheck(t *testing.T) {
 			t.Error("incorrect source or query")
 		}
 		if app == "second-client" {
-			return dingtalk.DirectoryCheck{ApplicationToken: verified, EmployeeSearch: verified, EmployeeDetail: denied, Match: "single"},
+			return dingtalk.DirectoryCheck{ApplicationToken: verified, EmployeeSearch: verified, EmployeeDetail: denied, DepartureRecords: verified, Match: "single"},
 				&dingtalk.DirectoryError{Operation: dingtalk.EmployeeDetail, Cause: dingtalk.ErrDirectoryPermission}
 		}
-		return dingtalk.DirectoryCheck{ApplicationToken: denied, EmployeeSearch: unchecked, EmployeeDetail: unchecked},
+		return dingtalk.DirectoryCheck{ApplicationToken: denied, EmployeeSearch: unchecked, EmployeeDetail: unchecked, DepartureRecords: unchecked},
 			&dingtalk.DirectoryError{Operation: dingtalk.ApplicationToken, Cause: dingtalk.ErrAuthorizationDenied}
 	}
 	check := func(id string) map[string]any {
@@ -106,11 +106,11 @@ func TestManagementDingTalkDirectoryCheck(t *testing.T) {
 		return report
 	}
 	partial := check(second)
-	if partial["employeeDetail"].(map[string]any)["status"] != "denied" || partial["match"] != "single" {
+	if partial["employeeDetail"].(map[string]any)["status"] != "denied" || partial["departureRecords"].(map[string]any)["status"] != "verified" || partial["match"] != "single" {
 		t.Fatal(partial)
 	}
 	revoked := check(first)
-	if revoked["applicationToken"].(map[string]any)["status"] != "denied" || revoked["employeeSearch"].(map[string]any)["checkedAt"] != nil {
+	if revoked["applicationToken"].(map[string]any)["status"] != "denied" || revoked["departureRecords"].(map[string]any)["status"] != "unchecked" || revoked["employeeSearch"].(map[string]any)["checkedAt"] != nil {
 		t.Fatal(revoked)
 	}
 	items := server.request("GET", base+"/dingtalk-directory/sources", "", 200)["items"].([]any)

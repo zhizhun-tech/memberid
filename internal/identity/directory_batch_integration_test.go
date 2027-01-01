@@ -31,7 +31,8 @@ func (b batchDingTalk) SearchEmployees(_ context.Context, _, _, _, _ string, n i
 	}
 	return nil
 }
-func (b batchDingTalk) VerifyMember(_ context.Context, _, _, _, id string, field *directory.Fields) (dingtalk.Member, error) {
+func (b batchDingTalk) VerifyMember(_ context.Context, _, _, _ string, subject dingtalk.Subject, field *directory.Fields) (dingtalk.Member, error) {
+	id := subject.UnionID
 	field.Value = b.names[id]
 	return dingtalk.Member{UserID: id, UnionID: id, DisplayName: "Alex"}, nil
 }

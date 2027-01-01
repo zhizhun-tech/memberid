@@ -8370,7 +8370,7 @@
       "DingTalkDirectoryCheck": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["sourceId", "revision", "applicationToken", "employeeSearch", "employeeDetail"],
+        "required": ["sourceId", "revision", "applicationToken", "employeeSearch", "employeeDetail", "departureRecords"],
         "properties": {
           "sourceId": { "$ref": "#/components/schemas/ResourceID" },
           "revision": { "type": "integer", "format": "int64", "minimum": 1 },
@@ -8378,6 +8378,7 @@
           "applicationToken": { "$ref": "#/components/schemas/DirectoryObservation" },
           "employeeSearch": { "$ref": "#/components/schemas/DirectoryObservation" },
           "employeeDetail": { "$ref": "#/components/schemas/DirectoryObservation" },
+          "departureRecords": { "$ref": "#/components/schemas/DirectoryObservation" },
           "match": { "type": "string" }
         }
       },

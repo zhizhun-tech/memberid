@@ -18,6 +18,7 @@ const (
 	EmployeeSearch   DirectoryOperation = "employeeSearch"
 	EmployeeDetail   DirectoryOperation = "employeeDetail"
 	MembershipLookup DirectoryOperation = "membershipLookup"
+	DepartureRecords DirectoryOperation = "departureRecords"
 )
 
 // DirectoryError records the failed call using only local operation names and errors.

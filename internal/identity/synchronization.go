@@ -104,7 +104,7 @@ func synchronizationReason(err error, fallback string) string {
 		return "rate_limited"
 	case errors.Is(err, dingtalk.ErrDirectoryPermission), errors.Is(err, feishu.ErrPermissionDenied):
 		return "permission_denied"
-	case errors.Is(err, feishu.ErrMembershipUnknown):
+	case errors.Is(err, dingtalk.ErrMembershipUnknown), errors.Is(err, feishu.ErrMembershipUnknown):
 		return "membership_unknown"
 	case errors.Is(err, ErrProviderUnavailable), errors.Is(err, dingtalk.ErrUnavailable), errors.Is(err, feishu.ErrUnavailable):
 		return "upstream_unavailable"

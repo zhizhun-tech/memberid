@@ -35,7 +35,7 @@ func TestLocalDirectoryIsolation(t *testing.T) {
 			}
 		}
 		check(d.CheckAuthorization(ctx, "corp", "app", "synthetic"), dingtalk.ErrUnavailable)
-		_, err := d.VerifyMember(ctx, "corp", "app", "synthetic", "person", nil)
+		_, err := d.VerifyMember(ctx, "corp", "app", "synthetic", dingtalk.Subject{UnionID: "person"}, nil)
 		check(err, dingtalk.ErrUnavailable)
 		check(d.Stream(ctx, "app", "synthetic", nil, func(context.Context, dingtalk.DirectoryEvent) error {
 			t.Fatal("unexpected event")

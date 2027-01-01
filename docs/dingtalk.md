@@ -6,6 +6,8 @@ An enabled MemberID organization may configure multiple DingTalk applications wi
 
 Create an organization using the [operator commands](operations.md). Obtain a DingTalk corporation identifier, application client identifier, and client secret from the organization's authorized application administrator. The application must be authorized for that corporation. Review the intended corporation and permissions before saving the configuration.
 
+**Before upgrading or adding a connection**, grant `Contact.Common.Read` (通讯录基本数据读权限) to each enterprise internal application. Use [Check directory access](#check-directory-access) to verify the [departure records API](https://open.dingtalk.com/document/development/query-the-details-of-employees-who-have-left-office). Existing sign-ins, notifications and ordinary checks can continue without this permission. Recovery of a missed departure can remain inconclusive until the grant takes effect. The next periodic check retries automatically.
+
 Place the client secret in a protected local file outside version control. One final LF or CRLF is accepted; other leading/trailing whitespace and control characters are rejected. Do not put the secret on the command line, in query strings, or in retained logs.
 
 ```sh
@@ -86,13 +88,15 @@ Searching and selecting an employee are read-only. Review the selected employee 
 
 In an enabled ordinary organization's provider details, select an active DingTalk application, enter a specific employee name and choose **检查通讯录**. This manual check requests an application token and searches once for that name, asking for one ID. A valid empty result verifies the search call only. If there is another page, narrow the query. Only a single visible match with no further page triggers one employee detail request.
 
+**离职记录** checks the application's access to departure records with a separate, one-row request for a recent time window. A successful empty page verifies access. If denied, check the grant above and repeat the diagnostic. This step exposes no departure records and does not change employment.
+
 A successful detail read establishes access only for that employee at the displayed time. It cannot establish access across the directory, internal membership, sign-in eligibility or callback configuration. An explicit search or detail denial is local to that operation. Throttling, timeouts and unrecognized responses are inconclusive. Only a [definitive application denial](#synchronize-application-authorization) can revoke the source. Checks create no Members, bindings, selections or sign-in sessions. MemberID neither schedules checks nor stores a history of results.
 
 ### Investigate a directory failure
 
 Copy **请求编号** from the failed search, provisioning attempt or directory check and give that reference to the operator. Each failed upstream request gets a fresh reference. Do not send employee details, selections, screenshots of results or application credentials.
 
-In the MemberID management service logs, match the exact `requestReference` on the warning `DingTalk directory request failed`. Check `operation` for application token acquisition, employee search, employee detail or membership lookup. Use `reason` to distinguish an authorization denial, a permission gap, throttling, timeout or other unavailability. `httpStatus` is the upstream status when a response arrived. A legacy API can return HTTP 200 with a failing `providerCode`.
+In the MemberID management service logs, match the exact `requestReference` on the warning `DingTalk directory request failed`. Check `operation` for application token acquisition, employee search, employee detail, membership lookup or departure records. Use `reason` to distinguish an authorization denial, a permission gap, throttling, timeout or other unavailability. `httpStatus` is the upstream status when a response arrived. A legacy API can return HTTP 200 with a failing `providerCode`.
 
 Only recognized error codes and validated provider request IDs are included. Use `providerRequestId` when available to correlate with DingTalk support. Missing or unsafe fields are omitted. Diagnose from this record without repeating the employee lookup, collecting request bodies or enabling credential logging. Local validation and authorization failures do not make a provider call.
 
@@ -170,7 +174,7 @@ coverage](directory-synchronization.md#operations-and-capacity) after upgrading.
 ## Periodic reconciliation
 
 Compare DingTalk and Feishu in the [directory synchronization feature matrix](directory-synchronization.md#feature-matrix).
-See [departure detection](directory-synchronization.md#departure-detection) for how Stream and periodic checks work together and how to measure the delay. The [targeted check for conflicting departure evidence](directory-synchronization.md#conflicting-departure-evidence) is accepted for #513 and awaits implementation.
+See [departure detection](directory-synchronization.md#departure-detection) for how Stream and periodic checks work together and how to measure the delay. A [targeted check](directory-synchronization.md#conflicting-departure-evidence) resolves conflicting departure notices.
 
 See [default Member matching on return](directory-synchronization.md#default-member-matching-on-return)
 when the UnionID stays the same and the UserID changes. With automatic
@@ -181,15 +185,21 @@ The configured authentication process (`memberid-identity --directory`) starts a
 
 A matching internal employee refreshes optional department evidence and the directory verification timestamp. Automatic reactivation of an authoritative departure is opt-in. A manual block and locally managed display name remain unchanged. A definitive external-contact result establishes nonmembership. Only an authoritative connection blocks the entire Member. Unknown provider errors, missing visibility, and conflicting or changed identifiers leave the existing Member evidence unchanged; changed employee identifiers still require fresh login. In particular, a failed lookup is not proof of departure. Leave events can establish departure independently through the stream described below.
 
+### Resolving a missing employee
+
+For a previously verified binding, `60121` from the [UnionID lookup](https://open.dingtalk.com/document/development/query-a-user-by-the-union-id) triggers an on-demand check under the same application. A matching UserID with a departure clearly later than the last positive employment confirmation establishes departure. Records can survive rehire. An older record, ambiguous order, missing permission or inconclusive result leaves the previous evidence unchanged. Repeating `60121` alone cannot extend or revoke it. [#980](https://github.com/zhizhun-tech/memberid/issues/980) tracks the meaning of this code.
+
+If both departure and return went undetected and the next check confirms employment, MemberID accepts the current state without replaying the intervening changes. Existing sessions can remain valid. Previously revoked access stays revoked. Delivered [trusted notices](directory-synchronization.md#conflicting-departure-evidence) follow their existing rules.
+
 The worker performs provider I/O before write transactions. Application, organization, Member eligibility, factor, and binding facts are rechecked under row locks before applying each result. Configuration changes, block/unblock cycles or binding revocation during a lookup reject that result. If another check already confirmed the same employment, the older positive result leaves the newer evidence and departments intact. A departure still requires the original observation revisions to match. Partial failures preserve accepted results. [Per-source backoff](directory-synchronization.md#operations-and-capacity) can defer later bindings on that source while other organizations continue. No synchronization changes the authentication time or absolute deadline of existing grants.
 
 Multiple authentication replicas share a PostgreSQL session advisory lock for background work. Coordination uses one additional database connection, separate from the ordinary query pool, with a heartbeat every five seconds and a five-second database timeout. Loss of that connection cancels the current pass; a replica retries leadership after ten seconds. Shutdown cancels provider work and releases the connection before closing the store. Use direct PostgreSQL connections or a proxy that preserves session affinity; transaction-pooling proxies cannot preserve this coordination lock. Manual operator checks can overlap background work, with revision checks rejecting stale results.
 
-Periodic scans and event recovery share the application's [background request budget](directory-synchronization.md#scheduling-and-provider-limits). Count application token requests, union ID resolution and employee lookups separately when planning capacity. Interactive sign-in and manual operator checks can consume additional quota.
+Periodic scans and event recovery share the application's [background request budget](directory-synchronization.md#scheduling-and-provider-limits). Count application token requests, UnionID resolution, employee lookups and each departure history page separately when planning capacity. Interactive sign-in and manual operator checks can consume additional quota.
 
 Disabling interactive DingTalk login does not stop reconciliation of already configured applications. An installation with no DingTalk applications makes no provider calls. Health-only mode and the separate management process do not start this worker.
 
-The Identity service logs `Directory synchronization incomplete` with `provider=dingtalk`, a `stage` and a `failures` count per reason. Each periodic pass aggregates application and membership failures separately across organizations. Application warnings include the number checked. Membership warnings include totals for the batch. No warning contains a raw error, identifier, payload, endpoint, credential or Stream ticket.
+The Identity service logs `Directory synchronization incomplete` with `provider=dingtalk`, a `stage` and a `failures` count per reason. Each periodic pass aggregates application and membership failures separately across organizations. Application warnings include the number checked. Membership warnings include totals for the batch. A `membership_unknown` result can mean a missing mapping without a qualifying departure record. Check `permission_denied` separately with **检查通讯录**. No warning contains a raw error, identifier, payload, endpoint, credential or Stream ticket.
 
 | Stage | What to check |
 | --- | --- |

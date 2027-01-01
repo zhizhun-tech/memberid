@@ -83,7 +83,12 @@ func (pass *dingTalkPass) record(scan *dingTalkScan) {
 	pass.members.Checked += result.Checked
 	pass.members.Present += result.Present
 	pass.members.Departed += result.Departed
-	pass.members.Unavailable += result.Unavailable
+	// The operator summary groups these unresolved checks as unavailable.
+	// Keep the more specific worker counts consistent with the failure reasons.
+	unknown, denied := scan.report.Failures["membership_unknown"], scan.report.Failures["permission_denied"]
+	pass.members.Unknown += unknown
+	pass.members.PermissionDenied += denied
+	pass.members.Unavailable += result.Unavailable - unknown - denied
 	pass.members.Conflicts += result.Conflicts
 	if !errors.Is(err, ErrSynchronizationIncomplete) {
 		pass.members.record(err, "database")
