@@ -187,7 +187,9 @@ A matching internal employee refreshes optional department evidence and the dire
 
 ### Resolving a missing employee
 
-For a previously verified binding, `60121` from the [UnionID lookup](https://open.dingtalk.com/document/development/query-a-user-by-the-union-id) triggers an on-demand check under the same application. A matching UserID with a departure clearly later than the last positive employment confirmation establishes departure. Records can survive rehire. An older record, ambiguous order, missing permission or inconclusive result leaves the previous evidence unchanged. Repeating `60121` alone cannot extend or revoke it. [#980](https://github.com/zhizhun-tech/memberid/issues/980) tracks the meaning of this code.
+For a binding with a positive employment confirmation, `60121` from the [UnionID lookup](https://open.dingtalk.com/document/development/query-a-user-by-the-union-id) triggers an on-demand check under the same application. A matching UserID with a departure clearly later than the last positive employment confirmation establishes departure. Records can survive rehire. An older record, ambiguous order, missing permission or inconclusive result leaves the previous evidence unchanged. Repeating `60121` alone cannot extend or revoke it. [#980](https://github.com/zhizhun-tech/memberid/issues/980) tracks the meaning of this code.
+
+For a binding already marked departed, `dingtalk reconcile` checks for a return. If the UnionID lookup returns `60121` and no event awaits verification, the command counts the binding under `departed` without recording another departure. An unresolved event or a failed request still makes the pass incomplete. See [#986](https://github.com/zhizhun-tech/memberid/issues/986).
 
 If both departure and return went undetected and the next check confirms employment, MemberID accepts the current state without replaying the intervening changes. Existing sessions can remain valid. Previously revoked access stays revoked. Delivered [trusted notices](directory-synchronization.md#conflicting-departure-evidence) follow their existing rules.
 

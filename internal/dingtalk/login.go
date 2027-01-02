@@ -20,6 +20,13 @@ type Member struct {
 	DepartmentIDs []string
 }
 
+// IsMissingMapping identifies a validated 60121 from the UnionID lookup.
+// It does not establish a departure.
+func IsMissingMapping(err error) bool {
+	failure, ok := errors.AsType[*DirectoryError](err)
+	return ok && failure.Operation == MembershipLookup && failure.info.code == "60121"
+}
+
 // Login exchanges a browser authorization code and independently verifies corporation membership.
 // Upstream access and refresh credentials never leave this transport.
 func (client *Client) Login(ctx context.Context, corpID, clientID, secret, code string, username *directory.Fields) (Member, error) {

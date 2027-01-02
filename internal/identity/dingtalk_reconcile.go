@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,6 +13,7 @@ import (
 )
 
 var ErrSynchronizationIncomplete = errors.New("DingTalk directory synchronization incomplete")
+var errDingTalkMissingMapping = fmt.Errorf("%w: missing DingTalk employee mapping", ErrProviderUnavailable)
 
 type DingTalkReconciliation struct {
 	Application DingTalkApplication `json:"application"`
@@ -188,6 +190,11 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 		fields = nil
 	}
 	member, departed, err := directory.applications.lookupEmployee(ctx, directory.provider, app, snapshot, fields)
+	// An explicit check looks for a return. A missing mapping leaves the
+	// existing departure intact and cannot resolve a pending event.
+	if scan.includeDeparted && snapshot.departed && !snapshot.pending && errors.Is(err, errDingTalkMissingMapping) {
+		return true, nil
+	}
 	if err != nil {
 		directory.applications.store.profileReadFailure(ctx, snapshot.bindingID, fields, err)
 		return false, err
@@ -216,6 +223,9 @@ func (apps *DingTalkApplications) lookupEmployee(ctx context.Context, provider D
 	departed := errors.Is(err, dingtalk.ErrNotMember)
 	if errors.Is(err, dingtalk.ErrIdentityConflict) {
 		return dingtalk.Member{}, false, ErrConflict
+	}
+	if dingtalk.IsMissingMapping(err) {
+		return dingtalk.Member{}, false, errDingTalkMissingMapping
 	}
 	if err != nil && !departed {
 		return dingtalk.Member{}, false, unavailableProvider(err)
