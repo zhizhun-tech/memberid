@@ -291,7 +291,8 @@ can [preview a rehire](member-lifecycle.md#administration)
 without a prior positive lookup. Confirmation checks the authoritative
 binding live. No prior sign-in or full scan is required when the
 [identity matches](#default-member-matching-on-return).
-Operators can also explicitly reconcile a DingTalk source.
+Operators can also [reconcile a DingTalk source](dingtalk.md#resolving-a-missing-employee)
+to look for returns without having to prove a known departure again.
 
 Resume polling on positive employment evidence committed for that binding.
 Only the [return policy](member-lifecycle.md#departure-and-return) can
